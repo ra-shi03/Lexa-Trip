@@ -1,3 +1,4 @@
+import { getSettings } from '../../services/settings.service.js';
 import PropertyChange from '../../models/PropertyChange.js';
 import * as review from '../../services/propertyReview.service.js';
 import mongoose from 'mongoose';
@@ -98,6 +99,7 @@ export function propertyManager(mode) {
     },
     async create(req, res) {
       if (isVendor) {
+        if ((await getSettings()).features?.propertyListing === false) throw ApiError.forbidden('Adding new properties is paused at the moment');
         const count = await Property.countDocuments({ vendor: req.vendor._id });
         if (count >= (req.vendor.permissions?.maxProperties ?? 10)) throw ApiError.forbidden('Property limit reached — contact admin to increase it');
       }
@@ -407,8 +409,17 @@ export function propertyManager(mode) {
         case 'approve': need(['pending_approval']); b.pushStatus('confirmed', by, note); break;
         case 'reject': need(['pending_approval']); await cancelBooking(b, { by, reason: note || 'Declined by property', forceFullRefund: true }); return ok(res, b, undefined, 'Booking declined & refunded');
         case 'check_in': need(['confirmed']); b.pushStatus('checked_in', by, note); break;
-        case 'check_out': need(['checked_in']); b.pushStatus('checked_out', by, note); break;
-        case 'no_show': need(['confirmed']); b.pushStatus('completed', by, note || 'No-show'); break;
+        case 'check_out':
+          need(['checked_in']);
+          b.pushStatus('checked_out', by, note);
+          if (b.paymentMethod === 'at_property') b.paymentStatus = 'paid';
+          break;
+        case 'no_show':
+          need(['confirmed']);
+          b.pushStatus('completed', by, note || 'No-show');
+          // pay-at-property no-show: nothing was collected, so nothing is owed either way
+          if (b.paymentMethod === 'at_property') { b.vendorPayoutAmount = 0; if (b.commission) b.commission.amount = 0; }
+          break;
         case 'cancel': await cancelBooking(b, { by, reason: note || `Cancelled by ${by}`, forceFullRefund: by === 'vendor' }); return ok(res, b, undefined, 'Booking cancelled');
         default: throw ApiError.badRequest('Unknown action');
       }

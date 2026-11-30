@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { VoucherSeller } from '@/components/pages/CompanyInfo';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { CheckCircle2, Printer, MapPin, Calendar, Users, Phone, Mail, Bus, Plane, LifeBuoy, ArrowLeft, Star } from 'lucide-react';
 import { Container } from '../../components/layout/UserLayout';
@@ -102,10 +103,11 @@ export default function BookingDetail() {
               <div className="space-y-2 text-sm"><div className="flex justify-between"><span className="text-muted">Fare</span><span>{money(b.pricing.baseAmount, true)}</span></div>{b.pricing.discount > 0 && <div className="flex justify-between text-success"><span>Discount</span><span>− {money(b.pricing.discount, true)}</span></div>}<div className="flex justify-between"><span className="text-muted">Taxes</span><span>{money(b.pricing.taxes, true)}</span></div><div className="divider" /><div className="flex justify-between font-extrabold"><span>Total</span><span>{money(b.pricing.totalAmount, true)}</span></div></div>
             )}
             <p className="mt-3 text-xs text-muted">Payment: <StatusBadge status={b.paymentStatus} /></p>
+            {b.paymentMethod === 'at_property' && !['cancelled', 'failed', 'expired'].includes(b.status) && <p className="mt-2 rounded-brand bg-warning/10 px-3 py-2 text-sm font-bold">{b.paymentStatus === 'paid' ? 'Paid at the property' : `Pay ${money(b.pricing.totalAmount, true)} at the property`}</p>}
             {b.cancellation?.refundAmount > 0 && <p className="mt-2 text-xs font-semibold text-success">Refund {money(b.cancellation.refundAmount, true)} · {titleCase(b.cancellation.refundStatus)}</p>}
           </div>
         </div>
-        <footer className="border-t border-line px-5 py-3 text-xs text-muted">Booked {dateTime(b.createdAt)} · Carry a valid government photo ID. · {brand.supportEmail}</footer>
+        <footer className="border-t border-line px-5 py-3 text-xs text-muted">Booked {dateTime(b.createdAt)} · Carry a valid government photo ID. · {[brand.supportEmail, brand.supportPhone].filter(Boolean).join(' · ')}<VoucherSeller /></footer>
       </article>
 
       <div className="mt-5 flex flex-wrap gap-2 print:hidden">

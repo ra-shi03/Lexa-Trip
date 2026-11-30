@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { ShieldCheck, FileText, ReceiptText, RotateCcw, Mail, Clock, ArrowUp, LifeBuoy, ChevronRight } from 'lucide-react';
 import { Button } from '../ui';
+import { SupportContacts } from './CompanyInfo';
 import { Container } from '../layout/UserLayout';
 import { useSettings } from '../../context/SettingsContext';
 import { cx, dateLabel } from '../../lib/format';
@@ -124,6 +125,7 @@ export function PolicyView({ page, slug }) {
 
         <article ref={article} onClick={follow} className="max-w-3xl space-y-3">
           {intro && <div className="prose-lt rounded-brand border-l-4 border-primary bg-primary-soft px-4 py-3 [&>*:first-child]:!mt-0 [&>*:last-child]:!mb-0" dangerouslySetInnerHTML={{ __html: intro }} />}
+          {slug === 'contact-us' && <SupportContacts />}
           {sections.map((s, i) => (
             <section key={s.id} id={s.id} className={cx('card card-pad transition', active === s.id && 'border-primary/50 shadow-card')}>
               <h2 className="flex items-start gap-3 text-base font-extrabold">

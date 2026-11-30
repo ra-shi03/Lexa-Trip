@@ -15,8 +15,9 @@ const MAX_TILES = 8;
 const MAX_SLIDES = 6;
 const UPLOAD = '/admin/uploads/images';
 const LINKS = [
-  ['/admin/settings/appearance', 'Logo, colours & fonts'],
-  ['/admin/settings/features', 'Turn services on / off'],
+  ['/admin/settings/appearance', 'App name, colours & fonts'],
+  ['/admin/settings/company', 'Logo & favicon (master admin)'],
+  ['/admin/settings/toggles', 'Turn services on / off'],
   ['/admin/settings/home', 'Hero slideshow & offers carousel'],
   ['/admin/banners', 'Offer banners'],
   ['/admin/catalog/categories', 'Category photos'],

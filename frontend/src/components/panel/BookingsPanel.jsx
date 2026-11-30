@@ -71,7 +71,7 @@ export function BookingsPanel({ apiBase, admin, showRevenue }) {
           { key: 'stay', label: 'Details', render: (b) => (b.type === 'hotel' ? <div><p className="font-medium">{b.snapshot?.propertyName}</p><p className="text-xs text-muted">{b.snapshot?.roomName} · {dateLabel(b.checkIn)} → {dateLabel(b.checkOut)}</p></div> : <div><p className="font-medium">{b.trip?.from} → {b.trip?.to}</p><p className="text-xs text-muted">{dateLabel(b.trip?.departure)} · PNR {b.pnr || '—'}</p></div>) },
           { key: 'amount', label: 'Amount', align: 'right', render: (b) => <span className="font-semibold">{money(b.pricing?.totalAmount)}</span> },
           ...(showRevenue ? [{ key: 'commission', label: 'Commission', align: 'right', render: (b) => money(b.commission?.amount) }] : []),
-          { key: 'status', label: 'Status', render: (b) => <div className="flex flex-col gap-1"><StatusBadge status={b.status} /><StatusBadge status={b.paymentStatus} /></div> },
+          { key: 'status', label: 'Status', render: (b) => <div className="flex flex-col gap-1"><StatusBadge status={b.status} /><StatusBadge status={b.paymentStatus} />{b.paymentMethod === 'at_property' && <Badge tone="warning">Pay at property</Badge>}</div> },
         ]}
       />
       <BookingDrawer booking={open} onClose={() => setOpen(null)} apiBase={apiBase} showRevenue={showRevenue} onChanged={() => { reload(); setOpen(null); }} />
@@ -104,6 +104,9 @@ function BookingDrawer({ booking: b, onClose, apiBase, onChanged, showRevenue })
           <div className="rounded-brand bg-surface p-4"><p className="font-bold">{b.snapshot?.propertyName}</p><p className="text-muted">{b.snapshot?.roomName} · {b.ratePlan?.name}</p><p className="mt-2">{dateLabel(b.checkIn)} → {dateLabel(b.checkOut)} · {plural(b.nights || 0, 'night')} · {plural(b.rooms || 0, 'room')} · {plural(b.guests?.adults || 0, 'adult')}{b.guests?.children ? `, ${b.guests.children} child` : ''}</p></div>
         ) : (
           <div className="rounded-brand bg-surface p-4"><p className="font-bold">{b.trip?.from} → {b.trip?.to}</p><p className="text-muted">{b.trip?.operator || `${b.trip?.airline} ${b.trip?.flightNo}`}</p><p className="mt-2">{dateTime(b.trip?.departure)} · PNR {b.pnr || '—'}</p>{b.passengers?.map((p, i) => <p key={i} className="text-xs text-muted">{p.fullName} {p.seatNo ? `· seat ${p.seatNo}` : ''}</p>)}</div>
+        )}
+        {b.paymentMethod === 'at_property' && !['cancelled', 'failed', 'expired'].includes(b.status) && (
+          <div className="rounded-brand bg-warning/10 p-3 font-bold">{b.paymentStatus === 'paid' ? `Collected at the property: ${money(b.pricing.totalAmount, true)}` : `Collect ${money(b.pricing.totalAmount, true)} from the guest. If they don’t arrive, mark “No-show”.`}</div>
         )}
         <div><p className="mb-1 font-bold">Guest</p><p>{b.primaryGuest?.name}</p><p className="text-muted">{b.primaryGuest?.email} · {b.primaryGuest?.phone}</p>{b.specialRequests && <p className="mt-2 rounded-lg bg-warning/10 p-2 text-xs">Request: {b.specialRequests}</p>}</div>
         <div className="rounded-brand border border-line p-4"><PriceBreakdown pricing={b.pricing} nights={b.nights} rooms={b.rooms} /></div>

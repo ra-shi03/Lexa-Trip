@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ArrowRight, CircleCheck, Circle, Clock, FileWarning, ShieldAlert, Send } from 'lucide-react';
 import { Button, Alert } from '../ui';
+import { PartnerTermsLink } from './PartnerTermsLink';
 import { api } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -78,6 +79,7 @@ export function OnboardingCard({ onSection }) {
         <div className="min-w-0">
           <h2 className="font-extrabold">{rejected ? 'Your profile needs changes' : 'Complete your business profile first'}</h2>
           <p className="mt-1 text-sm text-muted">{rejected ? 'Fix the points below and submit again.' : 'Fill in all three sections and submit them for approval. You can add properties only after the admin approves your account.'}</p>
+          <PartnerTermsLink className="mt-2" />
           {rejected && vendor.statusNote && <p className="mt-2 text-sm font-semibold text-danger">Reason: {vendor.statusNote}</p>}
         </div>
       </div>

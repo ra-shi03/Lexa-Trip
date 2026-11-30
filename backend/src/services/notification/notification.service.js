@@ -43,7 +43,8 @@ export async function notify({ recipientType, recipient, title, body, type, data
   if (email) await sendEmail({ to: email, subject: title, html: `<p>${body}</p>` });
 }
 
-export function bookingEmailHtml(b) {
+export function bookingEmailHtml(b, { seller = '', support = '' } = {}) {
+  const safe = (v) => String(v).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
   const amount = new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(b.pricing.totalAmount);
   const lines =
     b.type === 'hotel'
@@ -51,6 +52,7 @@ export function bookingEmailHtml(b) {
       : `<p>${b.trip?.from} → ${b.trip?.to}<br/>${b.trip?.operator || b.trip?.airline || ''} · ${formatDateTime(b.trip?.departure)}<br/>PNR: ${b.pnr || '-'}</p>`;
   return `<div style="font-family:Arial,sans-serif;color:#14213D">
     <h2 style="color:#F26B1D">Booking confirmed</h2>
-    <p>Booking ID: <b>${b.bookingCode}</b></p>${lines}<p>Total paid: <b>${amount}</b></p>
-    <p>Thank you for choosing LexaTrip — Book. Explore. Repeat.</p></div>`;
+    <p>Booking ID: <b>${b.bookingCode}</b></p>${lines}<p>${b.paymentMethod === 'at_property' ? 'To pay at the property' : 'Total paid'}: <b>${amount}</b></p>
+    <p>Thank you for choosing LexaTrip — Book. Explore. Repeat.</p>
+    ${support ? `<p>Need help? ${safe(support)}</p>` : ''}${seller ? `<p style="font-size:12px;color:#5B6478">${safe(seller)}</p>` : ''}</div>`;
 }

@@ -1,3 +1,5 @@
+import { useSettings } from '../../context/SettingsContext';
+import { PartnerTermsLink } from '../../components/panel/PartnerTermsLink';
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { LayoutDashboard, Building2, CalendarDays, CalendarCheck, Wallet, BarChart3, User, Plus, Clock, LogIn, LogOut as LogOutIcon, Percent, Receipt, Bell } from 'lucide-react';
@@ -25,6 +27,8 @@ export function VendorAuth({ mode = 'login' }) {
   const { vendor, login } = useAuth();
   const navigate = useNavigate();
   const toast = useToast();
+  const { feature } = useSettings();
+  const closed = mode === 'register' && !feature('vendorRegistration');
   const [form, setForm] = useState({ name: '', businessName: '', email: '', phone: '', password: '' });
   const [busy, setBusy] = useState(false);
   const submit = async (e) => {
@@ -45,15 +49,22 @@ export function VendorAuth({ mode = 'login' }) {
         <p className="text-sm text-white/50">Commission-based · Weekly payouts · Dedicated support</p>
       </div>
       <div className="grid place-items-center p-6">
-        <form onSubmit={submit} className="w-full max-w-md space-y-4">
+        {closed ? (
+          <div className="w-full max-w-md space-y-3 text-center">
+            <h2 className="text-2xl font-extrabold">Registration is closed</h2>
+            <p className="text-muted">We aren’t accepting new property partners right now. Please check back later.</p>
+            <Button to="/vendor/login" block>Sign in</Button>
+          </div>
+        ) : <form onSubmit={submit} className="w-full max-w-md space-y-4">
           <Logo className="mb-4 lg:hidden" suffix="Partner" />
           <h2 className="text-2xl font-extrabold">{mode === 'login' ? 'Partner sign in' : 'List your property'}</h2>
           {mode === 'register' && <><Input label="Your name" required value={form.name} onChange={set('name')} /><Input label="Business / brand name" required value={form.businessName} onChange={set('businessName')} /><Input label="Mobile" required maxLength={10} value={form.phone} onChange={set('phone')} /></>}
           <Input label="Email" type="email" required value={form.email} onChange={set('email')} />
           <Input label="Password" type="password" required minLength={mode === 'register' ? 8 : 1} value={form.password} onChange={set('password')} hint={mode === 'register' ? 'At least 8 characters' : undefined} />
           <Button type="submit" block size="lg" loading={busy}>{mode === 'login' ? 'Sign in' : 'Create partner account'}</Button>
-          <p className="text-center text-sm text-muted">{mode === 'login' ? <>New partner? <Link to="/vendor/register" className="font-bold text-primary">Register</Link></> : <>Already registered? <Link to="/vendor/login" className="font-bold text-primary">Sign in</Link></>}</p>
-        </form>
+          {mode === 'register' && <PartnerTermsLink className="w-full justify-center" />}
+          <p className="text-center text-sm text-muted">{mode === 'login' ? feature('vendorRegistration') && <>New partner? <Link to="/vendor/register" className="font-bold text-primary">Register</Link></> : <>Already registered? <Link to="/vendor/login" className="font-bold text-primary">Sign in</Link></>}</p>
+        </form>}
       </div>
     </div>
   );
@@ -80,11 +91,12 @@ export function VendorShell() {
 
 // ───────────── Dashboard ─────────────
 export function VendorDashboard() {
+  const canList = useSettings().feature('propertyListing');
   const { data, loading } = useApi(() => api.get('/vendor/dashboard'), []);
   if (loading) return <PageLoader />;
   return (
     <div>
-      <PageHeader title="Dashboard" subtitle="Today at a glance" actions={<Button icon={Plus} to="/vendor/properties/new">Add property</Button>} />
+      <PageHeader title="Dashboard" subtitle="Today at a glance" actions={canList && <Button icon={Plus} to="/vendor/properties/new">Add property</Button>} />
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Arrivals today" value={data.today.arrivals} icon={LogIn} />
         <StatCard label="Departures today" value={data.today.departures} icon={LogOutIcon} tone="navy" />
@@ -109,16 +121,18 @@ const CHANGE_HINT = { draft: 'Changes not sent for approval yet', pending: 'Chan
 const PROPERTY_HINT = { draft: 'Open it and submit for approval', pending: 'Admin is reviewing', rejected: 'Fix and submit again' };
 
 export function VendorProperties() {
+  const canList = useSettings().feature('propertyListing');
   const { data, loading } = useApi(() => api.get('/vendor/properties'), []);
   const navigate = useNavigate();
   return (
     <div>
-      <PageHeader title="Properties" subtitle="Add properties, rooms, rate plans and policies" actions={<Button icon={Plus} to="/vendor/properties/new">Add property</Button>} />
+      <PageHeader title="Properties" subtitle="Add properties, rooms, rate plans and policies" actions={canList && <Button icon={Plus} to="/vendor/properties/new">Add property</Button>} />
+      {!canList && <Alert tone="warning" className="mb-4">Adding new properties is paused at the moment. You can still manage your existing ones.</Alert>}
       <DataTable
         loading={loading}
         rows={data}
         onRowClick={(p) => navigate(`/vendor/properties/${p._id}`)}
-        empty={<EmptyState icon={Building2} title="No properties yet" action={<Button to="/vendor/properties/new" icon={Plus}>Add your first property</Button>} />}
+        empty={<EmptyState icon={Building2} title="No properties yet" action={canList && <Button to="/vendor/properties/new" icon={Plus}>Add your first property</Button>} />}
         columns={[
           { key: 'name', label: 'Property', render: (p) => <div className="flex items-center gap-3"><Img src={p.images?.[0]?.url} className="h-10 w-14 rounded-md" /><div><p className="font-semibold">{p.name}</p><p className="text-xs text-muted">{p.category?.name} · {p.address?.city?.name}</p></div></div> },
           { key: 'minPrice', label: 'From', render: (p) => money(p.minPrice) },
@@ -150,14 +164,14 @@ export function VendorEarnings() {
         <StatCard label="Gross bookings" value={money(data.totals.gross)} icon={Receipt} />
         <StatCard label="Commission" value={money(data.totals.commission)} icon={Percent} tone="warning" />
         <StatCard label="Net earnings" value={money(data.totals.net)} icon={Wallet} tone="success" />
-        <StatCard label="Pending payout" value={money(data.pendingPayout.amount)} icon={Clock} tone="navy" sub={`${data.pendingPayout.count} completed stays`} />
+        <StatCard label={data.pendingPayout.amount < 0 ? 'You owe LexaTrip' : 'Pending payout'} value={money(Math.abs(data.pendingPayout.amount))} icon={Clock} tone="navy" sub={`${data.pendingPayout.count} completed stays`} />
       </div>
       <DataTable rows={data.payouts} empty={<EmptyState icon={Wallet} title="No payouts yet" text="Payouts are generated for completed stays each cycle." />} columns={[
         { key: 'p', label: 'Period', render: (p) => `${dateLabel(p.periodStart)} – ${dateLabel(p.periodEnd)}` },
         { key: 'b', label: 'Bookings', render: (p) => p.bookings?.length },
         { key: 'g', label: 'Gross', render: (p) => money(p.grossAmount) },
         { key: 'c', label: 'Commission', render: (p) => money(p.commissionAmount) },
-        { key: 'n', label: 'Net', render: (p) => <b>{money(p.netAmount)}</b> },
+        { key: 'n', label: 'Net', render: (p) => <b>{p.netAmount < 0 ? `You owe ${money(-p.netAmount)}` : money(p.netAmount)}</b> },
         { key: 'status', label: 'Status', render: (p) => <StatusBadge status={p.status} /> },
         { key: 'r', label: 'Reference', render: (p) => p.reference || '—' },
       ]} />

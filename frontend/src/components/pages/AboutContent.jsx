@@ -16,7 +16,7 @@ export const FEATURE_TONES = {
   danger: { label: 'Red', box: 'bg-danger/10 text-danger' },
 };
 
-// shown only while the service is switched on in App features
+// shown only while the service is switched on in Toggle management
 const SERVICES = [
   ['/search', 'Stays', 'Hotels, villas & more', BedDouble, ['hotels']],
   ['/bus', 'Buses', 'Pick your seat', Bus, ['buses']],
@@ -111,7 +111,7 @@ export function AboutView({ page }) {
               {feature('hotels') && <Button to="/search" iconRight={ArrowRight}>Start exploring</Button>}
               <Link to="/p/contact-us" className="btn btn-outline"><Mail size={18} />Contact us</Link>
             </div>
-            <Link to="/vendor/register" className="mt-4 inline-flex items-center gap-1.5 text-sm font-bold text-primary"><Store size={16} />Own a property? List it with us</Link>
+            {feature('vendorRegistration') && <Link to="/vendor/register" className="mt-4 inline-flex items-center gap-1.5 text-sm font-bold text-primary"><Store size={16} />Own a property? List it with us</Link>}
           </section>
         </Reveal>
 

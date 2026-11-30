@@ -1,13 +1,14 @@
 import { Link } from 'react-router';
-import { Mail, Phone } from 'lucide-react';
+import { Mail, Phone, MessageCircle, Clock, MapPin } from 'lucide-react';
 import { Logo } from './Logo';
 import { useSettings } from '../../context/SettingsContext';
 import { useApi } from '../../hooks/useApi';
 import { api } from '../../lib/api';
 
+import { companyAddress, whatsappLink } from '../../lib/company';
 import { platformParts } from '../../lib/format';
 export function Footer() {
-  const { brand, feature } = useSettings();
+  const { brand, company, feature } = useSettings();
   const { data: pages } = useApi(() => api.get('/public/pages'), [], { live: 'content' });
   return (
     <footer className="mt-16 border-t border-line bg-surface pb-24 md:pb-0">
@@ -18,6 +19,9 @@ export function Footer() {
           <div className="mt-4 space-y-1.5 text-sm text-muted">
             {brand.supportEmail && <a href={`mailto:${brand.supportEmail}`} className="flex items-center gap-2 hover:text-ink"><Mail size={15} />{brand.supportEmail}</a>}
             {brand.supportPhone && <a href={`tel:${brand.supportPhone}`} className="flex items-center gap-2 hover:text-ink"><Phone size={15} />{brand.supportPhone}</a>}
+            {brand.whatsapp && <a href={whatsappLink(brand.whatsapp)} target="_blank" rel="noreferrer" className="flex items-center gap-2 hover:text-ink"><MessageCircle size={15} />WhatsApp</a>}
+            {brand.supportHours && <p className="flex items-center gap-2"><Clock size={15} />{brand.supportHours}</p>}
+            {companyAddress(company) && <p className="flex items-start gap-2"><MapPin size={15} className="mt-0.5 flex-none" />{companyAddress(company)}</p>}
           </div>
         </div>
         <FooterCol title="Book">
@@ -32,12 +36,12 @@ export function Footer() {
           {pages?.filter((p) => ['contact-us', 'about-us', 'cancellation-policy'].includes(p.slug)).map((p) => <Link key={p.slug} to={`/p/${p.slug}`}>{p.title}</Link>)}
         </FooterCol>
         <FooterCol title="Partners & legal">
-          <Link to="/vendor/register">List your property</Link>
+          {feature('vendorRegistration') && <Link to="/vendor/register">List your property</Link>}
           {pages?.filter((p) => ['terms-and-conditions', 'privacy-policy'].includes(p.slug)).map((p) => <Link key={p.slug} to={`/p/${p.slug}`}>{p.title}</Link>)}
         </FooterCol>
       </div>
       <div className="border-t border-line">
-        <p className="mx-auto max-w-7xl px-4 py-5 text-xs text-muted sm:px-6">© {platformParts().year} {brand.appName}. All rights reserved.</p>
+        <p className="mx-auto max-w-7xl px-4 py-5 text-xs text-muted sm:px-6">© {platformParts().year} {company?.name || brand.appName}. All rights reserved.{company?.gstin ? ` GSTIN ${company.gstin}` : ''}</p>
       </div>
     </footer>
   );

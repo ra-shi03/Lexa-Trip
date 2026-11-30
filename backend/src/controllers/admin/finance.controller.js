@@ -65,7 +65,7 @@ export async function generatePayouts(req, res) {
   const to = req.body.to ? addDays(req.body.to, 1) : today();
   const from = req.body.from ? toDay(req.body.from) : addDays(to, -30);
   const due = await Booking.aggregate([
-    { $match: { type: 'hotel', payout: null, status: { $in: ['checked_out', 'completed', 'cancelled'] }, vendorPayoutAmount: { $gt: 0 }, checkOut: { $gte: from, $lt: to } } },
+    { $match: { type: 'hotel', payout: null, status: { $in: ['checked_out', 'completed', 'cancelled'] }, vendorPayoutAmount: { $ne: 0 }, checkOut: { $gte: from, $lt: to } } },
     { $group: { _id: '$vendor', bookings: { $push: '$_id' }, gross: { $sum: '$pricing.totalAmount' }, commission: { $sum: '$commission.amount' }, net: { $sum: '$vendorPayoutAmount' } } },
   ]);
   const createdList = [];

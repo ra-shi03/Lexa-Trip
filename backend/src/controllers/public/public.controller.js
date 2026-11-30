@@ -1,3 +1,4 @@
+import { readPrivateFile } from '../../services/privateStorage.service.js';
 import { getSettings } from '../../services/settings.service.js';
 import { listCountries, statesIn, DEFAULT_COUNTRY } from '../../services/country.service.js';
 import { featuredStays } from '../../services/featured.service.js';
@@ -214,4 +215,12 @@ export async function propertyReviews(req, res) {
 export async function airports(req, res) {
   const q = String(req.query.q || '').toLowerCase();
   ok(res, q ? AIRPORTS.filter((a) => a.code.toLowerCase().includes(q) || a.city.toLowerCase().includes(q)) : AIRPORTS);
+}
+
+/** The partner terms PDF uploaded in Admin → Business setup (public: vendors read it before registering). */
+export async function partnerTerms(_req, res) {
+  const { file } = (await getSettings()).partnerTerms;
+  if (!file) throw ApiError.notFound('Partner terms are not available yet');
+  res.set({ 'Content-Type': 'application/pdf', 'Content-Disposition': 'inline; filename="partner-terms.pdf"', 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' });
+  res.send(await readPrivateFile(file));
 }

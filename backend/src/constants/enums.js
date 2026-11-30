@@ -12,6 +12,9 @@ export const BOOKING_STATUS = [
   'expired',
 ];
 
+/** What the vendor actually earns on a booking, whoever collected the money (vendorPayoutAmount is the settlement balance) */
+export const VENDOR_EARNED = { $cond: [{ $eq: ['$paymentMethod', 'at_property'] }, { $add: ['$vendorPayoutAmount', { $cond: [{ $eq: ['$vendorPayoutAmount', 0] }, 0, '$pricing.totalAmount'] }] }, '$vendorPayoutAmount'] };
+
 export const PAYMENT_STATUS = ['pending', 'paid', 'failed', 'refunded', 'partially_refunded'];
 
 export const PROPERTY_STATUS = ['draft', 'pending', 'approved', 'rejected', 'suspended'];

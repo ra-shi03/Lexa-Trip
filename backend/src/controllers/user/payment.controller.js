@@ -1,8 +1,9 @@
+import { getSettings } from '../../services/settings.service.js';
 import crypto from 'node:crypto';
 import Booking from '../../models/Booking.js';
 import { Payment } from '../../models/Finance.js';
 import { gateway, gatewayByName } from '../../services/payment/gateway.js';
-import { confirmBooking, failBooking } from '../../services/booking.service.js';
+import { confirmBooking, failBooking, payAtProperty } from '../../services/booking.service.js';
 import { ok } from '../../utils/response.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { env } from '../../config/env.js';
@@ -13,6 +14,8 @@ export async function createOrder(req, res) {
   if (!booking) throw ApiError.notFound('Booking not found');
   if (booking.status !== 'pending_payment') throw ApiError.conflict(`This booking is ${booking.status.replace('_', ' ')}`);
   if (booking.holdExpiresAt && booking.holdExpiresAt < new Date()) throw ApiError.conflict('Payment window expired — please book again');
+
+  if (booking.type === 'hotel' && (await getSettings()).features.onlinePayment === false) throw ApiError.forbidden('Online payment is not available for stays right now');
 
   // Re-use an open order (prevents duplicate charges on retries / double taps)
   let payment = await Payment.findOne({ booking: booking._id, status: 'created' });
@@ -31,6 +34,13 @@ export async function createOrder(req, res) {
     holdExpiresAt: booking.holdExpiresAt,
     prefill: booking.primaryGuest,
   });
+}
+
+/** The other way to settle a stay: confirm now, pay the property */
+export async function atProperty(req, res) {
+  const booking = await Booking.findOne({ _id: req.body.bookingId, user: req.user._id });
+  if (!booking) throw ApiError.notFound('Booking not found');
+  ok(res, await payAtProperty(booking), undefined, 'Booking confirmed — pay at the property');
 }
 
 /** Step 2 — verify the signature returned by the checkout and confirm the booking */

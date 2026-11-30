@@ -11,10 +11,17 @@ import { gatewayByName } from './payment/gateway.js';
 import { busProvider } from './providers/bus/index.js';
 import { flightProvider } from './providers/flight/index.js';
 import { notify, sendEmail, bookingEmailHtml } from './notification/notification.service.js';
+import { sellerLine } from './company.service.js';
 import { ApiError } from '../utils/ApiError.js';
 import { randomCode, round2, toDay } from '../utils/helpers.js';
 
 const CODE_PREFIX = { hotel: 'LTH', bus: 'LTB', flight: 'LTF' };
+/** Business setup details under booking emails */
+async function emailFooter() {
+  const { brand, company } = await getSettings();
+  return { seller: sellerLine(company), support: [brand.supportEmail, brand.supportPhone].filter(Boolean).join(' · ') };
+}
+
 const holdUntil = async () => new Date(Date.now() + (await getSettings()).booking.holdMinutes * 60000);
 
 // ─────────────────────────────── HOTEL ───────────────────────────────
@@ -131,18 +138,18 @@ export async function createFlightBooking({ user, input, source = 'web' }) {
 
 // ─────────────────────────────── LIFECYCLE ───────────────────────────────
 /** Called once the gateway confirms payment. Idempotent. */
-export async function confirmBooking(booking) {
+export async function confirmBooking(booking, { paid = true } = {}) {
   if (['confirmed', 'pending_approval', 'checked_in', 'completed'].includes(booking.status)) return booking;
   if (booking.status !== 'pending_payment') throw ApiError.conflict(`Booking is ${booking.status}`);
 
-  booking.paymentStatus = 'paid';
+  booking.paymentStatus = paid ? 'paid' : 'pending';
   booking.holdExpiresAt = undefined;
 
   if (booking.type === 'hotel') {
     const settings = await getSettings();
     const vendor = await Vendor.findById(booking.vendor).lean();
     const needsApproval = settings.features.requestToBook || vendor?.permissions?.instantBooking === false;
-    booking.pushStatus(needsApproval ? 'pending_approval' : 'confirmed', 'system', 'Payment received');
+    booking.pushStatus(needsApproval ? 'pending_approval' : 'confirmed', 'system', paid ? 'Payment received' : 'To be paid at the property');
   } else {
     // Provider ticketing happens after payment capture
     const provider = booking.type === 'bus' ? busProvider() : flightProvider();
@@ -158,9 +165,34 @@ export async function confirmBooking(booking) {
 
   const email = booking.primaryGuest?.email;
   await notify({ recipientType: 'user', recipient: booking.user, title: `Booking ${booking.status === 'confirmed' ? 'confirmed' : 'received'} · ${booking.bookingCode}`, body: booking.type === 'hotel' ? `${booking.snapshot.propertyName}, ${booking.snapshot.city}` : `${booking.trip.from} → ${booking.trip.to}`, type: 'booking_confirmed', data: { bookingId: booking._id } });
-  if (email) await sendEmail({ to: email, subject: `Your LexaTrip booking ${booking.bookingCode}`, html: bookingEmailHtml(booking) });
-  if (booking.vendor) await notify({ recipientType: 'vendor', recipient: booking.vendor, title: `New booking ${booking.bookingCode}`, body: `${booking.snapshot.roomName} · ${booking.nights} night(s)`, type: 'new_booking', data: { bookingId: booking._id } });
+  if (email) await sendEmail({ to: email, subject: `Your LexaTrip booking ${booking.bookingCode}`, html: bookingEmailHtml(booking, await emailFooter()) });
+  if (booking.vendor) await notify({ recipientType: 'vendor', recipient: booking.vendor, title: `New booking ${booking.bookingCode}`, body: `${booking.snapshot.roomName} · ${booking.nights} night(s)${paid ? '' : ` · collect ₹${booking.pricing.totalAmount.toLocaleString('en-IN')} from the guest`}`, type: 'new_booking', data: { bookingId: booking._id } });
   return booking;
+}
+
+const MAX_UNPAID_STAYS = 3; // rooms are held without money, so one guest can't hoard them
+
+/** Guest chooses "pay at property": the stay is booked now and the vendor collects the money. */
+export async function payAtProperty(booking) {
+  const { features, booking: rules } = await getSettings();
+  if (features.cashPayment !== true) throw ApiError.forbidden('Pay at property is not available');
+  if (booking.type !== 'hotel') throw ApiError.badRequest('Only stays can be paid at the property');
+  if (booking.status !== 'pending_payment') throw ApiError.conflict(`This booking is ${booking.status.replace('_', ' ')}`);
+  if (booking.holdExpiresAt && booking.holdExpiresAt < new Date()) throw ApiError.conflict('The hold expired — please book again');
+  const total = booking.pricing.totalAmount;
+  if (rules.maxCashAmount > 0 && total > rules.maxCashAmount) throw ApiError.badRequest(`Pay at property is available up to ₹${rules.maxCashAmount.toLocaleString('en-IN')}. Please pay online.`);
+  const unpaid = await Booking.countDocuments({ user: booking.user, paymentMethod: 'at_property', paymentStatus: 'pending', status: { $in: ['confirmed', 'pending_approval', 'checked_in'] } });
+  if (unpaid >= MAX_UNPAID_STAYS) throw ApiError.conflict(`You already have ${unpaid} stays to be paid at the property. Please pay for this one online.`);
+  if (await Payment.exists({ booking: booking._id, status: 'success' })) throw ApiError.conflict('This booking has already been paid online');
+  // claim it so a double tap can't confirm twice
+  const claimed = await Booking.updateOne({ _id: booking._id, status: 'pending_payment', paymentMethod: { $ne: 'at_property' } }, { paymentMethod: 'at_property' });
+  if (!claimed.modifiedCount) throw ApiError.conflict('This booking is already being confirmed');
+  await Payment.updateMany({ booking: booking._id, status: 'created' }, { status: 'failed', failureReason: 'Guest chose to pay at the property' });
+
+  booking.paymentMethod = 'at_property';
+  // the vendor receives the full amount, so their balance with the platform is what they owe it
+  booking.vendorPayoutAmount = -round2((booking.commission?.amount || 0) + (booking.pricing.taxes || 0) + (booking.pricing.fees || 0));
+  return confirmBooking(booking, { paid: false });
 }
 
 export async function failBooking(booking, reason = 'Payment failed') {
@@ -216,7 +248,9 @@ export async function cancelBooking(booking, { by, reason, forceFullRefund = fal
 
   let refund = { refundAmount: 0, penaltyAmount: 0 };
   if (booking.type === 'hotel') {
-    refund = forceFullRefund ? { refundAmount: booking.pricing.totalAmount, penaltyAmount: 0 } : await computeHotelRefund(booking);
+    // nothing can be refunded that was never collected (unpaid, or to be paid at the property)
+    refund = forceFullRefund && booking.paymentStatus === 'paid' && booking.paymentMethod !== 'at_property' ? { refundAmount: booking.pricing.totalAmount, penaltyAmount: 0 } : await computeHotelRefund(booking);
+    if (booking.paymentMethod === 'at_property') refund = { refundAmount: 0, penaltyAmount: 0 };
     if (booking.inventoryReserved) {
       await release(booking.roomType, booking.checkIn, booking.checkOut, booking.rooms, 'cancellation');
       booking.inventoryReserved = false;

@@ -1,3 +1,4 @@
+import { VENDOR_EARNED } from '../../constants/enums.js';
 import { removePrivateFile, sendPrivateFile } from '../../services/privateStorage.service.js';
 import { onboarding, vendorView, publicDocuments, isProfileLocked } from '../../services/vendorOnboarding.service.js';
 import { notify } from '../../services/notification/notification.service.js';
@@ -22,7 +23,7 @@ export async function dashboard(req, res) {
     Booking.countDocuments({ vendor, checkIn: today, status: 'confirmed' }),
     Booking.countDocuments({ vendor, checkOut: today, status: 'checked_in' }),
     Booking.countDocuments({ vendor, status: 'pending_approval' }),
-    Booking.aggregate([{ $match: { vendor, status: live, createdAt: { $gte: monthStart } } }, { $group: { _id: null, bookings: { $sum: 1 }, gross: { $sum: '$pricing.totalAmount' }, net: { $sum: '$vendorPayoutAmount' }, commission: { $sum: '$commission.amount' } } }]),
+    Booking.aggregate([{ $match: { vendor, status: live, createdAt: { $gte: monthStart } } }, { $group: { _id: null, bookings: { $sum: 1 }, gross: { $sum: '$pricing.totalAmount' }, net: { $sum: VENDOR_EARNED }, commission: { $sum: '$commission.amount' } } }]),
     Booking.find({ vendor, status: { $ne: 'pending_payment' } }).sort({ createdAt: -1 }).limit(8).select('bookingCode snapshot checkIn checkOut status pricing.totalAmount primaryGuest.name').lean(),
     Inventory.aggregate([
       { $match: { property: { $in: (await Property.find({ vendor }).select('_id').lean()).map((p) => p._id) }, date: { $gte: today, $lt: addDays(today, 30) } } },
@@ -122,7 +123,7 @@ export async function earnings(req, res) {
   const [totals, unpaid, payouts] = await Promise.all([
     Booking.aggregate([
       { $match: { vendor, paymentStatus: { $in: ['paid', 'partially_refunded'] }, status: { $in: ['confirmed', 'checked_in', 'checked_out', 'completed', 'cancelled'] } } },
-      { $group: { _id: null, gross: { $sum: '$pricing.totalAmount' }, commission: { $sum: '$commission.amount' }, net: { $sum: '$vendorPayoutAmount' } } },
+      { $group: { _id: null, gross: { $sum: '$pricing.totalAmount' }, commission: { $sum: '$commission.amount' }, net: { $sum: VENDOR_EARNED } } },
     ]),
     Booking.aggregate([
       { $match: { vendor, payout: null, status: { $in: ['checked_out', 'completed'] } } },

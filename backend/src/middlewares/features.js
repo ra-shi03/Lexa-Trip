@@ -2,7 +2,7 @@ import { getSettings } from '../services/settings.service.js';
 import { ApiError } from '../utils/ApiError.js';
 
 /**
- * Admin → App features, enforced on the server (hiding a button is not enough).
+ * Admin → Toggle management, enforced on the server (hiding a button is not enough).
  * `requireFeature('buses')`, or several keys when any one of them is enough.
  */
 export const requireFeature = (...keys) => async (_req, _res, next) => {

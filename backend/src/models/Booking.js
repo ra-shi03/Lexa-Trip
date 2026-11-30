@@ -65,6 +65,8 @@ const bookingSchema = new mongoose.Schema(
 
     status: { type: String, enum: BOOKING_STATUS, default: 'pending_payment' },
     paymentStatus: { type: String, enum: PAYMENT_STATUS, default: 'pending' },
+    /** at_property: the vendor collects the money at the stay, and owes the platform its commission and tax */
+    paymentMethod: { type: String, enum: ['online', 'at_property'], default: 'online' },
     holdExpiresAt: Date,
     inventoryReserved: { type: Boolean, default: false },
 

@@ -12,8 +12,10 @@ import { setPlatformTimezone } from '../lib/format';
  */
 const FALLBACK = {
   brand: { appName: 'LexaTrip', tagline: 'Book. Explore. Repeat.', logoUrl: '/lexatrip-logo-full.jpg', markUrl: '/lexatrip-mark.jpg', faviconUrl: '/lexatrip-mark.jpg' },
+  company: {},
+  partnerTerms: {},
   theme: {},
-  features: { hotels: true, buses: true, flights: true, aiAssistant: true, aiSmartSearch: true, aiTripPlanner: true, wishlist: true, reviews: true, coupons: true, savedTravellers: true, priceInsights: true, supportTickets: true },
+  features: { cashPayment: false, hotels: true, buses: true, flights: true, aiAssistant: true, aiSmartSearch: true, aiTripPlanner: true, wishlist: true, reviews: true, coupons: true, savedTravellers: true, priceInsights: true, supportTickets: true },
   homeSections: [],
   home: {},
   app: {},
@@ -48,7 +50,7 @@ export function applyTheme(theme = {}) {
   }
 }
 
-/** Favicon, home-screen icon, browser theme colour and tab title — all driven by Admin → Theme & branding */
+/** Favicon, home-screen icon, browser theme colour and tab title — all driven by Admin → Business setup and Theme */
 function applyBrand(data) {
   const head = document.head;
   const ensure = (rel, attrs = {}) => {

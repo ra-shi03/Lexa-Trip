@@ -16,8 +16,10 @@ export const DEFAULT_SETTINGS = {
     supportEmail: 'support@lexatrip.com',
     supportPhone: '',
     whatsapp: '',
-    address: '',
+    supportHours: '',
   },
+  /** The company behind the platform — Admin → Business setup (master admin). Printed on vouchers, emails and footers. */
+  company: { name: '', email: '', country: 'India', phoneCode: '+91', phone: '', address: '', state: '', pincode: '', gstin: '', cin: '' },
   theme: {
     preset: 'lexatrip',
     mode: 'light', // light | dark | system
@@ -39,6 +41,8 @@ export const DEFAULT_SETTINGS = {
     radius: 12, // px — buttons/cards
     density: 'comfortable', // comfortable | compact
   },
+  /** Terms PDF for property partners (Business setup). `file` is a private storage key — never sent to clients. */
+  partnerTerms: { file: '', name: '', uploadedAt: null },
   features: {
     hotels: true,
     buses: true,
@@ -56,6 +60,11 @@ export const DEFAULT_SETTINGS = {
     supportTickets: true,
     requestToBook: false, // global switch for approval-based bookings
     maintenanceMode: false,
+    customerRegistration: true,
+    vendorRegistration: true,
+    propertyListing: true, // vendors may add new properties
+    onlinePayment: true, // hotel stays; buses and flights are always paid online
+    cashPayment: false, // "pay at property" for hotel stays
   },
   /** Home screen composition for web + app — order and visibility */
   homeSections: [
@@ -140,6 +149,7 @@ export const DEFAULT_SETTINGS = {
     holdMinutes: 15, // inventory hold while payment is in progress
     maxRoomsPerBooking: 8,
     maxNights: 30,
+    maxCashAmount: 0, // largest booking that may be paid at the property (0 = no limit)
     convenienceFee: 0,
     currency: 'INR',
   },

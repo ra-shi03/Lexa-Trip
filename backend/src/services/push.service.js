@@ -32,7 +32,20 @@ async function deliver(devices, message) {
   if (gone.length) await PushToken.deleteMany({ _id: { $in: gone } });
   const failed = results.find((r) => r !== 'sent' && r !== 'gone');
   if (failed) console.error('[push]', failed);
-  return { sent: results.filter((r) => r === 'sent').length, failed };
+  const sent = results.filter((r) => r === 'sent').length;
+  return { sent, failed, failedCount: results.length - sent - gone.length };
+}
+
+/** Many devices at once (broadcasts), a hundred at a time */
+export async function pushToDevices(devices, message) {
+  const total = { sent: 0, failedCount: 0 };
+  if (!pushConfigured()) return total;
+  for (let i = 0; i < devices.length; i += 100) {
+    const r = await deliver(devices.slice(i, i + 100), message);
+    total.sent += r.sent;
+    total.failedCount += r.failedCount;
+  }
+  return total;
 }
 
 /** Push to every device of one account; no `recipient` = all active admins (same audience as the in-app list). */

@@ -2,7 +2,7 @@ import { SingleImage } from './ImageUploader';
 import { Img } from '../ui';
 
 /**
- * Admin → Theme & branding: the three brand images, each with the size to upload and a preview of how
+ * Admin → Business setup: the three brand images, each with the size to upload and a preview of how
  * the app and website really draw it (components/layout/Logo.jsx, app Splash / Login, services/brand.service.js).
  */
 function Shot({ label, children }) {
@@ -34,7 +34,7 @@ export function BrandImages({ brand, onChange }) {
     <section className="card card-pad space-y-4">
       <div>
         <h2 className="font-extrabold">Logos & icons</h2>
-        <p className="text-sm text-muted">Use PNG, WebP or JPG. Save all after uploading.</p>
+        <p className="text-sm text-muted">Use PNG, WebP or JPG. Click “Save information” after uploading.</p>
       </div>
 
       <Block title="Logo mark" aspect="aspect-square" value={brand.markUrl} onChange={(v) => onChange('markUrl', v)}

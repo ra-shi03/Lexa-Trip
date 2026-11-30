@@ -99,6 +99,7 @@ reviewSchema.index({ property: 1, status: 1, createdAt: -1 }); // property page 
 reviewSchema.index({ status: 1, createdAt: -1 }); // moderation queue
 notificationSchema.index({ recipientType: 1, recipient: 1, createdAt: -1 });
 notificationSchema.index({ recipientType: 1, recipient: 1, read: 1 });
+notificationSchema.index({ 'data.broadcastId': 1 }, { sparse: true }); // deleting a broadcast
 ticketSchema.index({ user: 1, updatedAt: -1 });
 ticketSchema.index({ status: 1, updatedAt: -1 });
 auditLogSchema.index({ entity: 1, createdAt: -1 });

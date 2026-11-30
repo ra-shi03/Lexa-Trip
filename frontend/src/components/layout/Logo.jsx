@@ -4,7 +4,7 @@ import { cx } from '../../lib/format';
 
 /**
  * Brand lock-up: circular orange mark + "LEXA TRIP" word-mark (navy + orange),
- * matching the client logo. Mark image and app name come from Admin → Appearance.
+ * matching the client logo. Mark image: Admin → Business setup; app name: Theme & branding.
  */
 export function Logo({ to = '/', compact, light, className, suffix }) {
   const { brand } = useSettings();

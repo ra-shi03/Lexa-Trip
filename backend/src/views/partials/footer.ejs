@@ -18,7 +18,7 @@
       <a href="/p/terms-and-conditions">Terms</a><a href="/p/privacy-policy">Privacy</a>
     </div>
   </div>
-  <div class="container copyright">© <%= new Date().getFullYear() %> <%= site.name %>. All rights reserved.</div>
+  <div class="container copyright">© <%= new Date().getFullYear() %> <%= site.name %>. All rights reserved.<% if (site.seller) { %><br /><%= site.seller %><% } %></div>
 </footer>
 </body>
 </html>

@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS } from '../constants/defaultSettings.js';
 import { publish, onLive } from './live.service.js';
 import { setPlatformTimezone, platformTimezone, offsetLabel } from '../utils/clock.js';
 
-const SECTIONS = ['brand', 'theme', 'features', 'homeSections', 'home', 'popularDestinations', 'featuredStays', 'app', 'auth', 'regional', 'storage', 'booking', 'tax', 'commission', 'social', 'seo', 'integrations'];
+const SECTIONS = ['brand', 'company', 'partnerTerms', 'theme', 'features', 'homeSections', 'home', 'popularDestinations', 'featuredStays', 'app', 'auth', 'regional', 'storage', 'booking', 'tax', 'commission', 'social', 'seo', 'integrations'];
 let cache = null;
 let cachedAt = 0;
 const TTL = 30_000;
@@ -49,6 +49,8 @@ export async function getPublicSettings() {
   const s = await getSettings();
   return {
     brand: s.brand,
+    company: s.company,
+    partnerTerms: { available: Boolean(s.partnerTerms.file), uploadedAt: s.partnerTerms.uploadedAt },
     theme: s.theme,
     features: s.features,
     homeSections: s.homeSections,
@@ -58,7 +60,7 @@ export async function getPublicSettings() {
     app: s.app,
     auth: s.auth,
     regional: { timezone: platformTimezone(), offset: offsetLabel() },
-    booking: { currency: s.booking.currency, maxRoomsPerBooking: s.booking.maxRoomsPerBooking, maxNights: s.booking.maxNights },
+    booking: { currency: s.booking.currency, maxRoomsPerBooking: s.booking.maxRoomsPerBooking, maxNights: s.booking.maxNights, maxCashAmount: s.booking.maxCashAmount },
     social: s.social,
     seo: { siteName: s.seo.siteName, defaultTitle: s.seo.defaultTitle, defaultDescription: s.seo.defaultDescription, titleSuffix: s.seo.titleSuffix },
     ai: { assistantName: s.integrations.ai?.assistantName || 'Lexa AI' },

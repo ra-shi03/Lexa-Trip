@@ -65,7 +65,8 @@ export async function findIssues({ askGateway = false, now = Date.now() } = {}) 
     if (open.length > 1) add('double_payment', 'critical', 'person', b, 'Charged more than once', `${open.length} successful payments (${open.map((p) => rupees(p.amount)).join(' + ')}). Refund the extra one in the gateway.`);
 
     const main = open[0] || money[0];
-    if (main) {
+    if (b.paymentMethod === 'at_property' && open.length) add('paid_twice_ways', 'critical', 'person', b, 'Paid online but also due at the property', `${rupees(open[0].amount)} was received online. Refund it, or tell the property not to collect.`);
+    if (main && b.paymentMethod !== 'at_property') {
       const back = refunded(main);
       if (back > main.amount + 0.01) add('over_refunded', 'critical', 'person', b, 'Refunded more than was paid', `Paid ${rupees(main.amount)}, refunded ${rupees(back)}.`);
       if (Math.abs(main.amount - (b.pricing?.totalAmount || 0)) > 0.01) add('amount_mismatch', 'critical', 'person', b, 'Amount paid differs from the booking', `Paid ${rupees(main.amount)}, booking total ${rupees(b.pricing?.totalAmount)}.`);
@@ -83,7 +84,7 @@ export async function findIssues({ askGateway = false, now = Date.now() } = {}) 
     if (refundDue && !main) add('refund_without_payment', 'critical', 'person', b, 'Refund owed but no payment on record', `${rupees(b.cancellation.refundAmount)} is marked as owed.`);
 
     // channel (OTA) bookings are paid outside this platform
-    if (BOOKED.includes(b.status) && b.source !== 'channel' && !money.length && b.createdAt >= since && !recent) add('booked_without_payment', 'critical', 'person', b, 'Confirmed without a payment', `A ${b.status.replace('_', ' ')} booking of ${rupees(b.pricing?.totalAmount)} has no successful payment.`);
+    if (BOOKED.includes(b.status) && b.source !== 'channel' && b.paymentMethod !== 'at_property' && !money.length && b.createdAt >= since && !recent) add('booked_without_payment', 'critical', 'person', b, 'Confirmed without a payment', `A ${b.status.replace('_', ' ')} booking of ${rupees(b.pricing?.totalAmount)} has no successful payment.`);
   }
 
   // 2. vendor payouts against the bookings they cover
@@ -228,7 +229,7 @@ export async function overview() {
 export async function vendorBalances() {
   const [due, payouts] = await Promise.all([
     Booking.aggregate([
-      { $match: { type: 'hotel', payout: null, status: { $in: ['checked_out', 'completed', 'cancelled'] }, vendorPayoutAmount: { $gt: 0 } } },
+      { $match: { type: 'hotel', payout: null, status: { $in: ['checked_out', 'completed', 'cancelled'] }, vendorPayoutAmount: { $ne: 0 } } },
       { $group: { _id: '$vendor', amount: { $sum: '$vendorPayoutAmount' }, bookings: { $sum: 1 } } },
     ]),
     Payout.aggregate([{ $group: { _id: { vendor: '$vendor', paid: { $eq: ['$status', 'paid'] } }, amount: { $sum: '$netAmount' } } }]),

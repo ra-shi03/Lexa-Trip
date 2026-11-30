@@ -32,6 +32,11 @@ export const schemas = {
   login: z.object({ email: z.string().trim().toLowerCase().email().max(120), password: z.string().min(1).max(72) }),
 };
 
+/** Admin → Toggle management: new sign-ups can be paused */
+async function assertOpen(key) {
+  if ((await getSettings()).features?.[key] === false) throw ApiError.forbidden('New registrations are closed at the moment');
+}
+
 // ── Guest (customer) ──
 /**
  * Guest auth has two tabs in the apps:  Login (existing account)  /  Sign up (new account).
@@ -44,6 +49,7 @@ export async function userSendOtp(req, res) {
     if (mode === 'login' && !exists) throw ApiError.notFound('No account found with this number. Please sign up first.');
     if (mode === 'signup' && exists) throw ApiError.conflict('This number is already registered. Please log in.');
   }
+  if (mode === 'signup') await assertOpen('customerRegistration');
   const out = await sendOtp(phone);
   ok(res, out, undefined, 'OTP sent');
 }
@@ -57,6 +63,7 @@ export async function userVerifyOtp(req, res) {
   if (mode === 'login' && !user) throw ApiError.notFound('No account found with this number. Please sign up first.');
   if (mode === 'signup' && user) throw ApiError.conflict('This number is already registered. Please log in.');
   const isNew = !user;
+  if (!user) await assertOpen('customerRegistration'); // existing customers can always sign in
   if (!user) user = await User.create({ phone, name: name || '', email: email || undefined });
   if (user.status === 'blocked') throw ApiError.forbidden('Your account has been blocked. Please contact support.');
   user.lastLoginAt = new Date();
@@ -70,6 +77,7 @@ export async function userMe(req, res) {
 
 // ── Vendor ──
 export async function vendorRegister(req, res) {
+  await assertOpen('vendorRegistration');
   if (await Vendor.exists({ email: req.body.email })) throw ApiError.conflict('An account with this email already exists');
   const vendor = await Vendor.create(req.body);
   await notify({ recipientType: 'admin', title: 'New vendor registration', body: `${vendor.businessName} (${vendor.email}) registered and has to complete their profile`, type: 'vendor_pending', data: { vendorId: vendor._id } });

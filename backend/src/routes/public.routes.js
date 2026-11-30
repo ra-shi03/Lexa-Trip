@@ -11,13 +11,14 @@ import { validate } from '../middlewares/validate.js';
 import { brandIcon, webManifest } from '../services/brand.service.js';
 
 const r = Router();
-// Dynamic PWA manifest + app icons from Admin → Theme & branding (logo mark)
+// Dynamic PWA manifest + app icons from Admin → Business setup (logo mark)
 r.get('/manifest', async (_req, res) => { res.type('application/manifest+json').set('Cache-Control', 'public, max-age=300').send(JSON.stringify(await webManifest())); });
 r.get('/brand/icon/:size.png', async (req, res) => {
   const size = [48, 96, 144, 180, 192, 256, 512].includes(Number(req.params.size)) ? Number(req.params.size) : 192;
   res.type('image/png').set('Cache-Control', 'public, max-age=3600').send(await brandIcon(size));
 });
 r.get('/settings', pub.settings);
+r.get('/partner-terms', pub.partnerTerms);
 r.get('/live', liveLimiter, liveStream); // SSE: admin changes → website/app re-fetch without a refresh
 r.get('/home', pub.home);
 r.get('/categories', pub.categories);

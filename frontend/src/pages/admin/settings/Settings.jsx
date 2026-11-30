@@ -1,4 +1,3 @@
-import { BrandImages } from '../../../components/panel/BrandImages';
 import { useEffect, useState } from 'react';
 import { ArrowUp, ArrowDown, Save, RotateCcw, CheckCircle2, XCircle, Search, BedDouble, Sparkles, Star } from 'lucide-react';
 import { PageHeader, Button, Input, Select, Toggle, ColorField, PageLoader, Alert, Badge } from '../../../components/ui';
@@ -72,10 +71,8 @@ export function AppearanceSettings() {
             <h2 className="font-extrabold sm:col-span-2">Brand</h2>
             <Input label="App name" value={s.brand.appName} onChange={(e) => setBrand('appName', e.target.value)} />
             <Input label="Tagline" value={s.brand.tagline} onChange={(e) => setBrand('tagline', e.target.value)} />
-            <Input label="Support email" value={s.brand.supportEmail} onChange={(e) => setBrand('supportEmail', e.target.value)} />
-            <Input label="Support phone" value={s.brand.supportPhone} onChange={(e) => setBrand('supportPhone', e.target.value)} />
+            <p className="text-sm text-muted sm:col-span-2">Logos, favicon, company details and support contacts are in <Link to="/admin/settings/company" className="font-semibold text-primary">Business setup</Link> (master admin).</p>
           </section>
-          <BrandImages brand={s.brand} onChange={setBrand} />
           <section className="card card-pad">
             <h2 className="mb-1 font-extrabold">Home screen layout</h2>
             <p className="mb-4 text-sm text-muted">Order and visibility of home sections on web and app.</p>
@@ -112,38 +109,6 @@ export function AppearanceSettings() {
   );
 }
 
-const FEATURE_GROUPS = [
-  ['Services', [['hotels', 'Hotels & stays booking'], ['buses', 'Bus booking (subject to API)'], ['flights', 'Flight booking (subject to API)']]],
-  ['Lexa AI', [['aiAssistant', 'AI chat assistant (guest web & app)'], ['aiSmartSearch', 'Natural-language smart search (website only)'], ['aiTripPlanner', 'AI trip / itinerary planner'], ['aiReviewSummary', 'AI review summaries on property pages']]],
-  ['Guest experience', [['wishlist', 'Saved stays / wishlist'], ['reviews', 'Ratings & reviews'], ['coupons', 'Coupons & offers'], ['savedTravellers', 'Saved travellers'], ['priceInsights', 'Price insights on search'], ['mapView', 'Map on property page'], ['supportTickets', 'In-app support tickets']]],
-  ['Booking & maintenance', [['requestToBook', 'Request-to-book (vendor approval for every booking)'], ['maintenanceMode', 'Maintenance mode (guest site offline)']]],
-];
-
-export function FeatureSettings() {
-  const [s, setS] = useAdminSettings();
-  const { reload } = useSettings();
-  const toast = useToast();
-  if (!s) return <PageLoader />;
-  const f = s.features;
-  return (
-    <div>
-      <PageHeader title="App features" subtitle="Turn modules on/off for the website and the guest app — no release needed" actions={<Button icon={Save} onClick={() => saveSection('features', f, toast, reload)}>Save</Button>} />
-      <div className="grid gap-6 lg:grid-cols-2">
-        {FEATURE_GROUPS.map(([g, items]) => (
-          <section key={g} className="card card-pad space-y-4"><h2 className="font-extrabold">{g}</h2>{items.map(([k, l]) => <Toggle key={k} label={l} checked={f[k] !== false && Boolean(f[k] ?? true)} onChange={(v) => setS({ ...s, features: { ...f, [k]: v } })} />)}</section>
-        ))}
-        <section className="card card-pad space-y-4">
-          <h2 className="font-extrabold">Booking rules</h2>
-          <Input label="Payment hold (minutes)" type="number" value={s.booking.holdMinutes} onChange={(e) => setS({ ...s, booking: { ...s.booking, holdMinutes: Number(e.target.value) } })} hint="Rooms/seats are held while the guest pays" />
-          <Input label="Max rooms per booking" type="number" value={s.booking.maxRoomsPerBooking} onChange={(e) => setS({ ...s, booking: { ...s.booking, maxRoomsPerBooking: Number(e.target.value) } })} />
-          <Input label="Max nights per stay" type="number" value={s.booking.maxNights} onChange={(e) => setS({ ...s, booking: { ...s.booking, maxNights: Number(e.target.value) } })} />
-          <Input label="Convenience fee (₹ per booking)" type="number" value={s.booking.convenienceFee} onChange={(e) => setS({ ...s, booking: { ...s.booking, convenienceFee: Number(e.target.value) } })} />
-          <Button size="sm" onClick={() => saveSection('booking', s.booking, toast, reload)}>Save booking rules</Button>
-        </section>
-      </div>
-    </div>
-  );
-}
 
 export function IntegrationSettings() {
   const [s, setS] = useAdminSettings();
@@ -308,7 +273,7 @@ export function WebsiteContentSettings() {
       <PageHeader title="Website content" subtitle="Shown on the website only — the customer app doesn’t use anything on this page." actions={<><Button variant="outline" href="/" target="_blank" rel="noreferrer">View website</Button><Button icon={Save} onClick={() => saveSection('home', home, toast, reload)}>Save</Button></>} />
       {(hiddenByLayout || aiOff) && (
         <Alert tone="warning" title="The Lexa AI banner is hidden right now" className="mb-4">
-          {hiddenByLayout ? <>Switch on “Lexa AI planner banner” in <Link to="/admin/settings/appearance" className="font-bold text-primary">Theme &amp; branding</Link>.</> : <>Switch on the AI trip planner or assistant in <Link to="/admin/settings/features" className="font-bold text-primary">App features</Link>.</>}
+          {hiddenByLayout ? <>Switch on “Lexa AI planner banner” in <Link to="/admin/settings/appearance" className="font-bold text-primary">Theme &amp; branding</Link>.</> : <>Switch on the AI trip planner or assistant in <Link to="/admin/settings/toggles" className="font-bold text-primary">Toggle management</Link>.</>}
         </Alert>
       )}
       <section className="card card-pad grid max-w-3xl gap-4">
@@ -342,7 +307,7 @@ export function LoginPageSettings() {
             <h2 className="font-extrabold">Hero photo & logo</h2>
             <SingleImage label="Background photo (portrait works best on phones, landscape on desktop)" value={a.image ? { url: a.image } : null} onChange={(v) => set({ image: v?.url || '' })} uploadUrl="/admin/uploads/images" />
             <Input label={`Photo overlay darkness (${Math.round((a.overlayOpacity ?? 0.3) * 100)}%)`} type="range" min={0} max={0.7} step={0.05} value={a.overlayOpacity ?? 0.3} onChange={(e) => set({ overlayOpacity: Number(e.target.value) })} hint="Higher = better text contrast on bright photos" />
-            <Toggle label="Show logo badge on the photo" description="Uses the logo mark from Theme & branding" checked={a.showLogo !== false} onChange={(v) => set({ showLogo: v })} />
+            <Toggle label="Show logo badge on the photo" description="Uses the logo mark from Business setup" checked={a.showLogo !== false} onChange={(v) => set({ showLogo: v })} />
           </section>
           <section className="card card-pad grid gap-4 sm:grid-cols-2">
             <h2 className="font-extrabold sm:col-span-2">Welcome screen</h2>
@@ -367,7 +332,7 @@ export function LoginPageSettings() {
         </div>
         <aside className="card card-pad h-fit space-y-3 text-sm">
           <h2 className="font-extrabold">Also controls this page</h2>
-          {[['/admin/settings/appearance', 'Logo, app name, tagline, colours, fonts'], ['/admin/pages', 'Terms & Privacy pages linked in Sign up']].map(([to, t]) => <Link key={to} to={to} className="block rounded-brand border border-line p-3 font-semibold transition hover:border-primary">{t}</Link>)}
+          {[['/admin/settings/appearance', 'App name, tagline, colours, fonts'], ['/admin/settings/company', 'Logo and favicon (master admin)'], ['/admin/pages', 'Terms & Privacy pages linked in Sign up']].map(([to, t]) => <Link key={to} to={to} className="block rounded-brand border border-line p-3 font-semibold transition hover:border-primary">{t}</Link>)}
         </aside>
       </div>
     </div>

@@ -61,14 +61,16 @@ const popularDest = () => import('./pages/admin/PopularDestinations');
 const propertyOptions = () => import('./pages/admin/PropertyOptions');
 const sitePage = () => import('./pages/admin/SitePages');
 const reconciliation = () => import('./pages/admin/finance/Reconciliation');
+const broadcast = () => import('./pages/admin/Broadcast');
+const toggles = () => import('./pages/admin/ToggleManagement');
 const handpicked = () => import('./pages/admin/HandpickedStays');
 
 const A = {
   Users: mod(people, 'UsersPage'), Vendors: mod(people, 'VendorsPage'), VendorDetail: mod(people, 'VendorDetailPage'), Properties: mod(people, 'PropertiesPage'), Subadmins: mod(people, 'SubadminsPage'), Audit: mod(people, 'AuditPage'),
   Bookings: mod(ops, 'AdminBookings'), Inventory: mod(ops, 'AdminInventory'), Deals: mod(ops, 'AdminDeals'), PropertyEdit: mod(ops, 'AdminPropertyEdit'), Reviews: mod(ops, 'ReviewsPage'), Support: mod(ops, 'SupportPage'), AiLogs: mod(ops, 'AiConversationsPage'),
   Transactions: mod(ops, 'TransactionsPage'), Refunds: mod(ops, 'RefundsPage'), Payouts: mod(ops, 'PayoutsPage'), Reports: mod(ops, 'AdminReports'),
-  Categories: mod(res, 'Categories'), SitePage: mod(sitePage, 'SitePageEditor'), Reconciliation: mod(reconciliation, 'PaymentReconciliation'), Amenities: mod(propertyOptions, 'Amenities'), RoomFeatures: mod(propertyOptions, 'RoomFeatures'), HouseRules: mod(propertyOptions, 'HouseRules'), SearchTags: mod(propertyOptions, 'SearchTags'), Coupons: mod(res, 'Coupons'), Banners: mod(res, 'Banners'), Faqs: mod(res, 'Faqs'), Commission: mod(res, 'CommissionRules'),
-  Appearance: mod(settings, 'AppearanceSettings'), HomeContent: mod(settings, 'HomeContentSettings'), WebsiteContent: mod(settings, 'WebsiteContentSettings'), MobileApp: mod(settings, 'MobileAppSettings'), Region: mod(settings, 'RegionSettings'), ImageStorage: mod(imageSettings, 'ImageSettings'), LoginPage: mod(settings, 'LoginPageSettings'), Features: mod(settings, 'FeatureSettings'), Integrations: mod(settings, 'IntegrationSettings'), Business: mod(settings, 'BusinessSettings'),
+  Categories: mod(res, 'Categories'), SitePage: mod(sitePage, 'SitePageEditor'), Reconciliation: mod(reconciliation, 'PaymentReconciliation'), Broadcast: mod(broadcast, 'BroadcastNotification'), Amenities: mod(propertyOptions, 'Amenities'), RoomFeatures: mod(propertyOptions, 'RoomFeatures'), HouseRules: mod(propertyOptions, 'HouseRules'), SearchTags: mod(propertyOptions, 'SearchTags'), Coupons: mod(res, 'Coupons'), Banners: mod(res, 'Banners'), Faqs: mod(res, 'Faqs'), Commission: mod(res, 'CommissionRules'),
+  Appearance: mod(settings, 'AppearanceSettings'), HomeContent: mod(settings, 'HomeContentSettings'), WebsiteContent: mod(settings, 'WebsiteContentSettings'), MobileApp: mod(settings, 'MobileAppSettings'), Region: mod(settings, 'RegionSettings'), ImageStorage: mod(imageSettings, 'ImageSettings'), LoginPage: mod(settings, 'LoginPageSettings'), Toggles: mod(toggles, 'ToggleManagement'), Integrations: mod(settings, 'IntegrationSettings'), Business: mod(settings, 'BusinessSettings'), Company: mod(() => import('./pages/admin/settings/BusinessSetup'), 'BusinessSetup'),
   SeoOverview: mod(seoHome, 'SeoOverview'), SeoExplorer: mod(seoHome, 'SeoExplorer'),
   HotelEditor: mod(seoEd, 'HotelEditor'), ItineraryEditor: mod(seoEd, 'ItineraryEditor'), ArticleEditor: mod(seoEd, 'ArticleEditor'), NodeEditor: mod(seoEd, 'NodeEditor'),
   Media: mod(seoTools, 'MediaLibrary'), Import: mod(seoTools, 'BulkImport'), Sitemap: mod(seoTools, 'SitemapPage'), Redirects: mod(seoTools, 'RedirectsPage'), Destinations: mod(seoTools, 'DestinationsPage'), PopularDestinations: mod(popularDest, 'PopularDestinations'), HandpickedStays: mod(handpicked, 'HandpickedStays'),
@@ -180,12 +182,15 @@ const router = createBrowserRouter([
       { path: 'settings/website', element: P('appearance', <A.WebsiteContent />) },
       { path: 'settings/login-page', element: P('appearance', <A.LoginPage />) },
       { path: 'settings/mobile-app', element: P('appearance', <A.MobileApp />) },
-      { path: 'settings/features', element: P('appearance', <A.Features />) },
+      { path: 'settings/toggles', element: P(null, <A.Toggles />, true) }, // master admin only
+      { path: 'settings/features', element: <Navigate to="/admin/settings/toggles" replace /> }, // old address
       { path: 'settings/integrations', element: P('integrations', <A.Integrations />) },
       { path: 'settings/business', element: P('finance', <A.Business />) },
+      { path: 'settings/company', element: P(null, <A.Company />, true) }, // master admin only
       { path: 'settings/region', element: P(null, <A.Region />, true) }, // master admin only
       { path: 'finance/reconciliation', element: P(null, <A.Reconciliation />, true) }, // master admin only
       { path: 'settings/image-storage', element: P(null, <A.ImageStorage />, true) }, // master admin only
+      { path: 'broadcast', element: P(null, <A.Broadcast />, true) }, // master admin only
       { path: 'subadmins', element: P(null, <A.Subadmins />, true) },
       { path: 'audit', element: P(null, <A.Audit />, true) },
       { path: 'seo', element: P('seo', <A.SeoOverview />) },

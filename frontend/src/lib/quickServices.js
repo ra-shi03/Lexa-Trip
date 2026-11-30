@@ -19,7 +19,7 @@ export const linkOn = (link, feature) => {
   return !needs || needs.some((k) => feature(k));
 };
 
-/** false when the tile's service is switched off in App features */
+/** false when the tile's service is switched off in Toggle management */
 export const serviceOn = (t, feature) => {
   const f = serviceType(t.key).features;
   return !f.length || f.some((k) => feature(k));

@@ -26,7 +26,15 @@ function loadScript(src) {
  * - razorpay: opens Razorpay Checkout, then verifies the signature server-side
  */
 export function PaymentStep({ booking, onPaid }) {
-  const { payment } = useSettings();
+  const { payment, features, booking: rules } = useSettings();
+  // Admin → Toggle management. Buses and flights are ticketed by the provider, so they are always paid online.
+  const stay = booking.type === 'hotel';
+  const online = !stay || features?.onlinePayment !== false;
+  const cashOn = stay && features?.cashPayment === true;
+  const overLimit = cashOn && rules?.maxCashAmount > 0 && booking.pricing.totalAmount > rules.maxCashAmount;
+  const cash = cashOn && !overLimit;
+  const [choice, setChoice] = useState('online');
+  const atProperty = cash && (!online || choice === 'at_property');
   const methods = (payment?.methods || Object.keys(METHODS)).filter((m) => METHODS[m]);
   const [method, setMethod] = useState(methods[0] || 'upi');
   const [order, setOrder] = useState(null);
@@ -36,16 +44,27 @@ export function PaymentStep({ booking, onPaid }) {
   const navigate = useNavigate();
 
   useEffect(() => {
-    api.post('/me/payments/order', { bookingId: booking._id }).then(({ data }) => setOrder(data)).catch((e) => toast.error(e));
-  }, [booking._id, toast]);
+    if (online) api.post('/me/payments/order', { bookingId: booking._id }).then(({ data }) => setOrder(data)).catch((e) => toast.error(e));
+  }, [booking._id, online, toast]);
+
+  const holdUntil = order?.holdExpiresAt || booking.holdExpiresAt;
 
   useEffect(() => {
-    if (!order?.holdExpiresAt) return undefined;
-    const tick = () => setLeft(Math.max(0, Math.floor((new Date(order.holdExpiresAt) - Date.now()) / 1000)));
+    if (!holdUntil) return undefined;
+    const tick = () => setLeft(Math.max(0, Math.floor((new Date(holdUntil) - Date.now()) / 1000)));
     tick();
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
-  }, [order]);
+  }, [holdUntil]);
+
+  const payLater = async () => {
+    setBusy(true);
+    try {
+      const { data, message } = await api.post('/me/payments/at-property', { bookingId: booking._id });
+      toast.success(message);
+      done(data);
+    } catch (e) { toast.error(e); setBusy(false); }
+  };
 
   const done = (b) => { onPaid?.(b); navigate(`/booking/${booking._id}?new=1`, { replace: true }); };
 
@@ -94,6 +113,23 @@ export function PaymentStep({ booking, onPaid }) {
           {expired ? 'Your hold has expired — please start a new booking.' : `We’re holding this for you · ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left`}
         </div>
       )}
+      {online && cash && (
+        <div className="grid grid-cols-2 gap-2 rounded-brand bg-surface p-1" role="group" aria-label="How to pay">
+          {[['online', 'Pay online now'], ['at_property', 'Pay at property']].map(([key, label]) => (
+            <button key={key} type="button" aria-pressed={choice === key} onClick={() => setChoice(key)} className={cx('h-11 rounded-brand text-sm font-bold transition', choice === key ? 'bg-card text-primary shadow-card' : 'text-muted')}>{label}</button>
+          ))}
+        </div>
+      )}
+      {overLimit && <p className="text-sm text-muted">Pay at property is available for bookings up to {money(rules.maxCashAmount)}.</p>}
+      {!online && !cash && <Alert tone="warning" title="This booking can’t be paid right now">Online payment is paused. Please try a smaller booking or check back later.</Alert>}
+
+      {atProperty ? (
+        <>
+          <Alert tone="info" title="Pay when you arrive">Your room is booked now. Pay {money(booking.pricing.totalAmount, true)} to the property at check-in.</Alert>
+          <Button size="lg" block icon={Wallet} loading={busy} disabled={expired} onClick={payLater}>Confirm — pay {money(booking.pricing.totalAmount, true)} at property</Button>
+        </>
+      ) : online && (
+        <>
       <div className="grid gap-3 sm:grid-cols-2">
         {methods.map((m) => {
           const [label, Icon, sub] = METHODS[m];
@@ -114,6 +150,8 @@ export function PaymentStep({ booking, onPaid }) {
           <Button size="xs" variant="ghost" disabled={busy || expired} onClick={() => pay('failure')}>Simulate failure</Button>
           <Button size="xs" variant="ghost" disabled={busy || expired} onClick={() => pay('pending')}>Simulate pending</Button>
         </div>
+      )}
+        </>
       )}
       <p className="flex items-center justify-center gap-1.5 text-xs text-muted"><ShieldCheck size={14} />Payments are encrypted and processed by a PCI-DSS compliant gateway</p>
     </div>

@@ -24,6 +24,8 @@ const jobs = [
         { type: 'hotel', status: { $in: ['confirmed', 'checked_in'] }, checkOut: { $lt: today() } },
         { $set: { status: 'completed' }, $push: { statusHistory: { status: 'completed', by: 'system', note: 'Auto-completed after checkout date', at: new Date() } } },
       );
+      // stays paid at the property are taken as collected once completed (vendors mark no-shows before that)
+      await Booking.updateMany({ paymentMethod: 'at_property', paymentStatus: 'pending', status: 'completed', vendorPayoutAmount: { $ne: 0 } }, { paymentStatus: 'paid' });
       return r.modifiedCount;
     },
   },

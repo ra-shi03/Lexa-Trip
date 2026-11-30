@@ -36,7 +36,7 @@ function Field({ id, label, error, children }) {
  */
 export default function Login() {
   const [sp] = useSearchParams();
-  const { auth, brand } = useSettings();
+  const { auth, brand, feature } = useSettings();
   const cfg = { ...DEFAULTS, ...auth };
   const next = sp.get('next') || '/home';
   const { user, login } = useAuth();
@@ -44,7 +44,9 @@ export default function Login() {
   const navigate = useNavigate();
   const useWelcome = true; // the app always opens on the welcome screen
 
-  const [mode, setMode] = useState(sp.get('tab') === 'signup' ? 'signup' : 'login');
+  const signupOpen = feature('customerRegistration');
+  const [chosen, setMode] = useState(sp.get('tab') === 'signup' ? 'signup' : 'login');
+  const mode = signupOpen ? chosen : 'login'; // Toggle management can close new sign-ups
   const [view, setView] = useState(sp.get('tab') ? 'form' : 'welcome'); // welcome → form → otp
   const [form, setForm] = useState({ name: '', phone: '', email: '', agree: false });
   const [otp, setOtp] = useState('');
@@ -159,18 +161,20 @@ export default function Login() {
               <p className="mx-auto mt-3 max-w-xs text-[15px] leading-relaxed text-muted">{cfg.welcomeText}</p>
               <div className="mt-7 space-y-3">
                 <Button block className="h-12 rounded-full text-base" onClick={() => go('login')}>{cfg.loginLabel}</Button>
-                <Button block variant="outline" className="h-12 rounded-full text-base" onClick={() => go('signup')}>{cfg.signupLabel}</Button>
+                {signupOpen && <Button block variant="outline" className="h-12 rounded-full text-base" onClick={() => go('signup')}>{cfg.signupLabel}</Button>}
               </div>
             </div>
           ) : shown === 'form' ? (
             <form key={mode} onSubmit={send} noValidate className="rise">
               {/* animated segmented switch */}
+              {signupOpen && (
               <div className="relative mb-6 grid grid-cols-2 rounded-full bg-surface p-1" role="tablist">
                 <span className="absolute inset-y-1 w-[calc(50%-4px)] rounded-full bg-card shadow-card transition-transform duration-300" style={{ transform: isSignup ? 'translateX(100%)' : 'translateX(0)' }} />
                 {[['login', cfg.loginLabel], ['signup', cfg.signupLabel]].map(([m, l]) => (
                   <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => go(m)} className={cx('relative z-10 h-11 rounded-full text-sm font-bold transition-colors', mode === m ? 'text-ink' : 'text-muted')}>{l}</button>
                 ))}
               </div>
+              )}
 
               <h1 className="text-[26px] font-extrabold leading-tight">{isSignup ? cfg.signupHeading : cfg.loginHeading}</h1>
               <p className="mb-5 mt-1.5 text-[15px] text-muted">{isSignup ? cfg.signupText : cfg.loginText}</p>
@@ -204,10 +208,12 @@ export default function Login() {
                 )}
                 <Button type="submit" block className="mt-1 h-12 rounded-full text-base" loading={busy} iconRight={ArrowRight}>{isSignup ? 'Continue' : 'Get OTP'}</Button>
               </div>
+              {signupOpen ? (
               <p className="mt-5 text-center text-sm text-muted">
                 {isSignup ? 'Already have an account? ' : 'New here? '}
                 <button type="button" onClick={() => go(isSignup ? 'login' : 'signup')} className="font-bold text-primary">{isSignup ? cfg.loginLabel : cfg.signupLabel}</button>
               </p>
+              ) : <p className="mt-5 text-center text-sm text-muted">New sign-ups are paused for now.</p>}
             </form>
           ) : (
             <div className="rise">

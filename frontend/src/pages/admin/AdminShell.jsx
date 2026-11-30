@@ -2,7 +2,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router';
 import {
   LayoutDashboard, Users, Store, Building2, CalendarDays, CalendarCheck, Receipt, RotateCcw, Wallet, Percent, BarChart3, Layers, MapPin, Tag, Image, FileText,
   HelpCircle, Star, LifeBuoy, Palette, ToggleLeft, Plug, UserCog, ScrollText, Globe, FolderOpen, FileSpreadsheet, Network, ArrowLeftRight, Images, Bot, Settings, Smartphone, LogIn, Globe2,
-  TrendingUp, HardDriveUpload, ThumbsUp, Sparkles, BedDouble, ClipboardList, TicketPercent, HandCoins, LayoutTemplate, Monitor, Info, Lock, ReceiptText, CircleX, Mail, ListChecks,
+  TrendingUp, HardDriveUpload, ThumbsUp, Sparkles, BedDouble, ClipboardList, TicketPercent, HandCoins, LayoutTemplate, Monitor, Info, Lock, ReceiptText, CircleX, Mail, ListChecks, Megaphone, Briefcase,
 } from 'lucide-react';
 import { PanelLayout } from '../../components/layout/PanelLayout';
 import { PanelLogin } from '../../components/panel/PanelLogin';
@@ -71,7 +71,6 @@ export function AdminShell() {
       { to: '/admin/settings/appearance', label: 'Theme & branding', icon: Palette, perm: 'appearance' },
       { to: '/admin/settings/login-page', label: 'Login page', icon: LogIn, perm: 'appearance' },
       { to: '/admin/settings/mobile-app', label: 'Mobile app', icon: Smartphone, perm: 'appearance' },
-      { to: '/admin/settings/features', label: 'App features', icon: ToggleLeft, perm: 'appearance' },
     ] },
     { section: 'Pages & policies', items: [
       { to: '/admin/pages/about', label: 'About Us', icon: Info, perm: 'content' },
@@ -99,6 +98,9 @@ export function AdminShell() {
       { to: '/admin/reports', label: 'Reports', icon: BarChart3, perm: 'revenue_reports' },
     ] },
     { section: 'Team & system', items: [
+      { to: '/admin/settings/company', label: 'Business setup', icon: Briefcase, master: true },
+      { to: '/admin/settings/toggles', label: 'Toggle management', icon: ToggleLeft, master: true },
+      { to: '/admin/broadcast', label: 'Broadcast notification', icon: Megaphone, master: true },
       { to: '/admin/subadmins', label: 'Sub-admins', icon: UserCog, master: true },
       { to: '/admin/audit', label: 'Audit log', icon: ScrollText, master: true },
       { to: '/admin/settings/region', label: 'Region & time', icon: Globe2, master: true },

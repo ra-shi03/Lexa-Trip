@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { SupportContacts } from './CompanyInfo';
 import { Link, useSearchParams } from 'react-router';
 import { LifeBuoy, Plus, Send, CalendarCheck, CircleHelp, RotateCcw, Wallet, User, MessageSquare, ChevronRight, Mail, CheckCircle2 } from 'lucide-react';
 import { Button, Input, Select, Textarea, Modal, Badge, EmptyState, ErrorState, Skeleton } from '../ui';
@@ -217,11 +218,7 @@ export function SupportView() {
         </div>
       </section>
 
-      {brand.supportEmail && (
-        <p className="flex flex-wrap items-center justify-center gap-1.5 text-center text-sm text-muted">
-          <Mail size={15} />Prefer email? <a href={`mailto:${brand.supportEmail}`} className="font-bold text-primary">{brand.supportEmail}</a>
-        </p>
-      )}
+      <SupportContacts />
 
       <NewRequest key={fromBooking || 'new'} open={creating} bookingId={fromBooking} onClose={closeNew} onSent={(t) => { closeNew(); setFilter('all'); quietReload().then(() => setOpenId(t._id)); }} />
       <Conversation key={openId || 'none'} ticket={tickets.find((t) => t._id === openId)} onClose={() => setOpenId(null)} onChanged={quietReload} onNew={() => { setOpenId(null); setCreating(true); }} />

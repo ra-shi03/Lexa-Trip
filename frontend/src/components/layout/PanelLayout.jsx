@@ -1,9 +1,97 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { Menu, X, LogOut, Bell, ExternalLink, ChevronDown, Lock } from 'lucide-react';
+import { Menu, X, LogOut, Bell, ExternalLink, ChevronDown, Lock, Search } from 'lucide-react';
 import { Logo } from './Logo';
 import { Avatar } from '../ui';
 import { cx } from '../../lib/format';
+
+/** Items whose name — or section name — contains every typed word */
+function matching(nav, query) {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return nav;
+  return nav
+    .map((group) => ({ ...group, items: group.items.filter((it) => words.every((w) => `${it.label} ${group.section || ''}`.toLowerCase().includes(w))) }))
+    .filter((group) => group.items.length);
+}
+
+/** Sidebar menu with a search box: type to filter, ↑ ↓ to choose, Enter to open, Esc to clear. Ctrl/⌘ + K jumps to it. */
+function SidebarNav({ nav }) {
+  const [query, setQuery] = useState('');
+  const [active, setActive] = useState(0);
+  const input = useRef(null);
+  const list = useRef(null);
+  const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const groups = matching(nav, query);
+  const results = groups.flatMap((g) => g.items);
+  const searching = Boolean(query.trim());
+
+  useEffect(() => { setQuery(''); }, [pathname]); // the full menu comes back after opening a result
+  useEffect(() => { setActive(0); }, [query]);
+  useEffect(() => { if (searching) list.current?.querySelector('[data-chosen="true"]')?.scrollIntoView({ block: 'nearest' }); }, [active, searching]);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'k' || !input.current?.offsetParent) return; // hidden copy ignores it
+      e.preventDefault();
+      input.current.focus();
+      input.current.select();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') { setQuery(''); return; }
+    if (!results.length) return;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActive((i) => (i + (e.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length);
+    } else if (e.key === 'Enter' && searching) {
+      e.preventDefault();
+      navigate(results[active].to);
+      setQuery('');
+    }
+  };
+
+  return (
+    <>
+      <div className="px-3 pb-1">
+        <label className="flex h-10 items-center gap-2.5 rounded-[calc(var(--lt-radius)-2px)] border border-white/15 bg-white/5 px-3 transition focus-within:border-primary focus-within:bg-white/10">
+          <Search size={16} className="flex-none text-white/50" />
+          <input ref={input} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={onKeyDown} type="text" autoComplete="off" spellCheck={false}
+            placeholder="Search menu" aria-label="Search menu" className="min-w-0 flex-1 bg-transparent text-[13.5px] text-white outline-none placeholder:text-white/45" />
+          {query && <button type="button" onClick={() => { setQuery(''); input.current?.focus(); }} aria-label="Clear menu search" className="grid h-6 w-6 flex-none place-items-center rounded-full text-white/60 hover:bg-white/15 hover:text-white"><X size={14} /></button>}
+        </label>
+      </div>
+      <nav ref={list} className="no-scrollbar flex-1 overflow-y-auto px-3 pb-6">
+        {groups.map((group, gi) => (
+          <div key={group.section || gi} className="mt-4">
+            {group.section && <p className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-[.14em] text-white/40">{group.section}</p>}
+            {group.items.map((it) => {
+              const chosen = searching && results[active] === it;
+              return (
+                <NavLink
+                  key={it.to}
+                  to={it.to}
+                  end={it.end}
+                  data-chosen={chosen ? "true" : undefined}
+                  onClick={() => setQuery('')}
+                  className={({ isActive }) => cx('mb-0.5 flex h-10 items-center gap-3 rounded-[calc(var(--lt-radius)-2px)] px-3 text-[13.5px] font-medium transition', isActive ? 'bg-primary text-white' : 'text-white/75 hover:bg-white/10 hover:text-white', chosen && 'ring-2 ring-inset ring-white/60')}
+                >
+                  <it.icon size={17} />
+                  <span className="flex-1 truncate">{it.label}</span>
+                  {it.locked && <Lock size={13} className="opacity-60" aria-label="Locked until approval" />}
+                  {it.badge ? <span className="rounded-full bg-white/20 px-1.5 text-[11px] font-bold">{it.badge}</span> : null}
+                </NavLink>
+              );
+            })}
+          </div>
+        ))}
+        {!results.length && <p className="px-3 py-6 text-center text-sm text-white/50">No menu matches “{query.trim()}”</p>}
+      </nav>
+    </>
+  );
+}
 
 /**
  * Shared shell for the Vendor panel and the Master/Sub-admin panel.
@@ -21,26 +109,7 @@ export function PanelLayout({ nav, account, roleLabel, onLogout, homeTo, notific
         <Logo to={homeTo} light suffix={roleLabel} />
         <button className="lg:hidden" onClick={() => setOpen(false)} aria-label="Close menu"><X size={20} /></button>
       </div>
-      <nav className="no-scrollbar flex-1 overflow-y-auto px-3 pb-6">
-        {nav.map((group, gi) => (
-          <div key={gi} className="mt-4">
-            {group.section && <p className="mb-1.5 px-3 text-[10px] font-bold uppercase tracking-[.14em] text-white/40">{group.section}</p>}
-            {group.items.map((it) => (
-              <NavLink
-                key={it.to}
-                to={it.to}
-                end={it.end}
-                className={({ isActive }) => cx('mb-0.5 flex h-10 items-center gap-3 rounded-[calc(var(--lt-radius)-2px)] px-3 text-[13.5px] font-medium transition', isActive ? 'bg-primary text-white' : 'text-white/75 hover:bg-white/10 hover:text-white')}
-              >
-                <it.icon size={17} />
-                <span className="flex-1 truncate">{it.label}</span>
-                {it.locked && <Lock size={13} className="opacity-60" aria-label="Locked until approval" />}
-                {it.badge ? <span className="rounded-full bg-white/20 px-1.5 text-[11px] font-bold">{it.badge}</span> : null}
-              </NavLink>
-            ))}
-          </div>
-        ))}
-      </nav>
+      <SidebarNav nav={nav} />
       <div className="border-t border-white/10 p-3">
         <a href="/" target="_blank" rel="noreferrer" className="flex h-10 items-center gap-3 rounded-lg px-3 text-[13px] text-white/70 hover:bg-white/10"><ExternalLink size={16} />View website</a>
       </div>

@@ -136,7 +136,7 @@ export function PayoutsPage() {
       <DataTable rows={data} loading={loading} columns={[
         { key: 'v', label: 'Vendor', render: (p) => <div><p className="font-semibold">{p.vendor?.businessName}</p><p className="text-xs text-muted">{p.vendor?.bank?.bankName} {p.vendor?.bank?.accountNumber ? `••${p.vendor.bank.accountNumber.slice(-4)}` : '— no bank details'}</p></div> },
         { key: 'period', label: 'Period', render: (p) => `${dateLabel(p.periodStart)} – ${dateLabel(p.periodEnd)}` }, { key: 'n', label: 'Bookings', render: (p) => p.bookings?.length },
-        { key: 'g', label: 'Gross', render: (p) => money(p.grossAmount) }, { key: 'c', label: 'Commission', render: (p) => money(p.commissionAmount) }, { key: 'net', label: 'Net payout', render: (p) => <b>{money(p.netAmount)}</b> },
+        { key: 'g', label: 'Gross', render: (p) => money(p.grossAmount) }, { key: 'c', label: 'Commission', render: (p) => money(p.commissionAmount) }, { key: 'net', label: 'Net payout', render: (p) => (p.netAmount < 0 ? <b className="text-danger">Vendor owes {money(-p.netAmount)}</b> : <b>{money(p.netAmount)}</b>) },
         { key: 'status', label: 'Status', render: (p) => <StatusBadge status={p.status} /> },
         { key: 'a', label: '', align: 'right', render: (p) => p.status !== 'paid' && <Button size="xs" variant="outline" onClick={() => setPay({ ...p, status: 'paid', reference: '' })}>Mark paid</Button> },
       ]} />

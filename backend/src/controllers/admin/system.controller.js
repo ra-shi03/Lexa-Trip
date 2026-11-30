@@ -9,6 +9,8 @@ import { saveFeaturedStays } from '../../services/featured.service.js';
 import { pushConfigured } from '../../services/push.service.js';
 import { cleanPopularSettings } from '../../services/destination.service.js';
 import { gscConfigured } from '../../services/seo/gsc.service.js';
+import { cleanCompany, cleanSupport } from '../../services/company.service.js';
+import { removePrivateFile } from '../../services/privateStorage.service.js';
 import { audit } from '../../services/audit.service.js';
 import { env } from '../../config/env.js';
 import { ok } from '../../utils/response.js';
@@ -21,12 +23,13 @@ export const SECTION_PERMISSION = {
   brand: 'appearance', theme: 'appearance', features: 'appearance', homeSections: 'appearance', home: 'appearance', app: 'appearance', auth: 'appearance', social: 'content',
   popularDestinations: 'catalog',
   featuredStays: 'properties',
-  booking: 'integrations', regional: 'integrations', storage: 'integrations', integrations: 'integrations', seo: 'seo', tax: 'finance', commission: 'commission',
+  booking: 'integrations', company: 'integrations', regional: 'integrations', storage: 'integrations', integrations: 'integrations', seo: 'seo', tax: 'finance', commission: 'commission',
 };
 
 export async function getAllSettings(req, res) {
   const s = await getSettings({ fresh: true });
-  const out = { ...s };
+  // the storage key of the terms file stays on the server
+  const out = { ...s, partnerTerms: { available: Boolean(s.partnerTerms.file), name: s.partnerTerms.name, uploadedAt: s.partnerTerms.uploadedAt } };
   if (req.admin.role !== 'master') {
     delete out.commission;
     delete out.tax;
@@ -50,9 +53,13 @@ export async function getAllSettings(req, res) {
   ok(res, out);
 }
 
+// [min, max, name]
+const BOOKING_LIMITS = { holdMinutes: [5, 60, 'Payment hold'], maxRoomsPerBooking: [1, 20, 'Max rooms'], maxNights: [1, 90, 'Max nights'], convenienceFee: [0, 10000, 'Convenience fee'], maxCashAmount: [0, 1000000, 'Max pay-at-property amount'] };
+
 export async function updateSettings(req, res) {
   const { section } = req.params;
-  if (!SETTINGS_SECTIONS.includes(section)) throw ApiError.badRequest('Unknown settings section');
+  // partnerTerms holds a private storage key, so it changes only through its upload / remove endpoints
+  if (!SETTINGS_SECTIONS.includes(section) || section === 'partnerTerms') throw ApiError.badRequest('Unknown settings section');
   const perm = SECTION_PERMISSION[section];
   if (req.admin.role !== 'master' && !req.admin.permissions.includes(perm)) throw ApiError.forbidden();
   if (req.admin.role !== 'master' && ['finance', 'commission'].includes(perm)) throw ApiError.forbidden('Restricted to the master admin');
@@ -68,6 +75,30 @@ export async function updateSettings(req, res) {
     if (!STORAGE_PROVIDERS.includes(req.body?.provider)) throw ApiError.badRequest('Choose Local storage or Cloudinary');
     req.body = { ...(await getSettings({ fresh: true })).storage, [SERVER_MODE]: req.body.provider };
   }
+  // Toggle management → master admin only (maintenance and registration switches affect everyone)
+  if (section === 'features' || section === 'booking') {
+    if (req.admin.role !== 'master') throw ApiError.forbidden('Only the master admin can change toggles and booking limits');
+    const current = (await getSettings({ fresh: true }))[section];
+    const next = {};
+    for (const [key, value] of Object.entries(req.body || {})) {
+      if (section === 'features') {
+        if (typeof value !== 'boolean') throw ApiError.badRequest('A switch can only be on or off');
+        next[key] = value;
+      } else if (BOOKING_LIMITS[key]) {
+        const [min, max, label] = BOOKING_LIMITS[key];
+        if (!Number.isInteger(Number(value)) || value === '' || Number(value) < min || Number(value) > max) throw ApiError.badRequest(`${label} must be from ${min} to ${max}`);
+        next[key] = Number(value);
+      }
+    }
+    req.body = { ...current, ...next };
+    if (section === 'features' && req.body.onlinePayment === false && req.body.cashPayment !== true) throw ApiError.badRequest('Keep at least one way to pay: online or pay at property');
+  }
+  // Business setup: legal details are master admin only; support contacts are checked wherever the brand is saved
+  if (section === 'company') {
+    if (req.admin.role !== 'master') throw ApiError.forbidden('Only the master admin can change business details');
+    req.body = cleanCompany(req.body);
+  }
+  if (section === 'brand') req.body = cleanSupport(req.body);
   if (section === 'commission') {
     const rates = {};
     for (const key of ['defaultRate', 'hotel', 'bus', 'flight']) {
@@ -80,9 +111,31 @@ export async function updateSettings(req, res) {
   }
   if (section === 'featuredStays') req.body = await saveFeaturedStays(req.body);
   if (section === 'popularDestinations') req.body = cleanPopularSettings(req.body);
-  const s = await updateSettingsSection(section, req.body, req.admin._id);
+  const { partnerTerms, ...s } = await updateSettingsSection(section, req.body, req.admin._id);
   audit(req, `settings.${section}`, 'Setting', null);
   ok(res, section === 'storage' ? { ...s, storageStatus: await storageStatus() } : s, undefined, 'Settings saved');
+}
+
+// ─── Partner terms PDF (Business setup, master only) ───
+async function savePartnerTerms(req, value) {
+  const previous = (await getSettings({ fresh: true })).partnerTerms.file;
+  await updateSettingsSection('partnerTerms', value, req.admin._id);
+  if (previous) await removePrivateFile(previous);
+  audit(req, 'settings.partnerTerms', 'Setting', null);
+}
+export async function uploadPartnerTerms(req, res) {
+  if (!req.file) throw ApiError.badRequest('Choose a PDF file');
+  if (req.file.mimetype !== 'application/pdf') {
+    await removePrivateFile(req.file.key);
+    throw ApiError.badRequest('The partner terms must be a PDF file');
+  }
+  const value = { file: req.file.key, name: String(req.file.originalname).slice(0, 120), uploadedAt: new Date() };
+  await savePartnerTerms(req, value);
+  ok(res, { available: true, name: value.name, uploadedAt: value.uploadedAt }, undefined, 'Partner terms uploaded');
+}
+export async function removePartnerTerms(req, res) {
+  await savePartnerTerms(req, { file: '', name: '', uploadedAt: null });
+  ok(res, { available: false }, undefined, 'Partner terms removed');
 }
 
 export async function uploadAsset(req, res) {

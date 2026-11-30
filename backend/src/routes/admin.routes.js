@@ -1,3 +1,4 @@
+import * as broadcast from '../controllers/admin/broadcast.controller.js';
 import { sitePages } from '../services/sitePages.service.js';
 import CatalogOption from '../models/CatalogOption.js';
 import { ensureOptions } from '../services/catalogRequest.service.js';
@@ -6,7 +7,7 @@ import { pushHandlers } from '../services/push.service.js';
 import { validateObjectIdParams } from '../middlewares/security.js';
 import { requireAdmin } from '../middlewares/auth.js';
 import { can, masterOnly, stripRevenueForSubadmin } from '../middlewares/permission.js';
-import { imageUpload } from '../middlewares/upload.js';
+import { documentUpload, imageUpload } from '../middlewares/upload.js';
 import { uploadLimiter } from '../middlewares/security.js';
 import { crudFactory, mountCrud } from '../utils/crudFactory.js';
 import { cleanHtml } from '../utils/sanitizeHtml.js';
@@ -121,7 +122,14 @@ r.post('/support/:id', can('support'), sys.replyTicket);
 // ── Settings (theme, features, integrations, SEO, tax, commission) ──
 r.get('/settings', sys.getAllSettings);
 r.put('/settings/:section', sys.updateSettings);
+r.post('/settings/partner-terms', masterOnly, uploadLimiter, documentUpload.single('file'), sys.uploadPartnerTerms);
+r.delete('/settings/partner-terms', masterOnly, sys.removePartnerTerms);
 r.post('/settings/upload', can('appearance', 'content'), imageUpload.single('file'), sys.uploadAsset);
+
+// ── Broadcast notifications (master only: reaches every customer / vendor) ──
+r.get('/broadcasts', masterOnly, broadcast.broadcasts);
+r.post('/broadcasts', masterOnly, broadcast.send);
+r.delete('/broadcasts/:id', masterOnly, broadcast.remove);
 
 // ── Sub-admins (master only) ──
 r.get('/permissions', masterOnly, people.permissionCatalog);

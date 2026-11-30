@@ -12,6 +12,8 @@ const settingSchema = new mongoose.Schema(
   {
     key: { type: String, default: 'global', unique: true },
     brand: { type: Object, default: {} },
+    company: { type: Object, default: {} },
+    partnerTerms: { type: Object, default: {} },
     theme: { type: Object, default: {} },
     features: { type: Object, default: {} },
     homeSections: { type: Array, default: undefined },

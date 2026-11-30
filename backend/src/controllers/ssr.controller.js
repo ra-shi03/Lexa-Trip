@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { sellerLine } from '../services/company.service.js';
 import { State, City } from '../models/Location.js';
 import HotelCategory from '../models/seo/HotelCategory.js';
 import SeoHotel from '../models/seo/SeoHotel.js';
@@ -64,7 +65,7 @@ async function baseView(req, { path, seo = {}, title, description, image, crumbs
   const robots = preview ? { index: false, follow: false } : { index: seo.robots?.index !== false, follow: seo.robots?.follow !== false };
   const pageTitle = seo.title || title;
   return {
-    site: { url: env.siteUrl, name: s.brand.appName, tagline: s.brand.tagline, logo: s.brand.logoUrl, mark: s.brand.markUrl, favicon: s.brand.faviconUrl, email: s.brand.supportEmail, phone: s.brand.supportPhone },
+    site: { url: env.siteUrl, name: s.brand.appName, tagline: s.brand.tagline, logo: s.brand.logoUrl, mark: s.brand.markUrl, favicon: s.brand.faviconUrl, seller: sellerLine(s.company), email: s.brand.supportEmail, phone: s.brand.supportPhone },
     theme: s.theme,
     meta: {
       title: pageTitle.includes(s.seo.siteName) ? pageTitle : `${pageTitle}${s.seo.titleSuffix || ''}`,
