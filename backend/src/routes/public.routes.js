@@ -1,3 +1,4 @@
+import { requireFeature } from '../middlewares/features.js';
 import { Router } from 'express';
 import { aiLimiter, liveLimiter } from '../middlewares/security.js';
 import { liveStream } from '../services/live.service.js';
@@ -21,6 +22,7 @@ r.get('/live', liveLimiter, liveStream); // SSE: admin changes → website/app r
 r.get('/home', pub.home);
 r.get('/categories', pub.categories);
 r.get('/amenities', pub.amenities);
+r.get('/countries', pub.countries);
 r.get('/states', pub.states);
 r.get('/cities', pub.cities);
 r.get('/suggest', pub.suggest);
@@ -30,24 +32,24 @@ r.get('/pages/:slug', pub.page);
 r.get('/faqs', pub.faqs);
 
 // Stays
-r.get('/properties', pub.search);
-r.get('/properties/:idOrSlug', pub.propertyDetail);
-r.get('/properties/:id/rates', pub.propertyRates);
-r.get('/properties/:id/reviews', pub.propertyReviews);
-r.post('/quote', optionalUser, pub.quote);
-r.post('/coupons/validate', optionalUser, pub.checkCoupon);
+r.get('/properties', requireFeature('hotels'), pub.search);
+r.get('/properties/:idOrSlug', requireFeature('hotels'), pub.propertyDetail);
+r.get('/properties/:id/rates', requireFeature('hotels'), pub.propertyRates);
+r.get('/properties/:id/reviews', requireFeature('reviews'), pub.propertyReviews);
+r.post('/quote', requireFeature('hotels'), optionalUser, pub.quote);
+r.post('/coupons/validate', requireFeature('coupons'), optionalUser, pub.checkCoupon);
 
 // Bus & flight (provider-backed)
-r.get('/bus/search', travel.busSearch);
-r.get('/bus/trips/:tripId/seats', travel.busSeats);
-r.get('/flights/airports', pub.airports);
-r.get('/flights/search', travel.flightSearch);
+r.get('/bus/search', requireFeature('buses'), travel.busSearch);
+r.get('/bus/trips/:tripId/seats', requireFeature('buses'), travel.busSeats);
+r.get('/flights/airports', requireFeature('flights'), pub.airports);
+r.get('/flights/search', requireFeature('flights'), travel.flightSearch);
 
 // Lexa AI
 r.get('/ai/status', ai.status);
-r.post('/ai/parse', aiLimiter, validate(ai.schemas.parse), ai.parse);
-r.post('/ai/chat', aiLimiter, optionalUser, validate(ai.schemas.chat), ai.chat);
-r.post('/ai/plan', aiLimiter, validate(ai.schemas.plan), ai.plan);
-r.get('/ai/review-summary/:propertyId', aiLimiter, ai.reviewSummary);
+r.post('/ai/parse', requireFeature('aiSmartSearch'), aiLimiter, validate(ai.schemas.parse), ai.parse);
+r.post('/ai/chat', requireFeature('aiAssistant'), aiLimiter, optionalUser, validate(ai.schemas.chat), ai.chat);
+r.post('/ai/plan', requireFeature('aiTripPlanner'), aiLimiter, validate(ai.schemas.plan), ai.plan);
+r.get('/ai/review-summary/:propertyId', requireFeature('aiReviewSummary'), aiLimiter, ai.reviewSummary);
 
 export default r;

@@ -17,7 +17,7 @@ const UPLOAD = '/admin/uploads/images';
 const LINKS = [
   ['/admin/settings/appearance', 'Logo, colours & fonts'],
   ['/admin/settings/features', 'Turn services on / off'],
-  ['/admin/settings/home', 'Hero slideshow & AI banner'],
+  ['/admin/settings/home', 'Hero slideshow & offers carousel'],
   ['/admin/banners', 'Offer banners'],
   ['/admin/catalog/categories', 'Category photos'],
   ['/admin/catalog/destinations', 'Destination photos'],

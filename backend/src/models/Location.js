@@ -3,9 +3,17 @@ import { seoMetaSchema, contentSchema, workflowFields } from './SeoMeta.js';
 
 /**
  * Destination hierarchy shared by bookable properties AND the SEO CMS:
- *   India → State → City
- * (Country is implicit "India" for now; `country` kept for future expansion.)
+ *   Country → State → City   (services/country.service.js)
  */
+const countrySchema = new mongoose.Schema(
+  {
+    name: { type: String, required: true, trim: true, unique: true },
+    code: { type: String, uppercase: true, trim: true }, // ISO 3166 alpha-2: IN, AE …
+    isActive: { type: Boolean, default: true },
+    sortOrder: { type: Number, default: 0 },
+  },
+  { timestamps: true },
+);
 const stateSchema = new mongoose.Schema(
   {
     name: { type: String, required: true, trim: true },
@@ -47,8 +55,10 @@ citySchema.index({ state: 1, slug: 1 }, { unique: true });
 citySchema.index({ name: 'text', aliases: 'text' });
 
 stateSchema.index({ isActive: 1, sortOrder: 1, name: 1 });
+stateSchema.index({ country: 1, sortOrder: 1, name: 1 });
 citySchema.index({ isActive: 1, isPopular: 1, sortOrder: 1 });
 citySchema.index({ aliases: 1 });
 
+export const Country = mongoose.model('Country', countrySchema);
 export const State = mongoose.model('State', stateSchema);
 export const City = mongoose.model('City', citySchema);

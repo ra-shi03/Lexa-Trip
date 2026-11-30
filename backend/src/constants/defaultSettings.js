@@ -54,7 +54,6 @@ export const DEFAULT_SETTINGS = {
     priceInsights: true,
     mapView: true,
     supportTickets: true,
-    payAtHotel: false,
     requestToBook: false, // global switch for approval-based bookings
     maintenanceMode: false,
   },

@@ -10,7 +10,7 @@ import { useSettings } from '@/context/SettingsContext';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { money, platformHour } from '@/lib/format';
-import { visibleServices } from '@/lib/quickServices';
+import { visibleServices, linkOn } from '@/lib/quickServices';
 import { dealEnds } from '@/lib/deals';
 import { QuickServicesSkeleton, PropertyCardSkeleton } from '../Skeletons';
 
@@ -47,15 +47,17 @@ export default function AppHome() {
   // Admin → Banners (placement "home_hero") wins; otherwise fall back to the slides in Settings → Home page
   const bannerSlides = (data?.heroBanners || []).filter((b) => b.image).map((b) => ({ url: b.image, title: b.title, subtitle: b.subtitle, link: b.link }));
   const slides = bannerSlides.length ? bannerSlides : hero.slides?.filter((s) => s.url) || [];
-  const on = (k) => homeSections?.find((s) => s.key === k)?.enabled !== false;
+  const hotels = feature('hotels');
+  // sections that only make sense while stays can be booked
+  const on = (k) => (hotels || !['categories', 'popular_destinations', 'featured_properties'].includes(k)) && homeSections?.find((s) => s.key === k)?.enabled !== false;
 
   const hour = platformHour();
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
   // Offers: today's deal stays (admin offer banners when no deal is live) alternate with coupons in ONE carousel
   const offerCards = useMemo(() => {
-    const stays = (data?.dealStays || []).map((p) => ({ kind: 'deal', id: `d${p._id}`, p }));
-    const lead = stays.length ? stays : (data?.offerBanners || []).map((b) => ({ kind: 'banner', id: `b${b._id}`, b }));
+    const stays = (feature('hotels') ? data?.dealStays || [] : []).map((p) => ({ kind: 'deal', id: `d${p._id}`, p }));
+    const lead = stays.length ? stays : (data?.offerBanners || []).filter((b) => linkOn(b.link || '/search', feature)).map((b) => ({ kind: 'banner', id: `b${b._id}`, b }));
     const coupons = feature('coupons') ? (data?.offers || []).map((o) => ({ kind: 'coupon', id: `c${o._id}`, o })) : [];
     const out = [];
     for (let i = 0; i < Math.max(lead.length, coupons.length); i += 1) { if (lead[i]) out.push(lead[i]); if (coupons[i]) out.push(coupons[i]); }
@@ -112,11 +114,13 @@ export default function AppHome() {
           </div>
           <h1 className="animate-fade-up mt-8 text-[28px] font-extrabold leading-tight !text-white">{hero.headline || 'Where to next?'}</h1>
           <p className="mt-1 text-sm text-white/80">{hero.subheadline || 'Discover stays, buses and flights across India'}</p>
+          {hotels && (
           <form onSubmit={(e) => { e.preventDefault(); const q = new FormData(e.currentTarget).get('q')?.toString().trim(); navigate(q ? `/search?city=${encodeURIComponent(q)}` : '/search'); }} className="search-pill mt-5 flex h-[52px] items-center gap-3 rounded-full bg-white pl-5 pr-2 text-ink shadow-pop">
             <Search size={19} className="flex-none text-muted" />
             <div className="relative min-w-0 flex-1 self-stretch"><RotatingHint hidden={!!q} /><input name="q" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search by city, destination, area or property name" className="h-full w-full bg-transparent text-sm outline-none" /></div>
             <Link to="/search" aria-label="Filters & dates" className="grid h-10 w-10 flex-none place-items-center rounded-full bg-primary-soft text-primary"><SlidersHorizontal size={17} /></Link>
           </form>
+          )}
         </div>
       </section>
 
@@ -164,7 +168,7 @@ export default function AppHome() {
         <section className="pt-7" aria-hidden="true"><Skeleton className="mx-4 mb-3 h-5 w-32" /><div className="hscroll px-4"><Skeleton className="h-40 w-[280px] flex-none rounded-brand-lg" /><Skeleton className="h-40 w-[230px] flex-none rounded-brand-lg" /></div></section>
       )}
       {on('offers') && offerCards.length > 0 && (
-        <Reveal><section className="pt-7"><Head title="Offers for you" link="/offers" />
+        <Reveal><section className="pt-7"><Head title="Offers for you" link={feature('coupons') ? '/offers' : undefined} />
           <div ref={offersRef} className="hscroll offers-flow px-4" onPointerDown={pauseOffers} onTouchStart={pauseOffers} onMouseEnter={pauseOffers} onFocus={pauseOffers}>
             {(offerCards.length > 1 && offersCfg.autoplay !== false ? [...offerCards, ...offerCards.map((c) => ({ ...c, id: `${c.id}-dup`, dup: true }))] : offerCards).map((c) => c.kind === 'deal' ? (
               <Link key={c.id} aria-hidden={c.dup || undefined} tabIndex={c.dup ? -1 : undefined} to={`/stay/${c.p.slug}${dealQuery}`} className="hover-lift group relative block h-40 w-[280px] overflow-hidden rounded-brand-lg">

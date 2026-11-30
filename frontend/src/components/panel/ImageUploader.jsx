@@ -9,7 +9,7 @@ import { compressForUpload } from '../../lib/compressImage';
  * Multi-image manager with alt text (SEO) — upload files or paste URLs, reorder, remove.
  * value: [{ url, alt }]; uploadUrl: endpoint accepting multipart "images"
  */
-export function ImageUploader({ value = [], onChange, uploadUrl, max = 30, field = 'images' }) {
+export function ImageUploader({ value = [], onChange, uploadUrl, max = 30, field = 'images', aspect = 'aspect-[4/3]', hint, contain }) {
   const ref = useRef(null);
   const [busy, setBusy] = useState(false);
   const [drag, setDrag] = useState(null);
@@ -38,12 +38,13 @@ export function ImageUploader({ value = [], onChange, uploadUrl, max = 30, field
 
   return (
     <div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+      {hint && <p className="mb-3 rounded-brand bg-primary-soft px-3 py-2 text-xs font-semibold text-ink">{hint}</p>}
+      <div className={contain ? 'w-44' : 'grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4'}>
         {value.map((im, i) => (
           <div key={`${im.url}-${i}`} draggable onDragStart={() => setDrag(i)} onDragOver={(e) => e.preventDefault()} onDrop={() => { if (drag !== null) move(drag, i); setDrag(null); }} className="group overflow-hidden rounded-brand border border-line bg-card">
             <div className="relative">
-              <Img src={im.url} alt={im.alt} className="aspect-[4/3] w-full" />
-              {i === 0 && <span className="badge badge-navy absolute left-2 top-2">Cover</span>}
+              <Img src={im.url} alt={im.alt} className={`${aspect} w-full ${contain ? 'checker !object-contain' : ''}`} />
+              {i === 0 && max > 1 && <span className="badge badge-navy absolute left-2 top-2">Cover</span>}
               <span className="absolute left-2 bottom-2 hidden cursor-grab rounded bg-white/90 p-1 text-ink group-hover:block"><GripVertical size={14} /></span>
               <button type="button" onClick={() => onChange(value.filter((_, j) => j !== i))} className="absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full bg-white/95 text-danger shadow" aria-label="Remove image"><X size={14} /></button>
             </div>
@@ -51,7 +52,7 @@ export function ImageUploader({ value = [], onChange, uploadUrl, max = 30, field
           </div>
         ))}
         {value.length < max && (
-          <button type="button" onClick={() => ref.current?.click()} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); upload(e.dataTransfer.files); }} className="grid aspect-[4/3] place-items-center rounded-brand border-2 border-dashed border-line text-muted transition hover:border-primary hover:text-primary">
+          <button type="button" onClick={() => ref.current?.click()} onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); upload(e.dataTransfer.files); }} className={`${aspect} ${contain ? 'w-full' : ''} grid place-items-center rounded-brand border-2 border-dashed border-line text-muted transition hover:border-primary hover:text-primary`}>
             <span className="flex flex-col items-center gap-1.5 text-xs font-semibold"><Upload size={20} />{busy ? 'Uploading…' : 'Upload or drop'}</span>
           </button>
         )}
@@ -62,12 +63,13 @@ export function ImageUploader({ value = [], onChange, uploadUrl, max = 30, field
   );
 }
 
-/** Single image (hero/cover) with alt */
-export function SingleImage({ value, onChange, uploadUrl, label = 'Image', field = 'images' }) {
+/** Single image (hero/cover) with alt. `hint` says what size to upload; `aspect` shapes the box and preview to match. */
+export function SingleImage({ value, onChange, uploadUrl, label = 'Image', field = 'images', hint, aspect, contain }) {
   return (
     <div>
       <p className="field-label">{label}</p>
-      <ImageUploader value={value?.url ? [value] : []} onChange={(arr) => onChange(arr[arr.length - 1] || null)} uploadUrl={uploadUrl} max={1} field={field} />
+      {hint && <p className="-mt-1 mb-2 text-xs text-muted">{hint}</p>}
+      <ImageUploader value={value?.url ? [value] : []} onChange={(arr) => onChange(arr[arr.length - 1] || null)} uploadUrl={uploadUrl} max={1} field={field} aspect={aspect} contain={contain} />
     </div>
   );
 }

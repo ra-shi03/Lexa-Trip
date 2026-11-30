@@ -1,3 +1,4 @@
+import PropertyChange from '../../models/PropertyChange.js';
 import User from '../../models/User.js';
 import Vendor from '../../models/Vendor.js';
 import Property from '../../models/Property.js';
@@ -24,7 +25,7 @@ export async function dashboard(req, res) {
     Booking.aggregate([{ $match: { status: live } }, { $group: { _id: '$type', count: { $sum: 1 } } }]),
     Booking.aggregate([{ $match: { status: live } }, { $group: { _id: '$status', count: { $sum: 1 } } }]),
     Vendor.countDocuments({ status: 'pending', submittedAt: { $ne: null } }),
-    Property.countDocuments({ status: 'pending' }),
+    Promise.all([Property.countDocuments({ status: 'pending' }), PropertyChange.countDocuments({ status: 'pending' })]),
     Review.countDocuments({ status: 'pending' }),
     SupportTicket.countDocuments({ status: { $in: ['open', 'in_progress'] } }),
     SeoHotel.countDocuments({ status: 'review' }),
@@ -43,7 +44,7 @@ export async function dashboard(req, res) {
     totals: { users, vendors, properties, bookings: bookingsByType.reduce((s, b) => s + b.count, 0) },
     bookingsByType: Object.fromEntries(bookingsByType.map((b) => [b._id, b.count])),
     bookingsByStatus: Object.fromEntries(byStatus.map((b) => [b._id, b.count])),
-    pending: { vendors: pendingVendors, properties: pendingProperties, reviews: pendingReviews, tickets: openTickets, seoReview: seoDrafts },
+    pending: { vendors: pendingVendors, properties: pendingProperties[0], propertyChanges: pendingProperties[1], reviews: pendingReviews, tickets: openTickets, seoReview: seoDrafts },
     trend,
     recentActivity,
     recentBookings: isMaster ? recentBookings : recentBookings.map(({ pricing, ...b }) => b),

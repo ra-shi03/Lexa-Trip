@@ -31,7 +31,7 @@ const Authed = ({ children, fallback }) => <Protected role="user" fallback={fall
 function Feature({ name, fallback, children }) {
   const { feature, loading } = useSettings();
   if (loading) return fallback || <ScreenSkeleton />;
-  return feature(name) ? S(children, fallback) : <NotFound />;
+  return [name].flat().some(feature) ? S(children, fallback) : <NotFound />; // several names = any one is enough
 }
 
 const router = createBrowserRouter([
@@ -51,17 +51,17 @@ const router = createBrowserRouter([
       { path: '/bus/:tripId', element: <Feature name="buses" fallback={<SeatMapSkeleton />}><BusSeatsPage /></Feature> },
       { path: '/flights', element: <Feature name="flights"><FlightsPage /></Feature> },
       { path: '/flights/book', element: <Feature name="flights"><FlightBookPage /></Feature> },
-      { path: '/ai', element: S(<AiPage />, <div className="px-4 py-5"><ItinerarySkeleton /></div>) },
-      { path: '/offers', element: <Offers /> },
+      { path: '/ai', element: <Feature name={['aiAssistant', 'aiTripPlanner']} fallback={<div className="px-4 py-5"><ItinerarySkeleton /></div>}><AiPage /></Feature> },
+      { path: '/offers', element: <Feature name="coupons"><Offers /></Feature> },
       { path: '/p/:slug', element: <StaticPage /> },
       { path: '/profile', element: <ProfileHub /> },
       { path: '/menu', element: <Navigate to="/profile" replace /> }, // old address
       { path: '/account', element: <Authed><Pad><Profile /></Pad></Authed> },
       { path: '/account/trips', element: <Authed><Pad><Trips /></Pad></Authed> },
-      { path: '/account/travellers', element: <Authed><Pad><Travellers /></Pad></Authed> },
-      { path: '/account/saved', element: <Authed><Pad><Saved /></Pad></Authed> },
+      { path: '/account/travellers', element: <Authed><Pad><Feature name="savedTravellers"><Travellers /></Feature></Pad></Authed> },
+      { path: '/account/saved', element: <Authed><Pad><Feature name="wishlist"><Saved /></Feature></Pad></Authed> },
       { path: '/account/notifications', element: <Authed><Pad><Notifications /></Pad></Authed> },
-      { path: '/account/support', element: <Authed><Pad><Support /></Pad></Authed> },
+      { path: '/account/support', element: <Authed><Pad><Feature name="supportTickets"><Support /></Feature></Pad></Authed> },
       { path: '*', element: <NotFound /> },
     ],
   },

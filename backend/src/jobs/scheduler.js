@@ -1,4 +1,5 @@
 import { expireHolds } from '../services/booking.service.js';
+import { reconcile } from '../services/reconciliation.service.js';
 import { publishScheduled } from '../services/seo/content.service.js';
 import Booking from '../models/Booking.js';
 import { toDay } from '../utils/helpers.js';
@@ -11,6 +12,9 @@ import { today } from '../utils/clock.js';
 const jobs = [
   { name: 'expire-payment-holds', everyMs: 60_000, run: expireHolds },
   { name: 'publish-scheduled-seo', everyMs: 60_000, run: publishScheduled },
+  // payment reconciliation: these jobs never move money (see services/reconciliation.service.js)
+  { name: 'payments-self-heal', everyMs: 10 * 60_000, run: async () => (await reconcile({ type: 'selfheal', askGateway: true }))?.repaired },
+  { name: 'payments-full-check', everyMs: 60 * 60_000, run: async () => (await reconcile({ type: 'full', askGateway: true }))?.repaired },
   {
     name: 'auto-complete-stays',
     everyMs: 60 * 60_000,
@@ -35,7 +39,7 @@ export function startScheduler() {
         console.error(`[job:${job.name}]`, e.message);
       }
     };
-    setTimeout(tick, 5_000);
+    setTimeout(tick, job.name === 'payments-full-check' ? 20_000 : 5_000); // the two payment jobs must not start together
     setInterval(tick, job.everyMs).unref();
   }
 }

@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router';
-import { Search, ArrowLeft, Check, X, Ban, Play, Plus, Pencil, Trash2, ShieldCheck } from 'lucide-react';
+import { Search, ArrowLeft, Check, X, Ban, Play, Plus, Pencil, Trash2, ShieldCheck, Eye } from 'lucide-react';
 import { DataTable, PageHeader, StatusBadge, Tabs, Drawer, Button, PageLoader, Input, Toggle, Badge, ConfirmDialog, Modal, Checkbox, Alert, Avatar, Img, EmptyState } from '../../components/ui';
 import { DocumentCard } from '../../components/panel/DocumentCard';
 import { BUSINESS_TYPES } from '../../lib/businessTypes';
+import { PropertyReviewModal } from '../../components/panel/PropertyReviewModal';
 import { useFilters, SearchField, FilterSelect, DateRange, ClearFilters } from '../../components/panel/Filters';
 import { useApi, useDebounce } from '../../hooks/useApi';
 import { api } from '../../lib/api';
@@ -158,7 +159,9 @@ export function PropertiesPage() {
   const filtered = Boolean(v.q || v.city || v.category || v.vendor || v.flag || v.from || v.to);
   const choices = (list, label = 'name') => (list || []).map((x) => ({ value: x._id, label: x[label] }));
   const [act, setAct] = useState(null);
-  const run = async (p, action, note) => { try { await api.post(`/admin/properties/${p._id}/action`, { action, note }); toast.success('Updated'); reload(); setAct(null); } catch (e) { toast.error(e); } };
+  const [viewing, setViewing] = useState(null); // property id open in the details window
+  const run = async (p, action, note) => { try { await api.post(`/admin/properties/${p._id}/action`, { action, note }); toast.success('Updated'); reload(); setAct(null); setViewing(null); } catch (e) { toast.error(e); } };
+  const runChanges = async (p, action, note) => { try { const { message } = await api.post(`/admin/properties/${p._id}/changes`, { action, note }); toast.success(message); reload(); setAct(null); setViewing(null); } catch (e) { toast.error(e); } };
   return (
     <div>
       <PageHeader title="Properties" subtitle="Review listings, control visibility & featured placement" actions={<Button icon={Plus} to="/admin/properties/new">Add property</Button>} />
@@ -176,16 +179,19 @@ export function PropertiesPage() {
         </div>
       </div>
       <Tabs className="mb-4" value={v.status} onChange={(status) => f.set({ status })}
-        tabs={[['', 'All', 'all'], ['pending', 'Waiting for approval'], ['approved', 'Live'], ['draft', 'Draft (not submitted)'], ['rejected', 'Rejected'], ['suspended', 'Suspended']].map(([value, label, key]) => ({ value, label, count: meta?.counts?.[key || value] }))} />
+        tabs={[['', 'All', 'all'], ['pending', 'Waiting for approval'], ['changes', 'Changes to review'], ['approved', 'Live'], ['draft', 'Draft (not submitted)'], ['rejected', 'Rejected'], ['suspended', 'Suspended']].map(([value, label, key]) => ({ value, label, count: meta?.counts?.[key || value] }))} />
       <DataTable rows={data} meta={meta} onPage={f.setPage} loading={loading} empty={<EmptyState title={filtered || v.status ? 'No properties match these filters' : 'No properties yet'} />} columns={[
         { key: 'name', label: 'Property', render: (p) => <button onClick={() => navigate(`/admin/properties/${p._id}`)} className="flex items-center gap-3 text-left"><Img src={p.images?.[0]?.url} className="h-10 w-14 rounded-md" /><div><p className="font-semibold">{p.name}</p><p className="text-xs text-muted">{p.category?.name} · {p.address?.city?.name}</p></div></button> },
         { key: 'vendor', label: 'Vendor', render: (p) => p.vendor?.businessName }, { key: 'minPrice', label: 'From', render: (p) => money(p.minPrice) },
         { key: 'createdAt', label: 'Added', render: (p) => dateLabel(p.createdAt) },
         { key: 'flags', label: 'Flags', render: (p) => <div className="flex gap-1">{p.isFeatured && <Badge tone="primary">Featured</Badge>}{!p.isVisible && <Badge tone="warning">Hidden</Badge>}</div> },
-        { key: 'status', label: 'Status', render: (p) => <StatusBadge status={p.status} /> },
+        { key: 'status', label: 'Status', render: (p) => <div className="flex flex-col items-start gap-1"><StatusBadge status={p.status} />{p.changeStatus === 'pending' && <Badge tone="warning">Changes to review</Badge>}</div> },
         { key: 'a', label: '', align: 'right', render: (p) => (
           <div className="flex justify-end gap-1">
-            {p.status === 'pending' && <><Button size="xs" icon={Check} onClick={() => run(p, 'approve')}>Approve</Button><Button size="xs" variant="outline" onClick={() => setAct({ p, action: 'reject' })}>Reject</Button></>}
+            {/* anything waiting for a decision is reviewed first: approve / reject sit under the details */}
+            {p.status === 'pending' || p.changeStatus === 'pending'
+              ? <Button size="xs" icon={Eye} onClick={() => setViewing(p._id)}>{p.status === 'pending' ? 'Review' : 'Review changes'}</Button>
+              : <Button size="xs" variant="ghost" icon={Eye} onClick={() => setViewing(p._id)}>View</Button>}
             {p.status === 'approved' && <Button size="xs" variant="outline" onClick={() => run(p, p.isFeatured ? 'unfeature' : 'feature')}>{p.isFeatured ? 'Unfeature' : 'Feature'}</Button>}
             {p.status === 'approved' && <Button size="xs" variant="ghost" onClick={() => run(p, p.isVisible ? 'hide' : 'show')}>{p.isVisible ? 'Hide' : 'Show'}</Button>}
             {['approved', 'pending'].includes(p.status) && <Button size="xs" variant="ghost" className="text-danger" onClick={() => setAct({ p, action: 'suspend' })}>Suspend</Button>}
@@ -193,7 +199,14 @@ export function PropertiesPage() {
           </div>
         ) },
       ]} />
-      <ConfirmDialog open={Boolean(act)} onClose={() => setAct(null)} withReason title={`${titleCase(act?.action || '')} ${act?.p?.name}?`} message="The vendor will be notified with your note." onConfirm={(note) => run(act.p, act.action, note)} />
+      <PropertyReviewModal
+        propertyId={viewing}
+        onClose={() => { if (!act) setViewing(null); }}
+        onEdit={(p) => navigate(`/admin/properties/${p._id}`)}
+        onDecide={(p, action) => (action === 'approve' ? run(p, action) : setAct({ p, action }))}
+        onDecideChanges={(p, action) => (action === 'approve' ? runChanges(p, action) : setAct({ p, action, changes: true }))}
+      />
+      <ConfirmDialog open={Boolean(act)} onClose={() => setAct(null)} withReason title={`${titleCase(act?.action || '')}${act?.changes ? ' changes of' : ''} ${act?.p?.name}?`} message="The vendor will be notified with your note." onConfirm={(note) => (act.changes ? runChanges : run)(act.p, act.action, note)} />
     </div>
   );
 }

@@ -4,16 +4,16 @@ import { api } from './api';
  * Browser push (Firebase Cloud Messaging). Public web config comes from frontend/.env (VITE_FIREBASE_*);
  * the notification itself is drawn by public/sw.js. Needs https (or localhost).
  */
-const env = import.meta.env;
+// Read each variable by name: referencing `import.meta.env` as a whole would put every VITE_* value into the bundle
 const CONFIG = {
-  apiKey: env.VITE_FIREBASE_API_KEY,
-  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
-  projectId: env.VITE_FIREBASE_PROJECT_ID,
-  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-  appId: env.VITE_FIREBASE_APP_ID,
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
-const VAPID = env.VITE_FIREBASE_VAPID_KEY;
+const VAPID = import.meta.env.VITE_FIREBASE_VAPID_KEY;
 const BASE = { user: '/me', vendor: '/vendor', admin: '/admin' };
 export const pushKey = (role) => `lt_push_${role}`; // token registered for this audience on this browser
 
@@ -25,7 +25,7 @@ async function deviceToken() {
   const [{ initializeApp, getApps }, { getMessaging, getToken }] = await Promise.all([import('firebase/app'), import('firebase/messaging')]);
   const app = getApps()[0] || initializeApp(CONFIG);
   // "?dev" tells the service worker to skip caching while developing
-  await navigator.serviceWorker.register(env.PROD ? '/sw.js' : '/sw.js?dev');
+  await navigator.serviceWorker.register(import.meta.env.PROD ? '/sw.js' : '/sw.js?dev');
   const registration = await navigator.serviceWorker.ready;
   return getToken(getMessaging(app), { vapidKey: VAPID, serviceWorkerRegistration: registration });
 }

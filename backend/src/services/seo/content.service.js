@@ -1,3 +1,4 @@
+import { descendantPaths, addRedirects } from './redirect.service.js';
 import { Revision, Redirect } from '../../models/seo/Revision.js';
 import SeoHotel from '../../models/seo/SeoHotel.js';
 import Itinerary from '../../models/seo/Itinerary.js';
@@ -96,6 +97,9 @@ export async function saveEntity(type, id, body, admin, note) {
   if (!before) throw ApiError.notFound();
   await assertSlugFree(type, { ...before, ...body, state: body.state || before.state?._id, city: body.city || before.city?._id }, id);
 
+  // addresses of the pages underneath, so a rename can keep their old links working
+  const below = await descendantPaths(type, id);
+
   const doc = await Model.findById(id);
   doc.set({ ...body, updatedBy: admin?._id });
   if (body.status === 'published' && before.status !== 'published') doc.publishedAt = new Date();
@@ -103,15 +107,16 @@ export async function saveEntity(type, id, body, admin, note) {
   await doc.save();
   await snapshot(type, doc, admin, note);
 
+  const moves = [];
   if (before.status === 'published') {
     const after = await loadPopulated(type, id);
-    const oldPath = pathFor(type, before);
-    const newPath = pathFor(type, after);
-    if (oldPath !== newPath) {
-      await Redirect.findOneAndUpdate({ from: oldPath }, { to: newPath, code: 301, isActive: true }, { upsert: true });
-      await Redirect.deleteMany({ from: newPath }); // never redirect away from a live URL
-    }
+    moves.push([pathFor(type, before), pathFor(type, after)]);
   }
+  if (below.size) {
+    const now = await descendantPaths(type, id);
+    for (const [key, path] of below) moves.push([path, now.get(key)]);
+  }
+  await addRedirects(moves);
   invalidateSitemap();
   return doc;
 }
@@ -169,6 +174,7 @@ export async function restoreRevision(revisionId, admin) {
   const rev = await Revision.findById(revisionId).lean();
   if (!rev) throw ApiError.notFound('Revision not found');
   const data = { ...rev.snapshot };
-  for (const k of ['_id', '__v', 'createdAt', 'updatedAt', 'version', 'createdBy']) delete data[k];
+  // restoring brings back content only: a live page must not turn back into a draft (or the reverse)
+  for (const k of ['_id', '__v', 'createdAt', 'updatedAt', 'version', 'createdBy', 'status', 'publishedAt', 'scheduledAt']) delete data[k];
   return saveEntity(rev.entityType, rev.entityId, data, admin, `Restored v${rev.version}`);
 }

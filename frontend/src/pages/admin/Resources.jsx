@@ -7,8 +7,6 @@ import { money, dateLabel, titleCase } from '../../lib/format';
 
 const active = (r) => <StatusBadge status={r.isActive ? 'active' : 'closed'} />;
 
-export { VendorRequestsPage } from '../../components/panel/VendorRequests';
-
 export const Categories = () => (
   <ResourcePage
     title="Accommodation categories"
@@ -26,25 +24,6 @@ export const Categories = () => (
       { name: 'kind', label: 'What it shows', type: 'select', options: [{ value: 'type', label: 'A property type (vendors pick it)' }, { value: 'deals', label: 'Today’s vendor deals (filled automatically)' }], hint: 'Deals categories list every stay with a deal live today' },
       { name: 'description', label: 'Description', type: 'textarea', full: true }, { name: 'image', label: 'Image', type: 'image', full: true },
       { name: 'showOnHome', label: 'Show on home', type: 'toggle' }, { name: 'isActive', label: 'Active', type: 'toggle' },
-    ]}
-  />
-);
-
-export const Amenities = () => (
-  <ResourcePage
-    title="Amenities"
-    subtitle="Facilities vendors can assign to properties and rooms; filterable in search"
-    endpoint="/admin/amenities"
-    defaults={{ isActive: true, isFilterable: true, group: 'general', icon: 'check' }}
-    columns={[
-      { key: 'name', label: 'Amenity', render: (r) => <span className="flex items-center gap-2 font-semibold"><DynIcon name={r.icon} />{r.name}</span> },
-      { key: 'group', label: 'Group', render: (r) => titleCase(r.group) }, { key: 'isFilterable', label: 'Filter', render: (r) => (r.isFilterable ? 'Yes' : 'No') }, { key: 'isActive', label: 'Status', render: active },
-    ]}
-    fields={[
-      { name: 'name', label: 'Name', required: true }, { name: 'icon', label: 'Icon', type: 'icon' },
-      { name: 'scope', label: 'Offered for', type: 'select', options: [{ value: 'all', label: 'Property and rooms' }, { value: 'property', label: 'Property only' }, { value: 'room', label: 'Rooms only' }] },
-      { name: 'group', label: 'Group', type: 'select', options: ['general', 'room', 'food', 'wellness', 'business', 'family', 'accessibility', 'safety'] },
-      { name: 'slug', label: 'Slug' }, { name: 'isFilterable', label: 'Show as search filter', type: 'toggle' }, { name: 'isActive', label: 'Active', type: 'toggle' },
     ]}
   />
 );
@@ -95,20 +74,6 @@ export const Banners = () => (
   />
 );
 
-export const Pages = () => (
-  <ResourcePage
-    title="Static pages"
-    subtitle="Terms, privacy, cancellation policy, about, contact… (available at /p/<slug>)"
-    endpoint="/admin/pages"
-    defaults={{ isActive: true, showInFooter: true, content: '' }}
-    columns={[{ key: 'title', label: 'Title' }, { key: 'slug', label: 'URL', render: (r) => <a className="text-primary" href={`/p/${r.slug}`} target="_blank" rel="noreferrer">/p/{r.slug}</a> }, { key: 'isActive', label: 'Status', render: active }]}
-    fields={[
-      { name: 'title', label: 'Title', required: true }, { name: 'slug', label: 'Slug' }, { name: 'metaTitle', label: 'Meta title' }, { name: 'metaDescription', label: 'Meta description' },
-      { name: 'content', label: 'Content', type: 'richtext' }, { name: 'showInFooter', label: 'Show in footer', type: 'toggle' }, { name: 'isActive', label: 'Published', type: 'toggle' },
-    ]}
-  />
-);
-
 export const Faqs = () => (
   <ResourcePage
     title="FAQs"
@@ -123,6 +88,14 @@ export const Faqs = () => (
   />
 );
 
+/** "All bookings" · "Bus" · "Homestays" · the vendor's business name */
+function appliesTo(r) {
+  if (r.scope === 'service') return SERVICES.find((s) => s.value === r.service)?.label || 'Service';
+  if (r.scope === 'category') return r.category?.name || 'Property type';
+  if (r.scope === 'vendor') return r.vendor?.businessName || 'Vendor';
+  return 'All bookings';
+}
+
 export function CommissionRules() {
   const { data: cats } = useApi(() => api.get('/public/categories'), []);
   const { data: vendors } = useApi(() => api.get('/admin/vendors', { limit: 200 }), []);
@@ -134,17 +107,17 @@ export function CommissionRules() {
       searchable={false}
       defaults={{ scope: 'global', type: 'percent', value: 15, isActive: true }}
       transformIn={(r) => ({ ...r, category: r.category?._id || r.category || '', vendor: r.vendor?._id || r.vendor || '' })}
-      transformOut={(r) => ({ ...r, category: r.category || undefined, vendor: r.vendor || undefined, service: r.service || undefined })}
+      // only the target that belongs to the chosen scope is kept
+      transformOut={(r) => ({ ...r, service: r.scope === 'service' ? r.service : null, category: r.scope === 'category' ? r.category : null, vendor: r.scope === 'vendor' ? r.vendor : null })}
       columns={[
-        { key: 'name', label: 'Rule' }, { key: 'scope', label: 'Scope', render: (r) => `${titleCase(r.scope)}${r.category ? ` · ${r.category.name}` : ''}${r.vendor ? ` · ${r.vendor.businessName}` : ''}${r.service ? ` · ${r.service}` : ''}` },
-        { key: 'value', label: 'Commission', render: (r) => (r.type === 'percent' ? `${r.value}%` : money(r.value)) }, { key: 'isActive', label: 'Status', render: active },
+        { key: 'scope', label: 'Applies to', render: (r) => <span className="font-semibold">{appliesTo(r)}</span> },
+        { key: 'value', label: 'Commission', render: (r) => (r.type === 'percent' ? `${r.value}%` : `${money(r.value)} per booking`) }, { key: 'isActive', label: 'Status', render: active },
       ]}
       fields={[
-        { name: 'name', label: 'Name', required: true, full: true },
-        { name: 'scope', label: 'Scope', type: 'select', options: ['global', 'service', 'category', 'vendor'].map((v) => ({ value: v, label: titleCase(v) })) },
-        { name: 'service', label: 'Service (scope = service)', type: 'select', placeholder: '—', options: SERVICES },
-        { name: 'category', label: 'Category (scope = category)', type: 'select', placeholder: '—', options: (cats || []).map((c) => ({ value: c._id, label: c.name })) },
-        { name: 'vendor', label: 'Vendor (scope = vendor)', type: 'select', placeholder: '—', options: (vendors || []).map((v) => ({ value: v._id, label: v.businessName })) },
+        { name: 'scope', label: 'Applies to', type: 'select', full: true, options: [{ value: 'global', label: 'All bookings' }, { value: 'service', label: 'One service' }, { value: 'category', label: 'One property type' }, { value: 'vendor', label: 'One vendor' }] },
+        { name: 'service', label: 'Service', type: 'select', full: true, required: true, placeholder: 'Choose a service', options: SERVICES, when: (r) => r.scope === 'service' },
+        { name: 'category', label: 'Property type', type: 'select', full: true, required: true, placeholder: 'Choose a property type', options: (cats || []).filter((c) => c.kind !== 'deals').map((c) => ({ value: c._id, label: c.name })), when: (r) => r.scope === 'category' },
+        { name: 'vendor', label: 'Vendor', type: 'select', full: true, required: true, placeholder: 'Choose a vendor', options: (vendors || []).map((v) => ({ value: v._id, label: v.businessName })), when: (r) => r.scope === 'vendor' },
         { name: 'type', label: 'Type', type: 'select', options: [{ value: 'percent', label: 'Percent' }, { value: 'flat', label: 'Flat ₹ per booking' }] },
         { name: 'value', label: 'Value', type: 'number', required: true }, { name: 'isActive', label: 'Active', type: 'toggle' },
       ]}

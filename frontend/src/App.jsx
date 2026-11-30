@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { createBrowserRouter, RouterProvider } from 'react-router';
+import { createBrowserRouter, RouterProvider, Navigate } from 'react-router';
 import { UserLayout } from './components/layout/UserLayout';
 import { PageLoader } from './components/ui';
 import { Protected, GuestOnly } from './components/auth/Protected';
@@ -58,14 +58,17 @@ const seoHome = () => import('./pages/admin/seo/SeoHome');
 const seoEd = () => import('./pages/admin/seo/Editors');
 const seoTools = () => import('./pages/admin/seo/SeoTools');
 const popularDest = () => import('./pages/admin/PopularDestinations');
+const propertyOptions = () => import('./pages/admin/PropertyOptions');
+const sitePage = () => import('./pages/admin/SitePages');
+const reconciliation = () => import('./pages/admin/finance/Reconciliation');
 const handpicked = () => import('./pages/admin/HandpickedStays');
 
 const A = {
   Users: mod(people, 'UsersPage'), Vendors: mod(people, 'VendorsPage'), VendorDetail: mod(people, 'VendorDetailPage'), Properties: mod(people, 'PropertiesPage'), Subadmins: mod(people, 'SubadminsPage'), Audit: mod(people, 'AuditPage'),
   Bookings: mod(ops, 'AdminBookings'), Inventory: mod(ops, 'AdminInventory'), Deals: mod(ops, 'AdminDeals'), PropertyEdit: mod(ops, 'AdminPropertyEdit'), Reviews: mod(ops, 'ReviewsPage'), Support: mod(ops, 'SupportPage'), AiLogs: mod(ops, 'AiConversationsPage'),
   Transactions: mod(ops, 'TransactionsPage'), Refunds: mod(ops, 'RefundsPage'), Payouts: mod(ops, 'PayoutsPage'), Reports: mod(ops, 'AdminReports'),
-  Categories: mod(res, 'Categories'), Requests: mod(res, 'VendorRequestsPage'), Amenities: mod(res, 'Amenities'), Coupons: mod(res, 'Coupons'), Banners: mod(res, 'Banners'), Pages: mod(res, 'Pages'), Faqs: mod(res, 'Faqs'), Commission: mod(res, 'CommissionRules'),
-  Appearance: mod(settings, 'AppearanceSettings'), HomeContent: mod(settings, 'HomeContentSettings'), MobileApp: mod(settings, 'MobileAppSettings'), Region: mod(settings, 'RegionSettings'), ImageStorage: mod(imageSettings, 'ImageSettings'), LoginPage: mod(settings, 'LoginPageSettings'), Features: mod(settings, 'FeatureSettings'), Integrations: mod(settings, 'IntegrationSettings'), Business: mod(settings, 'BusinessSettings'),
+  Categories: mod(res, 'Categories'), SitePage: mod(sitePage, 'SitePageEditor'), Reconciliation: mod(reconciliation, 'PaymentReconciliation'), Amenities: mod(propertyOptions, 'Amenities'), RoomFeatures: mod(propertyOptions, 'RoomFeatures'), HouseRules: mod(propertyOptions, 'HouseRules'), SearchTags: mod(propertyOptions, 'SearchTags'), Coupons: mod(res, 'Coupons'), Banners: mod(res, 'Banners'), Faqs: mod(res, 'Faqs'), Commission: mod(res, 'CommissionRules'),
+  Appearance: mod(settings, 'AppearanceSettings'), HomeContent: mod(settings, 'HomeContentSettings'), WebsiteContent: mod(settings, 'WebsiteContentSettings'), MobileApp: mod(settings, 'MobileAppSettings'), Region: mod(settings, 'RegionSettings'), ImageStorage: mod(imageSettings, 'ImageSettings'), LoginPage: mod(settings, 'LoginPageSettings'), Features: mod(settings, 'FeatureSettings'), Integrations: mod(settings, 'IntegrationSettings'), Business: mod(settings, 'BusinessSettings'),
   SeoOverview: mod(seoHome, 'SeoOverview'), SeoExplorer: mod(seoHome, 'SeoExplorer'),
   HotelEditor: mod(seoEd, 'HotelEditor'), ItineraryEditor: mod(seoEd, 'ItineraryEditor'), ArticleEditor: mod(seoEd, 'ArticleEditor'), NodeEditor: mod(seoEd, 'NodeEditor'),
   Media: mod(seoTools, 'MediaLibrary'), Import: mod(seoTools, 'BulkImport'), Sitemap: mod(seoTools, 'SitemapPage'), Redirects: mod(seoTools, 'RedirectsPage'), Destinations: mod(seoTools, 'DestinationsPage'), PopularDestinations: mod(popularDest, 'PopularDestinations'), HandpickedStays: mod(handpicked, 'HandpickedStays'),
@@ -79,7 +82,7 @@ const RequireUser = ({ children }) => <Protected role="user">{children}</Protect
 function Feature({ name, children }) {
   const { feature, loading } = useSettings();
   if (loading) return <PageLoader />;
-  return feature(name) ? children : <NotFound />;
+  return [name].flat().some(feature) ? children : <NotFound />; // several names = any one is enough
 }
 
 const P = (perm, el, master) => S(<Protected role="admin" perm={perm} master={master}>{el}</Protected>);
@@ -98,9 +101,9 @@ const router = createBrowserRouter([
       { path: '/bus/:tripId', element: <Feature name="buses">{S(<BusSeatsPage />)}</Feature> },
       { path: '/flights', element: <Feature name="flights">{S(<FlightsPage />)}</Feature> },
       { path: '/flights/book', element: <Feature name="flights">{S(<FlightBookPage />)}</Feature> },
-      { path: '/ai', element: S(<AiPage />) },
+      { path: '/ai', element: <Feature name={['aiAssistant', 'aiTripPlanner']}>{S(<AiPage />)}</Feature> },
       { path: '/app', element: <SwitchMode to="app" /> },
-      { path: '/offers', element: <Offers /> },
+      { path: '/offers', element: <Feature name="coupons"><Offers /></Feature> },
       { path: '/p/:slug', element: <StaticPage /> },
       {
         path: '/account',
@@ -108,10 +111,10 @@ const router = createBrowserRouter([
         children: [
           { index: true, element: S(<Profile />) },
           { path: 'trips', element: S(<Trips />) },
-          { path: 'travellers', element: S(<Travellers />) },
-          { path: 'saved', element: S(<Saved />) },
+          { path: 'travellers', element: <Feature name="savedTravellers">{S(<Travellers />)}</Feature> },
+          { path: 'saved', element: <Feature name="wishlist">{S(<Saved />)}</Feature> },
           { path: 'notifications', element: S(<Notifications />) },
-          { path: 'support', element: S(<Support />) },
+          { path: 'support', element: <Feature name="supportTickets">{S(<Support />)}</Feature> },
         ],
       },
       { path: '*', element: <NotFound /> },
@@ -163,19 +166,25 @@ const router = createBrowserRouter([
       { path: 'catalog/popular', element: P('catalog', <A.PopularDestinations />) },
       { path: 'catalog/categories', element: P('catalog', <A.Categories />) },
       { path: 'catalog/amenities', element: P('catalog', <A.Amenities />) },
-      { path: 'catalog/requests', element: P('catalog', <A.Requests />) },
+      { path: 'catalog/room-features', element: P('catalog', <A.RoomFeatures />) },
+      { path: 'catalog/house-rules', element: P('catalog', <A.HouseRules />) },
+      { path: 'catalog/search-tags', element: P('catalog', <A.SearchTags />) },
+      { path: 'catalog/requests', element: <Navigate to="/admin/catalog/amenities?tab=requests" replace /> }, // old bookmark
       { path: 'coupons', element: P('coupons', <A.Coupons />) },
       { path: 'banners', element: P('content', <A.Banners />) },
-      { path: 'pages', element: P('content', <A.Pages />) },
+      { path: 'pages', element: <Navigate to="/admin/pages/contact" replace /> }, // old list address
+      { path: 'pages/:key', element: P('content', <A.SitePage />) },
       { path: 'faqs', element: P('content', <A.Faqs />) },
       { path: 'settings/appearance', element: P('appearance', <A.Appearance />) },
       { path: 'settings/home', element: P('appearance', <A.HomeContent />) },
+      { path: 'settings/website', element: P('appearance', <A.WebsiteContent />) },
       { path: 'settings/login-page', element: P('appearance', <A.LoginPage />) },
       { path: 'settings/mobile-app', element: P('appearance', <A.MobileApp />) },
       { path: 'settings/features', element: P('appearance', <A.Features />) },
       { path: 'settings/integrations', element: P('integrations', <A.Integrations />) },
       { path: 'settings/business', element: P('finance', <A.Business />) },
       { path: 'settings/region', element: P(null, <A.Region />, true) }, // master admin only
+      { path: 'finance/reconciliation', element: P(null, <A.Reconciliation />, true) }, // master admin only
       { path: 'settings/image-storage', element: P(null, <A.ImageStorage />, true) }, // master admin only
       { path: 'subadmins', element: P(null, <A.Subadmins />, true) },
       { path: 'audit', element: P(null, <A.Audit />, true) },

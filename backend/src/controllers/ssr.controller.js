@@ -38,21 +38,29 @@ export async function seoRedirects(req, res, next) {
   next();
 }
 
+/** The valid preview token's { type, id }, or null */
 function previewOf(req) {
-  if (!req.query.preview) return false;
+  if (!req.query.preview) return null;
   try {
-    return Boolean(jwt.verify(String(req.query.preview), env.jwtSecret).preview);
+    const token = jwt.verify(String(req.query.preview), env.jwtSecret);
+    return token.preview ? token : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
-const visible = (doc, preview) => doc && (preview || doc.status === 'published');
+/** A preview link opens only the one page it was made for — never other drafts */
+const previews = (req, type, doc) => {
+  const token = previewOf(req);
+  return Boolean(token && doc && token.type === type && String(doc._id) === token.id);
+};
+
+const visible = (req, type, doc) => doc && (doc.status === 'published' || previews(req, type, doc));
 const notFound = () => ApiError.notFound('Page not found');
 
 async function baseView(req, { path, seo = {}, title, description, image, crumbs, schemas = [] }) {
   const s = await getSettings();
-  const preview = previewOf(req);
+  const preview = Boolean(previewOf(req)); // any preview request is never indexed or cached
   const robots = preview ? { index: false, follow: false } : { index: seo.robots?.index !== false, follow: seo.robots?.follow !== false };
   const pageTitle = seo.title || title;
   return {
@@ -105,13 +113,12 @@ const crumbsFor = (state, city, extra = [], section = 'hotels') => [
 // ── /hotels/:state/:city/ ──
 export async function cityHotels(req, res) {
   const { state, city } = await loadStateCity(req.params.state, req.params.city);
-  const preview = previewOf(req);
   const [categories, hotels, articles] = await Promise.all([
-    HotelCategory.find({ city: city._id, ...(preview ? {} : { status: 'published' }) }).sort({ sortOrder: 1 }).lean(),
-    SeoHotel.find({ city: city._id, ...(preview ? {} : { status: 'published' }) }).select('name slug shortDescription heroImage starRating priceFrom categories propertyType').sort({ starRating: -1, name: 1 }).lean(),
+    HotelCategory.find({ city: city._id, status: 'published' }).sort({ sortOrder: 1 }).lean(),
+    SeoHotel.find({ city: city._id, status: 'published' }).select('name slug shortDescription heroImage starRating priceFrom categories propertyType').sort({ starRating: -1, name: 1 }).lean(),
     SeoArticle.find({ city: city._id, status: 'published' }).select('title slug excerpt coverImage').limit(6).lean(),
   ]);
-  if (!hotels.length && !preview) throw notFound();
+  if (!hotels.length && !previews(req, 'City', city)) throw notFound();
   const path = paths.cityHotels(state, city);
   const data = await baseView(req, {
     path,
@@ -128,11 +135,10 @@ export async function cityHotels(req, res) {
 // ── /hotels/:state/:city/:slug/  (category OR hotel) ──
 export async function categoryOrHotel(req, res) {
   const { state, city } = await loadStateCity(req.params.state, req.params.city);
-  const preview = previewOf(req);
   const category = await HotelCategory.findOne({ city: city._id, slug: req.params.slug }).lean();
   if (category) {
-    if (!visible(category, preview)) throw notFound();
-    const hotels = await SeoHotel.find({ city: city._id, categories: category._id, ...(preview ? {} : { status: 'published' }) }).select('name slug shortDescription heroImage starRating priceFrom propertyType').lean();
+    if (!visible(req, 'HotelCategory', category)) throw notFound();
+    const hotels = await SeoHotel.find({ city: city._id, categories: category._id, status: 'published' }).select('name slug shortDescription heroImage starRating priceFrom propertyType').lean();
     const siblings = await HotelCategory.find({ city: city._id, _id: { $ne: category._id }, status: 'published' }).select('name slug').lean();
     const path = paths.category(state, city, category);
     const data = await baseView(req, {
@@ -148,9 +154,9 @@ export async function categoryOrHotel(req, res) {
   }
 
   const hotel = await SeoHotel.findOne({ city: city._id, slug: req.params.slug }).populate('categories', 'name slug status').lean();
-  if (!visible(hotel, preview)) throw notFound();
+  if (!visible(req, 'SeoHotel', hotel)) throw notFound();
   const [itineraries, related, articles, property] = await Promise.all([
-    Itinerary.find({ hotel: hotel._id, ...(preview ? {} : { status: 'published' }) }).select('title slug summary durationDays durationNights heroImage travellerType').lean(),
+    Itinerary.find({ hotel: hotel._id, status: 'published' }).select('title slug summary durationDays durationNights heroImage travellerType').lean(),
     SeoHotel.find({ _id: { $in: hotel.relatedHotels?.length ? hotel.relatedHotels : [] }, status: 'published' }).select('name slug heroImage starRating shortDescription').lean().then(async (r) =>
       r.length ? r : SeoHotel.find({ city: city._id, _id: { $ne: hotel._id }, status: 'published' }).select('name slug heroImage starRating shortDescription').limit(4).lean(),
     ),
@@ -175,11 +181,11 @@ export async function categoryOrHotel(req, res) {
 // ── /hotels/:state/:city/:hotel/itinerary/:slug/ ──
 export async function itineraryPage(req, res) {
   const { state, city } = await loadStateCity(req.params.state, req.params.city);
-  const preview = previewOf(req);
   const hotel = await SeoHotel.findOne({ city: city._id, slug: req.params.hotel }).lean();
-  if (!visible(hotel, preview)) throw notFound();
+  if (!hotel) throw notFound();
   const it = await Itinerary.findOne({ hotel: hotel._id, slug: req.params.slug }).lean();
-  if (!visible(it, preview)) throw notFound();
+  if (!visible(req, 'Itinerary', it)) throw notFound();
+  if (hotel.status !== 'published' && !previews(req, 'Itinerary', it)) throw notFound();
   const others = await Itinerary.find({ hotel: hotel._id, _id: { $ne: it._id }, status: 'published' }).select('title slug durationDays').lean();
   const path = paths.itinerary(state, city, hotel, it);
   const data = await baseView(req, {
@@ -202,7 +208,7 @@ export async function stateBlog(req, res) {
     SeoArticle.find({ state: state._id, status: 'published' }).populate('city', 'name slug').sort({ publishedAt: -1 }).lean(),
     SeoHotel.distinct('city', { state: state._id, status: 'published' }),
   ]);
-  if (!articles.length && !hotelCities.length && !previewOf(req)) throw notFound();
+  if (!articles.length && !hotelCities.length && !previews(req, 'State', state)) throw notFound();
   const cities = await City.find({ state: state._id, isActive: true }).select('name slug').lean();
   const cityIdsWithContent = new Set([...articles.filter((a) => a.city).map((a) => String(a.city._id)), ...hotelCities.map(String)]);
   const hotelCityIds = new Set(hotelCities.map(String));
@@ -229,7 +235,7 @@ export async function blogCityOrArticle(req, res) {
   const city = await City.findOne({ state: state._id, slug: req.params.slug, isActive: true }).lean();
   if (city) {
     const articles = await SeoArticle.find({ city: city._id, status: 'published' }).sort({ publishedAt: -1 }).lean();
-    if (!articles.length && !previewOf(req)) throw notFound();
+    if (!articles.length && !previews(req, 'City', city)) throw notFound();
     const hotels = await SeoHotel.find({ city: city._id, status: 'published' }).select('name slug').limit(12).lean();
     const path = paths.cityBlog(state, city);
     const data = await baseView(req, {
@@ -252,9 +258,8 @@ export async function cityArticle(req, res) {
 }
 
 async function renderArticle(req, res, state, city, slug) {
-  const preview = previewOf(req);
   const a = await SeoArticle.findOne({ state: state._id, city: city ? city._id : null, slug }).populate({ path: 'hotels', select: 'name slug city state heroImage shortDescription', populate: [{ path: 'city', select: 'slug name' }, { path: 'state', select: 'slug' }] }).lean();
-  if (!visible(a, preview)) throw notFound();
+  if (!visible(req, 'SeoArticle', a)) throw notFound();
   const s = await getSettings();
   const more = await SeoArticle.find({ state: state._id, _id: { $ne: a._id }, status: 'published' }).select('title slug city').populate('city', 'slug').limit(5).lean();
   const path = paths.article(state, city, a);

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Save, Send, Plus, Trash2, Pencil, ArrowLeft, Plug, RefreshCw, CheckCircle2, Circle } from 'lucide-react';
+import { ChangeList } from './ChangeList';
 import { ImageUploader } from './ImageUploader';
+import { PROPERTY_PHOTO_HINT, ROOM_PHOTO_HINT } from '../../lib/imageSizes';
 import { RequestBox, OptionPicker } from './VendorRequests';
 import { Button, Input, Textarea, Select, Tabs, TagInput, Toggle, Checkbox, Modal, StatusBadge, PageLoader, DataTable, Badge, Alert, ConfirmDialog } from '../ui';
 import { api } from '../../lib/api';
@@ -28,6 +30,8 @@ export function PropertyEditor({ apiBase, id, listPath, admin }) {
   const [tab, setTab] = useState('details');
   const [p, setP] = useState(isNew ? EMPTY : null);
   const [busy, setBusy] = useState(false);
+  const [countryPick, setCountryPick] = useState('');
+  const [version, setVersion] = useState(0); // remounts the rooms table after changes are applied or discarded
   const { data: cats } = useApi(() => api.get('/public/categories'), []);
   // approved options (tags, house rules, amenities) + the vendor's own pending / rejected requests
   const { data: options, reload: reloadOptions } = useApi(() => api.get(`${apiBase}/options`), [apiBase, tab]);
@@ -35,6 +39,7 @@ export function PropertyEditor({ apiBase, id, listPath, admin }) {
   const amenities = (options?.amenities || []).filter((a) => a.scope !== 'room');
   const roomFeatures = (options?.amenities || []).filter((a) => a.scope !== 'property');
   const sent = () => { reloadRequests(); reloadOptions(); };
+  const { data: countries } = useApi(() => api.get('/public/countries'), []);
   const { data: states } = useApi(() => api.get('/public/states'), []);
   const { data: cities } = useApi(() => api.get('/public/cities', p?.address?.state ? { state: p.address.state } : {}), [p?.address?.state]);
   const { data: vendors } = useApi(() => api.get('/admin/vendors', { limit: 200, status: 'approved' }), [], { enabled: Boolean(admin && isNew) });
@@ -45,14 +50,19 @@ export function PropertyEditor({ apiBase, id, listPath, admin }) {
   };
   useEffect(() => { if (!isNew) load().catch((e) => toast.error(e)); /* eslint-disable-next-line */ }, [id]);
   // the submit checklist needs to know about rooms added in the Rooms tab
-  const refreshRooms = () => api.get(`${apiBase}/properties/${id}`).then(({ data }) => setP((s) => ({ ...s, rooms: data.rooms }))).catch(() => {});
+  const refreshRooms = () => api.get(`${apiBase}/properties/${id}`).then(({ data }) => setP((s) => ({ ...s, rooms: data.rooms, change: data.change }))).catch(() => {});
   if (!p) return <PageLoader />;
 
+  // read-only for the owner while the admin is deciding (the server refuses edits too)
+  const locked = !admin && !isNew && (p.status === 'pending' || p.change?.status === 'pending');
+  // the property stores its state; the country follows from it (picked first to narrow the state list)
+  const stateId = p.address.state?._id || p.address.state;
+  const country = countryPick || states?.find((s) => s._id === stateId)?.country || 'India';
   const set = (k, v) => setP((s) => ({ ...s, [k]: v }));
   const setIn = (k, sub, v) => setP((s) => ({ ...s, [k]: { ...s[k], [sub]: v } }));
 
   const save = async () => {
-    if (!p.name || !p.category || !p.address.city || !p.address.state) return toast.error('Name, category, state and city are required');
+    if (!p.name || !p.category || !p.address.city || !p.address.state) return toast.error('Name, category, country, state and city are required');
     setBusy(true);
     try {
       const body = { ...p, geo: p.geo?.lat ? { lat: Number(p.geo.lat), lng: Number(p.geo.lng) } : undefined, amenities: p.amenities.map((a) => a._id || a) };
@@ -64,13 +74,16 @@ export function PropertyEditor({ apiBase, id, listPath, admin }) {
         toast.success(admin ? 'Property created — now add rooms' : 'Saved as draft — add photos and a room, then submit it for approval');
         navigate(`${listPath}/${data._id}`, { replace: true });
       } else {
-        await api.put(`${apiBase}/properties/${id}`, body);
-        toast.success('Saved');
+        const { message } = await api.put(`${apiBase}/properties/${id}`, body);
+        toast.success(message || 'Saved');
         load();
       }
     } catch (e) { toast.error(e); } finally { setBusy(false); }
   };
   const submit = async () => { try { await api.post(`${apiBase}/properties/${id}/submit`); toast.success('Submitted for approval'); load(); } catch (e) { toast.error(e); } };
+
+  const discard = async () => { try { await api.del(`${apiBase}/properties/${id}/changes`); toast.success('Changes discarded'); await load(); setVersion((v) => v + 1); } catch (e) { toast.error(e); } };
+  const decide = async (action, note) => { try { const { message } = await api.post(`${apiBase}/properties/${id}/changes`, { action, note }); toast.success(message); await load(); setVersion((v) => v + 1); } catch (e) { toast.error(e); } };
 
   const tabs = [
     { value: 'details', label: 'Details' }, { value: 'location', label: 'Location & contact' }, { value: 'photos', label: `Photos (${p.images.length})` },
@@ -87,12 +100,14 @@ export function PropertyEditor({ apiBase, id, listPath, admin }) {
           {p.statusNote && <p className="mt-1 text-sm text-danger">{p.statusNote}</p>}
         </div>
         <div className="flex gap-2">
-          {!['rooms', 'pricing', 'channel'].includes(tab) && <Button icon={Save} loading={busy} onClick={save}>{isNew ? 'Create property' : 'Save changes'}</Button>}
+          {!locked && !['rooms', 'pricing', 'channel'].includes(tab) && <Button icon={Save} loading={busy} onClick={save}>{isNew ? 'Create property' : 'Save changes'}</Button>}
         </div>
       </div>
       {!isNew && <ApprovalNotice property={p} admin={admin} onSubmit={submit} />}
+      {!isNew && <ChangesNotice property={p} admin={admin} onSubmit={submit} onDiscard={discard} onDecide={decide} />}
       <Tabs tabs={tabs} value={tab} onChange={setTab} className="mb-6" />
 
+      <fieldset disabled={locked} className="min-w-0">
       {tab === 'details' && (
         <div className="space-y-5">
           <section className="card card-pad grid gap-4 md:grid-cols-2">
@@ -125,18 +140,19 @@ export function PropertyEditor({ apiBase, id, listPath, admin }) {
 
       {tab === 'location' && (
         <div className="card card-pad grid gap-4 md:grid-cols-2">
-          <Select label="State" required placeholder="Select state" value={p.address.state?._id || p.address.state} onChange={(e) => setP((s) => ({ ...s, address: { ...s.address, state: e.target.value, city: '' } }))} options={(states || []).map((s) => ({ value: s._id, label: s.name }))} />
-          <Select label="City" required placeholder="Select city" value={p.address.city?._id || p.address.city} onChange={(e) => setIn('address', 'city', e.target.value)} options={(cities || []).map((c) => ({ value: c._id, label: c.name }))} />
+          <Select label="Country" required value={country} onChange={(e) => { setCountryPick(e.target.value); setP((s) => ({ ...s, address: { ...s.address, state: '', city: '' } })); }} options={(countries || []).map((c) => ({ value: c.name, label: c.name }))} className="md:col-span-2" />
+          <Select label="State" required placeholder="Select state" value={p.address.state?._id || p.address.state} onChange={(e) => setP((s) => ({ ...s, address: { ...s.address, state: e.target.value, city: '' } }))} options={(states || []).filter((s) => s.country === country).map((s) => ({ value: s._id, label: s.name }))} />
+          <Select label="City" required placeholder="Select city" disabled={!stateId} value={p.address.city?._id || p.address.city} onChange={(e) => setIn('address', 'city', e.target.value)} options={(cities || []).map((c) => ({ value: c._id, label: c.name }))} />
           <Input label="Address line" value={p.address.line1} onChange={(e) => setIn('address', 'line1', e.target.value)} className="md:col-span-2" />
           <Input label="Area / locality" value={p.address.area} onChange={(e) => setIn('address', 'area', e.target.value)} />
           <Input label="Landmark" value={p.address.landmark} onChange={(e) => setIn('address', 'landmark', e.target.value)} />
-          <Input label="Pincode" value={p.address.pincode} onChange={(e) => setIn('address', 'pincode', e.target.value)} />
+          <Input label={country === 'India' ? 'Pincode' : 'Postal code'} value={p.address.pincode} onChange={(e) => setIn('address', 'pincode', e.target.value)} />
           <Input label="Reception phone" value={p.contact.phone} onChange={(e) => setIn('contact', 'phone', e.target.value)} />
           <Input label="Reservations email" value={p.contact.email} onChange={(e) => setIn('contact', 'email', e.target.value)} />
         </div>
       )}
 
-      {tab === 'photos' && <div className="card card-pad"><p className="mb-4 text-sm text-muted">First photo is the cover. Drag to reorder. Add descriptive alt text for accessibility &amp; SEO.</p><ImageUploader value={p.images} onChange={(v) => set('images', v)} uploadUrl={`${apiBase}/uploads/images`} /></div>}
+      {tab === 'photos' && <div className="card card-pad"><p className="mb-4 text-sm text-muted">First photo is the cover. Drag to reorder. Add descriptive alt text for accessibility &amp; SEO.</p><ImageUploader hint={PROPERTY_PHOTO_HINT} value={p.images} onChange={(v) => set('images', v)} uploadUrl={`${apiBase}/uploads/images`} /></div>}
 
       {tab === 'amenities' && (
         <div className="card card-pad">
@@ -173,7 +189,8 @@ export function PropertyEditor({ apiBase, id, listPath, admin }) {
         </div>
       )}
 
-      {tab === 'rooms' && <RoomsManager onChanged={refreshRooms} apiBase={apiBase} propertyId={id} amenities={roomFeatures}
+      </fieldset>
+      {tab === 'rooms' && <RoomsManager key={version} locked={locked} onChanged={refreshRooms} apiBase={apiBase} propertyId={id} amenities={roomFeatures}
         requestBox={admin ? null : <RequestBox kind="room_feature" propertyId={id} requests={requests || []} onSent={sent} placeholder="e.g. Bathtub" />} />}
       {tab === 'pricing' && <PricingRules apiBase={apiBase} propertyId={id} />}
       {tab === 'channel' && <ChannelManager apiBase={apiBase} propertyId={id} />}
@@ -183,7 +200,7 @@ export function PropertyEditor({ apiBase, id, listPath, admin }) {
 
 const ROOM_EMPTY = { name: '', description: '', bedType: '', sizeSqft: '', view: '', baseOccupancy: 2, maxAdults: 2, maxChildren: 1, maxOccupancy: 3, totalRooms: 1, basePrice: '', weekendPrice: '', extraAdultCharge: 0, extraChildCharge: 0, images: [], ratePlans: [{ name: 'Room only · Free cancellation', code: 'EP-FLEX', mealPlan: 'EP', refundable: true, priceAdjustment: 0, isActive: true }], isActive: true };
 
-function RoomsManager({ onChanged, apiBase, propertyId, amenities = [], requestBox }) {
+function RoomsManager({ locked, onChanged, apiBase, propertyId, amenities = [], requestBox }) {
   const { data, reload } = useApi(() => api.get(`${apiBase}/properties/${propertyId}/rooms`), [propertyId]);
   const [edit, setEdit] = useState(null);
   const [del, setDel] = useState(null);
@@ -199,17 +216,17 @@ function RoomsManager({ onChanged, apiBase, propertyId, amenities = [], requestB
   const setPlan = (i, k, v) => setEdit((s) => ({ ...s, ratePlans: s.ratePlans.map((r, j) => (j === i ? { ...r, [k]: v } : r)) }));
   return (
     <div>
-      <div className="mb-4 flex justify-end"><Button icon={Plus} onClick={() => setEdit({ ...ROOM_EMPTY })}>Add room type</Button></div>
+      {!locked && <div className="mb-4 flex justify-end"><Button icon={Plus} onClick={() => setEdit({ ...ROOM_EMPTY })}>Add room type</Button></div>}
       <DataTable
         rows={data}
         columns={[
-          { key: 'name', label: 'Room', render: (r) => <div><p className="font-semibold">{r.name}</p><p className="text-xs text-muted">{r.bedType} · max {r.maxOccupancy} guests</p></div> },
+          { key: 'name', label: 'Room', render: (r) => <div><p className="font-semibold">{r.name}</p><p className="text-xs text-muted">{r.bedType} · max {r.maxOccupancy} guests</p>{r.pending && <Badge tone="warning">{{ create: 'New — not approved yet', update: 'Edited — not approved yet', delete: 'Will be removed' }[r.pending]}</Badge>}</div> },
           { key: 'totalRooms', label: 'Inventory' },
           { key: 'basePrice', label: 'Weekday', render: (r) => money(r.basePrice) },
           { key: 'weekendPrice', label: 'Weekend', render: (r) => money(r.weekendPrice || r.basePrice) },
           { key: 'ratePlans', label: 'Rate plans', render: (r) => <div className="flex flex-wrap gap-1">{r.ratePlans?.map((x) => <Badge key={x.code}>{x.code}</Badge>)}</div> },
           { key: 'isActive', label: 'Status', render: (r) => <StatusBadge status={r.isActive ? 'active' : 'closed'} /> },
-          { key: 'a', label: '', align: 'right', render: (r) => <div className="flex justify-end gap-1"><Button size="xs" variant="ghost" icon={Pencil} onClick={() => setEdit({ ...ROOM_EMPTY, ...r, amenities: (r.amenities || []).map((a) => a._id || a) })} /><Button size="xs" variant="ghost" icon={Trash2} className="text-danger" onClick={() => setDel(r)} /></div> },
+          { key: 'a', label: '', align: 'right', render: (r) => !locked && r.pending !== 'delete' && <div className="flex justify-end gap-1"><Button size="xs" variant="ghost" icon={Pencil} onClick={() => setEdit({ ...ROOM_EMPTY, ...r, amenities: (r.amenities || []).map((a) => a._id || a) })} /><Button size="xs" variant="ghost" icon={Trash2} className="text-danger" onClick={() => setDel(r)} /></div> },
         ]}
       />
       <Modal open={Boolean(edit)} onClose={() => setEdit(null)} title={edit?._id ? 'Edit room type' : 'Add room type'} size="lg" footer={<Button onClick={save}>Save room</Button>}>
@@ -253,7 +270,7 @@ function RoomsManager({ onChanged, apiBase, propertyId, amenities = [], requestB
               </div>
               {requestBox && <div className="mt-3">{requestBox}</div>}
             </div>
-            <ImageUploader value={edit.images || []} onChange={(v) => setR('images', v)} uploadUrl={`${apiBase}/uploads/images`} max={10} />
+            <ImageUploader hint={ROOM_PHOTO_HINT} value={edit.images || []} onChange={(v) => setR('images', v)} uploadUrl={`${apiBase}/uploads/images`} max={10} />
             <Toggle label="Room type active" checked={edit.isActive} onChange={(v) => setR('isActive', v)} />
           </div>
         )}
@@ -341,6 +358,31 @@ function ChannelManager({ apiBase, propertyId }) {
   );
 }
 
+/** Edits to a live property: the owner sends or discards them, the admin approves or rejects them */
+function ChangesNotice({ property: p, admin, onSubmit, onDiscard, onDecide }) {
+  const [rejecting, setRejecting] = useState(false);
+  const change = p.change;
+  if (!change || p.status !== 'approved') return null;
+  const waiting = change.status === 'pending';
+  const [tone, title, text] = {
+    draft: ['warning', 'You have changes that aren’t approved yet', admin ? 'The vendor is still editing and hasn’t sent them.' : 'Guests still see the old version. Finish your edits, then send them for approval.'],
+    pending: ['info', admin ? 'Changes waiting for your approval' : 'Changes waiting for approval', admin ? 'Guests see the old version until you approve.' : 'The admin is reviewing them. Editing is locked until then; guests still see the old version.'],
+    rejected: ['danger', 'Changes rejected', admin ? 'The vendor can edit and send them again.' : 'Fix them and send again, or discard them.'],
+  }[change.status];
+  return (
+    <Alert tone={tone} title={title} className="mb-4">
+      <p>{text}</p>
+      {change.note && <p className="mt-1 font-semibold">Reason: {change.note}</p>}
+      <div className="mt-3"><ChangeList rows={change.summary} /></div>
+      <div className="mt-3 flex flex-wrap justify-end gap-2">
+        {!admin && !waiting && <><Button size="sm" variant="outline" onClick={onDiscard}>Discard changes</Button><Button size="sm" icon={Send} onClick={onSubmit}>Send for approval</Button></>}
+        {admin && waiting && <><Button size="sm" variant="outline" onClick={() => setRejecting(true)}>Reject</Button><Button size="sm" icon={CheckCircle2} onClick={() => onDecide('approve')}>Approve changes</Button></>}
+      </div>
+      <ConfirmDialog open={rejecting} onClose={() => setRejecting(false)} withReason title="Reject these changes?" message="The vendor is told your reason. The live listing stays as it is." onConfirm={async (note) => { await onDecide('reject', note); setRejecting(false); }} />
+    </Alert>
+  );
+}
+
 /** Tells the owner (and admins) why a listing isn't visible to guests yet and what happens next */
 function ApprovalNotice({ property: p, admin, onSubmit }) {
   if (p.status === 'approved') return null;
@@ -349,7 +391,7 @@ function ApprovalNotice({ property: p, admin, onSubmit }) {
   const canSubmit = !admin && ['draft', 'rejected'].includes(p.status);
   const [tone, title, text] = {
     draft: ['warning', 'Not submitted yet — guests can’t see this property', admin ? 'The vendor hasn’t sent it for approval yet.' : 'Complete the steps below and submit it. It appears in the app only after the admin approves it.'],
-    pending: ['info', 'Waiting for approval', admin ? 'Review the details, then approve or reject it from the Properties list.' : 'The admin is reviewing it. It appears in the app as soon as it is approved.'],
+    pending: ['info', 'Waiting for approval', admin ? 'Click Review in the Properties list to see all details and decide.' : 'The admin is reviewing it. It appears in the app as soon as it is approved.'],
     rejected: ['danger', 'Rejected — not visible to guests', admin ? 'The vendor can fix it and submit again.' : 'Fix the issue and submit it again.'],
     suspended: ['danger', 'Suspended — not visible to guests', admin ? 'Restore it from the Properties list.' : 'Contact the LexaTrip team.'],
   }[p.status] || [];

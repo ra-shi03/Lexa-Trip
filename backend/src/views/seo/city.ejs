@@ -1,7 +1,7 @@
 <%- include('../partials/head') %>
 <div class="container">
   <header class="page-head">
-    <p class="eyebrow"><%= state.name %> · India</p>
+    <p class="eyebrow"><%= state.name %> · <%= state.country || 'India' %></p>
     <h1><%= (city.content && city.content.h1) || ('Hotels in ' + city.name + ', ' + state.name) %></h1>
     <p class="muted"><%= hotels.length %> stays · handpicked hotels, resorts and villas</p>
   </header>

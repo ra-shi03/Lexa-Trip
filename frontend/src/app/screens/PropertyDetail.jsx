@@ -1,3 +1,4 @@
+import { stateLabel } from '../../lib/place';
 import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { MapPin, Clock, Check, X, Users, Maximize, BedDouble, Sparkles, Heart, Share2, ShieldCheck, Flame, Timer } from 'lucide-react';
@@ -82,7 +83,7 @@ export default function PropertyDetail() {
           <div>
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted"><Badge tone="primary">{p.category?.name}</Badge></div>
             <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">{p.name}</h1>
-            <p className="mt-1 flex items-center gap-1.5 text-sm text-muted"><MapPin size={15} />{[p.address?.line1, p.address?.area, p.address?.landmark && `Near ${p.address.landmark}`, p.address?.city?.name, p.address?.city?.state?.name, p.address?.pincode].filter(Boolean).join(', ')}</p>
+            <p className="mt-1 flex items-center gap-1.5 text-sm text-muted"><MapPin size={15} />{[p.address?.line1, p.address?.area, p.address?.landmark && `Near ${p.address.landmark}`, p.address?.city?.name, stateLabel(p.address?.city?.state), p.address?.pincode].filter(Boolean).join(', ')}</p>
             <div className="mt-2"><RatingPill rating={p.rating} /></div>
           </div>
           <div className="flex gap-2">
@@ -227,7 +228,7 @@ export default function PropertyDetail() {
               </div>
             </section>
 
-            {p.geo?.lat && (
+            {feature('mapView') && p.geo?.lat && (
               <section>
                 <h2 className="mb-4 text-xl font-extrabold">Location</h2>
                 <iframe title="Map" className="h-72 w-full rounded-brand-lg border border-line" loading="lazy" src={`https://www.openstreetmap.org/export/embed.html?bbox=${p.geo.lng - 0.02}%2C${p.geo.lat - 0.012}%2C${p.geo.lng + 0.02}%2C${p.geo.lat + 0.012}&layer=mapnik&marker=${p.geo.lat}%2C${p.geo.lng}`} />

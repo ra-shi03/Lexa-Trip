@@ -1,3 +1,4 @@
+import { requireFeature, notInMaintenance } from '../middlewares/features.js';
 import { Router } from 'express';
 import { pushHandlers } from '../services/push.service.js';
 import { validateObjectIdParams } from '../middlewares/security.js';
@@ -12,6 +13,11 @@ import { uploadLimiter } from '../middlewares/security.js';
 const r = Router();
 validateObjectIdParams(r);
 r.use(requireUser);
+
+// Switched-off features (Admin → App features) refuse every call under their path
+r.use('/travellers', requireFeature('savedTravellers'));
+r.use('/wishlist', requireFeature('wishlist'));
+r.use('/support', requireFeature('supportTickets'));
 
 // Profile
 r.delete('/account', acc.deleteAccount);
@@ -29,22 +35,22 @@ r.post('/push-token', push.register);
 r.delete('/push-token', push.remove);
 r.get('/notifications', acc.notifications);
 r.post('/notifications/read', acc.markNotificationsRead);
-r.post('/reviews', validate(acc.schemas.review), acc.createReview);
+r.post('/reviews', requireFeature('reviews'), validate(acc.schemas.review), acc.createReview);
 r.get('/support', acc.tickets);
 r.post('/support', validate(acc.schemas.ticket), acc.createTicket);
 r.post('/support/:id/reply', acc.replyTicket);
 
 // Bookings
-r.post('/bookings/hotel', validate(bk.schemas.hotel), bk.createHotel);
-r.post('/bookings/bus', validate(bk.schemas.bus), bk.createBus);
-r.post('/bookings/flight', validate(bk.schemas.flight), bk.createFlight);
+r.post('/bookings/hotel', notInMaintenance, requireFeature('hotels'), validate(bk.schemas.hotel), bk.createHotel);
+r.post('/bookings/bus', notInMaintenance, requireFeature('buses'), validate(bk.schemas.bus), bk.createBus);
+r.post('/bookings/flight', notInMaintenance, requireFeature('flights'), validate(bk.schemas.flight), bk.createFlight);
 r.get('/bookings', bk.myBookings);
 r.get('/bookings/:id', bk.bookingDetail);
 r.get('/bookings/:id/cancellation-preview', bk.cancellationPreview);
 r.post('/bookings/:id/cancel', validate(bk.schemas.cancel), bk.cancel);
 
 // Payments
-r.post('/payments/order', pay.createOrder);
+r.post('/payments/order', notInMaintenance, pay.createOrder);
 r.post('/payments/verify', pay.verify);
 r.post('/payments/mock', pay.mockPay);
 r.get('/payments/status/:bookingId', pay.status);

@@ -1,3 +1,4 @@
+import { safeEqual } from './utils/safeEqual.js';
 import express from 'express';
 import path from 'node:path';
 import crypto from 'node:crypto';
@@ -94,8 +95,9 @@ export function createApp() {
   api.use('/admin', adminRoutes);
   api.post('/webhooks/razorpay', paymentWebhook);
   api.post('/webhooks/channel/:provider', async (req, res) => {
-    const secret = process.env.CHANNEL_WEBHOOK_SECRET;
-    if (secret && req.get('x-channel-secret') !== secret) return res.status(401).json({ success: false });
+    // closed unless a secret is configured: this route creates and cancels bookings without a login
+    if (!env.channelWebhookSecret) return res.status(503).json({ success: false, message: 'Channel webhook is not configured' });
+    if (!safeEqual(req.get('x-channel-secret'), env.channelWebhookSecret)) return res.status(401).json({ success: false, message: 'Invalid channel secret' });
     res.json({ success: true, data: await channelManager.handleWebhook(req.params.provider, req.body, req.headers) });
   });
   api.use(notFound);

@@ -1,3 +1,4 @@
+import { stateLabel } from '../../lib/place';
 import { useRef, useState } from 'react';
 import { MapPin, Building2 } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -24,7 +25,7 @@ export function LocationInput({ value, onChange, onPickProperty, label = 'Where'
               <p className="px-4 py-1.5 text-[11px] font-bold uppercase tracking-wide text-muted">Popular destinations</p>
               {popular?.slice(0, 6).map((c) => (
                 <button key={c._id} type="button" className="flex w-full items-center gap-3 px-4 py-2.5 text-left hover:bg-surface" onClick={() => { onChange(c.name); setOpen(false); }}>
-                  <MapPin size={17} className="text-muted" /><span><b className="text-sm">{c.name}</b><span className="block text-xs text-muted">{c.state?.name}</span></span>
+                  <MapPin size={17} className="text-muted" /><span><b className="text-sm">{c.name}</b><span className="block text-xs text-muted">{stateLabel(c.state)}</span></span>
                 </button>
               ))}
             </>

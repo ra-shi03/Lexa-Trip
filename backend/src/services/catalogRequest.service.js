@@ -1,3 +1,4 @@
+import CatalogOption, { OPTION_KINDS } from '../models/CatalogOption.js';
 import CatalogRequest, { REQUEST_KINDS } from '../models/CatalogRequest.js';
 import { Amenity } from '../models/Catalog.js';
 import Property from '../models/Property.js';
@@ -12,10 +13,21 @@ const exact = (name) => new RegExp(`^${escapeRegex(name)}$`, 'i');
 const isAmenity = (kind) => kind === 'amenity' || kind === 'room_feature';
 const amenityScope = (kind) => (kind === 'amenity' ? 'property' : 'room');
 
-/** Built-in + approved quick-add values for tags and house rules. */
+/** First use: fill the managed list from the built-in defaults plus whatever was approved before it existed. */
+export async function ensureOptions() {
+  for (const kind of OPTION_KINDS) {
+    if (await CatalogOption.exists({ kind })) continue;
+    const approved = await CatalogRequest.find({ status: 'approved', kind }).distinct('name');
+    const names = [...new Map([...BASE_QUICK_ADD[kind], ...approved].map((n) => [n.toLowerCase(), n])).values()];
+    // two first requests at once: the unique index drops the duplicates
+    await CatalogOption.insertMany(names.map((name) => ({ kind, name })), { ordered: false }).catch((e) => { if (e.code !== 11000) throw e; });
+  }
+}
+
+/** The tags / house rules currently offered to vendors. */
 async function quickAdd(kind) {
-  const approved = await CatalogRequest.find({ status: 'approved', kind }).distinct('name');
-  return [...new Set([...BASE_QUICK_ADD[kind], ...approved])];
+  await ensureOptions();
+  return (await CatalogOption.find({ kind, isActive: true }).sort({ _id: 1 }).select('name').lean()).map((o) => o.name);
 }
 
 /** Everything the property editor can offer. */
@@ -57,12 +69,14 @@ export const vendorRequests = (vendorId) => CatalogRequest.find({ vendor: vendor
 
 export async function adminRequests(query) {
   const { filter, skip, limit, page, sort } = buildListQuery(query, { searchFields: ['name'], filterFields: ['status', 'kind'] });
-  const [items, total, pending] = await Promise.all([
+  const [items, total, waiting] = await Promise.all([
     CatalogRequest.find(filter).sort(sort).skip(skip).limit(limit).populate('vendor', 'businessName email').populate('property', 'name').lean(),
     CatalogRequest.countDocuments(filter),
-    CatalogRequest.countDocuments({ status: 'pending' }),
+    CatalogRequest.aggregate([{ $match: { status: 'pending' } }, { $group: { _id: '$kind', n: { $sum: 1 } } }]),
   ]);
-  return { items, meta: { ...pageMeta(total, page, limit), pending } };
+  const pendingByKind = Object.fromEntries(waiting.map((w) => [w._id, w.n]));
+  const pending = filter.kind ? pendingByKind[filter.kind] || 0 : waiting.reduce((sum, w) => sum + w.n, 0);
+  return { items, meta: { ...pageMeta(total, page, limit), pending, pendingByKind } };
 }
 
 export async function decideRequest(id, { action, note }, adminId) {
@@ -76,6 +90,12 @@ export async function decideRequest(id, { action, note }, adminId) {
     { new: true },
   );
   if (!doc) throw ApiError.conflict('This request was already decided');
+  if (action === 'approve' && !isAmenity(doc.kind)) {
+    await ensureOptions();
+    const option = await CatalogOption.findOne({ kind: doc.kind, name: exact(doc.name) });
+    if (option) await option.set({ isActive: true }).save();
+    else await CatalogOption.create({ kind: doc.kind, name: doc.name });
+  }
   if (action === 'approve' && isAmenity(doc.kind)) {
     const scope = amenityScope(doc.kind);
     const existing = await Amenity.findOne({ $or: [{ name: exact(doc.name) }, { slug: slugify(doc.name) }] });

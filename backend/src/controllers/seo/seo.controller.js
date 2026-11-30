@@ -1,3 +1,5 @@
+import { descendantPaths, addRedirects, liveParent, retireEmptyHubs, saveManualRedirect } from '../../services/seo/redirect.service.js';
+import { deleteLibraryImage } from '../../services/seo/mediaFiles.service.js';
 import jwt from 'jsonwebtoken';
 import { State, City } from '../../models/Location.js';
 import HotelCategory from '../../models/seo/HotelCategory.js';
@@ -28,7 +30,7 @@ import { slugify, escapeRegex } from '../../utils/helpers.js';
  */
 export async function tree(_req, res) {
   const [states, cities, catCounts, hotelCounts, articleCounts, cats] = await Promise.all([
-    State.find().sort({ sortOrder: 1, name: 1 }).select('name slug status isActive').lean(),
+    State.find().sort({ sortOrder: 1, name: 1 }).select('name slug status isActive country').lean(),
     City.find().sort({ sortOrder: 1, name: 1 }).select('name slug state status isActive').lean(),
     HotelCategory.aggregate([{ $group: { _id: '$city', n: { $sum: 1 } } }]),
     SeoHotel.aggregate([{ $group: { _id: '$city', n: { $sum: 1 }, published: { $sum: { $cond: [{ $eq: ['$status', 'published'] }, 1, 0] } } } }]),
@@ -39,9 +41,9 @@ export async function tree(_req, res) {
   const cc = m(catCounts);
   const hc = m(hotelCounts);
   ok(res, {
-    country: 'India',
     states: states.map((s) => ({
       ...s,
+      country: s.country || 'India',
       articles: articleCounts.filter((a) => String(a._id.state) === String(s._id) && !a._id.city).reduce((x, a) => x + a.n, 0),
       cities: cities
         .filter((c) => String(c.state) === String(s._id))
@@ -67,7 +69,7 @@ export function entity(type) {
     Itinerary: [{ path: 'hotel', select: 'name slug state city', populate: [{ path: 'state', select: 'slug' }, { path: 'city', select: 'slug' }] }],
     SeoArticle: [{ path: 'state', select: 'name slug' }, { path: 'city', select: 'name slug' }],
     HotelCategory: [{ path: 'state', select: 'name slug' }, { path: 'city', select: 'name slug' }],
-    City: [{ path: 'state', select: 'name slug' }],
+    City: [{ path: 'state', select: 'name slug country' }],
     State: [],
   }[type];
   const listSelect = {
@@ -118,14 +120,17 @@ export function entity(type) {
       if (!d) throw ApiError.notFound();
       if (type === 'State' && (await City.exists({ state: d._id }))) throw ApiError.conflict('Delete or move the cities in this state first');
       if (type === 'City' && ((await SeoHotel.exists({ city: d._id })) || (await Property.exists({ 'address.city': d._id })))) throw ApiError.conflict('This city has hotels/properties. Remove them first.');
-      if (d.status === 'published' && ['SeoHotel', 'Itinerary', 'SeoArticle', 'HotelCategory'].includes(type)) {
-        // Keep link equity: redirect removed URL to its parent hub
-        const parent = type === 'Itinerary' ? paths.hotel(d.hotel.state, d.hotel.city, d.hotel) : type === 'SeoArticle' ? (d.city ? paths.cityBlog(d.state, d.city) : paths.stateBlog(d.state)) : paths.cityHotels(d.state, d.city);
-        await Redirect.findOneAndUpdate({ from: pathFor(type, d) }, { to: parent, code: 301, isActive: true }, { upsert: true });
-      }
+      const wasLive = d.status === 'published' && ['SeoHotel', 'Itinerary', 'SeoArticle', 'HotelCategory'].includes(type);
+      const gone = wasLive ? [pathFor(type, d), ...(await descendantPaths(type, d._id)).values()] : [];
       if (type === 'SeoHotel') await Itinerary.deleteMany({ hotel: d._id });
       if (type === 'City') await HotelCategory.deleteMany({ city: d._id });
       await Model.deleteOne({ _id: d._id });
+      // Keep link equity: send the removed addresses to the closest page that still opens (checked after deleting)
+      if (gone.length) {
+        const parent = await liveParent(type, d);
+        await addRedirects(gone.map((path) => [path, parent]));
+        await retireEmptyHubs(type, d, parent);
+      }
       invalidateSitemap();
       audit(req, `seo.${type}.delete`, type, d._id, { name: d.name || d.title });
       ok(res, null, undefined, 'Deleted');
@@ -194,11 +199,7 @@ export async function redirects(req, res) {
   ok(res, await Redirect.find(filter).sort({ createdAt: -1 }).limit(500).lean());
 }
 export async function saveRedirect(req, res) {
-  const norm = (p) => (p.startsWith('http') ? p : `/${p.replace(/^\/+/, '').replace(/\/?$/, '/')}`.toLowerCase());
-  const body = { from: norm(req.body.from), to: norm(req.body.to), code: req.body.code || 301, isActive: req.body.isActive !== false };
-  if (body.from === body.to) throw ApiError.badRequest('Source and target cannot be the same');
-  const r = req.params.id ? await Redirect.findByIdAndUpdate(req.params.id, body, { new: true }) : await Redirect.create(body);
-  ok(res, r, undefined, 'Redirect saved');
+  ok(res, await saveManualRedirect(req.body, req.params.id), undefined, 'Redirect saved');
 }
 export async function deleteRedirect(req, res) {
   await Redirect.deleteOne({ _id: req.params.id });
@@ -224,8 +225,10 @@ export async function updateMedia(req, res) {
   ok(res, await Media.findByIdAndUpdate(req.params.id, { alt: req.body.alt, title: req.body.title, folder: req.body.folder }, { new: true }));
 }
 export async function deleteMedia(req, res) {
-  await Media.deleteOne({ _id: req.params.id });
-  ok(res, null, undefined, 'Removed from library');
+  const { missing, usedBy } = await deleteLibraryImage(req.params.id);
+  if (missing) throw ApiError.notFound('Image not found');
+  if (usedBy) throw ApiError.conflict(`This image is still used by ${usedBy.join(', ')}. Replace it there first.`);
+  ok(res, null, undefined, 'Image deleted');
 }
 
 // ─── Bulk import ───

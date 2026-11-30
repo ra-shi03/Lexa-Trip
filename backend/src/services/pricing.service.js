@@ -63,6 +63,7 @@ export function gstRateFor(perRoomNightTariff, taxSettings) {
 
 export async function validateCoupon(code, { service, amount, userId }) {
   if (!code) return { discount: 0 };
+  if ((await getSettings()).features?.coupons === false) throw ApiError.badRequest('Coupons are not available right now');
   const now = new Date();
   const coupon = await Coupon.findOne({ code: String(code).toUpperCase(), isActive: true }).lean();
   if (!coupon) throw ApiError.badRequest('Invalid coupon code');
@@ -98,7 +99,8 @@ export async function resolveCommission({ service, vendorId, categoryId }) {
     rules.find((r) => r.scope === 'service' && r.service === service) ||
     rules.find((r) => r.scope === 'global');
   if (pickRule) return { type: pickRule.type, rate: pickRule.value };
-  return { type: 'percent', rate: settings.commission.defaultRate ?? 15 };
+  // Admin → Tax & commission: one default per service (hotel · bus · flight); `defaultRate` covers any not set yet
+  return { type: 'percent', rate: settings.commission[service] ?? settings.commission.defaultRate ?? 15 };
 }
 
 export const commissionAmount = (c, base) => round2(c.type === 'flat' ? c.rate : (base * c.rate) / 100);

@@ -1,8 +1,8 @@
 import Property from '../../models/Property.js';
 import RoomType from '../../models/RoomType.js';
-import { Inventory } from '../../models/Inventory.js';
 import { SyncLog } from '../../models/Misc.js';
-import { toDay, isoDay } from '../../utils/helpers.js';
+import { toDay, isoDay, addDays } from '../../utils/helpers.js';
+import { today } from '../../utils/clock.js';
 
 /**
  * Channel manager integration (STAAH / AxisRooms / …).
@@ -41,7 +41,7 @@ const pending = (name) => ({
   parseWebhook() { throw new Error(`${name} webhook parser not implemented`); },
 });
 
-const ADAPTERS = { mock: mockAdapter, staah: pending('STAAH'), axisrooms: pending('AxisRooms') };
+export const ADAPTERS = { mock: mockAdapter, staah: pending('STAAH'), axisrooms: pending('AxisRooms') };
 const adapterFor = (p) => ADAPTERS[p?.channelManager?.provider] || mockAdapter;
 
 async function log(property, provider, direction, kind, res, payload) {
@@ -64,15 +64,31 @@ export const channelManager = {
     const p = await Property.findById(propertyId).lean();
     if (!p?.channelManager?.enabled) return;
     const rt = await RoomType.findById(roomTypeId).lean();
-    const rows = await Inventory.find({ roomType: roomTypeId, date: { $gte: toDay(from), $lte: toDay(to) } }).lean();
+    if (!rt) return;
+    // Same price guests see here (calendar price → pricing rule → weekend → base, then live deal).
+    // Imported lazily: inventory → channel manager → pricing → inventory would be a cycle.
+    const [{ getAvailability }, { nightlyRates }] = await Promise.all([import('../inventory.service.js'), import('../pricing.service.js')]);
+    const end = addDays(toDay(to), 1); // `to` is included
+    const { nights } = (await getAvailability([rt], from, end))[String(rt._id)];
+    const rates = await nightlyRates(rt, from, end, nights);
+    const priceOn = new Map(rates.map((r) => [isoDay(r.date), r.amount]));
     const payload = {
       hotelCode: p.channelManager.hotelCode,
-      roomCode: rt?.channelRoomId || String(roomTypeId),
-      nights: rows.map((r) => ({ date: isoDay(r.date), available: r.closed ? 0 : r.totalRooms - r.booked - r.blocked, price: r.price ?? rt.basePrice, closed: r.closed })),
+      roomCode: rt.channelRoomId || String(roomTypeId),
+      nights: nights.map((n) => ({ date: isoDay(n.date), available: n.available, price: priceOn.get(isoDay(n.date)), closed: n.closed })),
     };
     const adapter = adapterFor(p);
     const res = await adapter.pushAvailability(p, payload);
     await log(propertyId, adapter.name, 'push', 'availability', res, { roomCode: payload.roomCode, nights: payload.nights.length });
+  },
+
+  /** Resend the next 90 days for every active room — after a price rule, deal or room price changes. */
+  async pushProperty(propertyId) {
+    const p = await Property.findById(propertyId).select('channelManager').lean();
+    if (!p?.channelManager?.enabled) return 0;
+    const rooms = await RoomType.find({ property: propertyId, isActive: true }).select('_id').lean();
+    for (const r of rooms) await this.pushAvailability(propertyId, r._id, today(), addDays(today(), 90));
+    return rooms.length;
   },
 
   /** Inbound reservation / modification / cancellation from an OTA via the channel manager. */
@@ -80,7 +96,7 @@ export const channelManager = {
     const adapter = ADAPTERS[provider];
     if (!adapter) throw new Error('Unknown channel manager provider');
     const evt = adapter.parseWebhook(body, headers);
-    const property = await Property.findOne({ 'channelManager.hotelCode': evt.hotelCode, 'channelManager.enabled': true });
+    const property = await Property.findOne({ 'channelManager.hotelCode': evt.hotelCode, 'channelManager.provider': provider, 'channelManager.enabled': true });
     if (!property) {
       await SyncLog.create({ provider, direction: 'webhook', kind: evt.kind, status: 'skipped', message: `No property mapped to hotel code ${evt.hotelCode}` });
       return { ok: false, message: 'Hotel not mapped' };

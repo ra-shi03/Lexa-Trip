@@ -1,3 +1,4 @@
+import { rememberedOffer, forgetOffer } from '@/lib/offer';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams, Link } from 'react-router';
 import { Tag, Check, Calendar, Users, User, Mail, Phone, ChevronDown, ShieldCheck, AlertCircle } from 'lucide-react';
@@ -23,8 +24,8 @@ export default function Checkout() {
   }), [sp]);
   const [quote, setQuote] = useState(null);
   const [error, setError] = useState(null);
-  const [coupon, setCoupon] = useState('');
-  const [applied, setApplied] = useState('');
+  const [coupon, setCoupon] = useState(rememberedOffer); // chosen on the Offers page
+  const [applied, setApplied] = useState(() => (feature('coupons') ? rememberedOffer() : ''));
   const [guest, setGuest] = useState({ name: user?.name || '', email: user?.email || '', phone: String(user?.phone || '').replace(/\D/g, '').slice(-10) });
   const [requests, setRequests] = useState('');
   const [touched, setTouched] = useState({});
@@ -35,7 +36,7 @@ export default function Checkout() {
 
   useEffect(() => {
     api.post('/public/quote', { ...input, couponCode: applied || undefined })
-      .then(({ data }) => { setQuote(data); if (applied && data.pricing.couponError) { toast.error(data.pricing.couponError); setApplied(''); } })
+      .then(({ data }) => { setQuote(data); if (applied && data.pricing.couponError) { toast.error(data.pricing.couponError); setApplied(''); forgetOffer(); } })
       .catch(setError);
   }, [input, applied, toast]);
 

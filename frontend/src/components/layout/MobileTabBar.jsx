@@ -8,7 +8,7 @@ export function MobileTabBar() {
   const { feature, ai } = useSettings();
   const tabs = [
     { to: '/', label: 'Home', icon: Home, end: true },
-    { to: '/search', label: 'Explore', icon: Search },
+    feature('hotels') && { to: '/search', label: 'Explore', icon: Search },
     (feature('aiAssistant') || feature('aiTripPlanner')) && { to: '/ai', label: ai?.assistantName?.split(' ')[0] || 'AI', icon: Sparkles },
     { to: '/account/trips', label: 'Trips', icon: Briefcase },
     { to: '/account', label: 'Profile', icon: User, end: true },

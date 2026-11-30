@@ -28,7 +28,7 @@ export function AppShell() {
   const title = TITLES.find(([p]) => pathname.startsWith(p))?.[1];
   const tabs = [
     { to: '/home', label: 'Home', icon: Home },
-    { to: '/search', label: 'Explore', icon: Search },
+    feature('hotels') && { to: '/search', label: 'Explore', icon: Search },
     { to: '/account/trips', label: 'Trips', icon: Briefcase },
     (feature('aiAssistant') || feature('aiTripPlanner')) && { to: '/ai', label: (ai?.assistantName || 'Lexa AI').split(' ')[0], icon: Sparkles },
     { to: '/profile', label: 'Profile', icon: User },

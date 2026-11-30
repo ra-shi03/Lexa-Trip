@@ -110,7 +110,7 @@ export default function BookingDetail() {
 
       <div className="mt-5 flex flex-wrap gap-2 print:hidden">
         {['confirmed', 'checked_in', 'checked_out', 'completed', 'pending_approval'].includes(b.status) && <Button variant="outline" icon={Printer} onClick={() => window.print()}>Download / print voucher</Button>}
-        <Button variant="outline" icon={LifeBuoy} to={`/account/support?booking=${b._id}`}>Get help</Button>
+        {feature('supportTickets') && <Button variant="outline" icon={LifeBuoy} to={`/account/support?booking=${b._id}`}>Get help</Button>}
         {canReview && <Button variant="outline" icon={Star} onClick={() => setRateOpen(true)}>Rate your stay</Button>}
         {canCancel && <Button variant="ghost" className="text-danger" onClick={openCancel}>Cancel booking</Button>}
       </div>

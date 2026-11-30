@@ -16,20 +16,20 @@ const singular = (t) => {
 
 /**
  * Config-driven CRUD screen. One component powers many admin resources.
- * fields: [{ name, label, type: text|number|textarea|select|toggle|tags|date|image|richtext, options?, required?, full?, hint? }]
+ * fields: [{ name, label, type: text|number|textarea|select|toggle|tags|date|image|richtext, options?, required?, full?, hint?, when?(values) → shown? }]
  */
-export function ResourcePage({ title, subtitle, endpoint, columns, fields, defaults = {}, searchable = true, transformIn = (x) => x, transformOut = (x) => x }) {
+export function ResourcePage({ title, subtitle, endpoint, columns, fields, defaults = {}, searchable = true, params, above, replace, transformIn = (x) => x, transformOut = (x) => x }) {
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const dq = useDebounce(q);
-  const { data, meta, loading, error, reload } = useApi(() => api.get(endpoint, { q: dq || undefined, page, limit: 25 }), [endpoint, dq, page]);
+  const { data, meta, loading, error, reload } = useApi(() => api.get(endpoint, { ...params, q: dq || undefined, page, limit: 25 }), [endpoint, JSON.stringify(params), dq, page, Boolean(replace)]); // refetch on return from another tab (an approval adds rows)
   const [edit, setEdit] = useState(null);
   const [del, setDel] = useState(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
 
   const save = async () => {
-    const missing = fields.filter((f) => f.required && (edit[f.name] === undefined || edit[f.name] === ''));
+    const missing = fields.filter((f) => (!f.when || f.when(edit)) && f.required && (edit[f.name] === undefined || edit[f.name] === ''));
     if (missing.length) return toast.error(`${missing.map((m) => m.label).join(', ')} required`);
     setBusy(true);
     try {
@@ -62,7 +62,9 @@ export function ResourcePage({ title, subtitle, endpoint, columns, fields, defau
 
   return (
     <div>
-      <PageHeader title={title} subtitle={subtitle} actions={<Button icon={Plus} onClick={() => setEdit({ ...defaults })}>Add new</Button>} />
+      <PageHeader title={title} subtitle={subtitle} actions={!replace && <Button icon={Plus} onClick={() => setEdit({ ...defaults })}>Add new</Button>} />
+      {above}
+      {replace || <>
       {searchable && <div className="relative mb-4 max-w-sm"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" /><input className="input pl-9" placeholder="Search" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} /></div>}
       <DataTable
         rows={data}
@@ -73,8 +75,9 @@ export function ResourcePage({ title, subtitle, endpoint, columns, fields, defau
         onPage={setPage}
         columns={[...columns, { key: '_actions', label: '', align: 'right', render: (r) => <div className="flex justify-end gap-1"><Button size="xs" variant="ghost" icon={Pencil} onClick={() => setEdit(transformIn({ ...r }))} /><Button size="xs" variant="ghost" icon={Trash2} className="text-danger" onClick={() => setDel(r)} /></div> }]}
       />
+      </>}
       <Modal open={Boolean(edit)} onClose={() => setEdit(null)} title={`${edit?._id ? 'Edit' : 'Add'} ${singular(title)}`} size="lg" footer={<><Button variant="ghost" onClick={() => setEdit(null)}>Cancel</Button><Button loading={busy} onClick={save}>Save</Button></>}>
-        {edit && <div className="grid gap-4 sm:grid-cols-2">{fields.map(renderField)}</div>}
+        {edit && <div className="grid gap-4 sm:grid-cols-2">{fields.filter((f) => !f.when || f.when(edit)).map(renderField)}</div>}
       </Modal>
       <ConfirmDialog open={Boolean(del)} onClose={() => setDel(null)} title="Delete this item?" message="This cannot be undone." confirmLabel="Delete" onConfirm={async () => { try { await api.del(`${endpoint}/${del._id}`); setDel(null); reload(); toast.success('Deleted'); } catch (e) { toast.error(e); } }} />
     </div>

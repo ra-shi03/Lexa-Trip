@@ -1,9 +1,10 @@
 import { parse } from 'csv-parse/sync';
 import ExcelJS from 'exceljs';
-import { State, City } from '../../models/Location.js';
+import { Country, State, City } from '../../models/Location.js';
+import { ensureCountries } from '../country.service.js';
 import HotelCategory from '../../models/seo/HotelCategory.js';
 import SeoHotel from '../../models/seo/SeoHotel.js';
-import { slugify } from '../../utils/helpers.js';
+import { slugify, escapeRegex } from '../../utils/helpers.js';
 import { saveEntity } from './content.service.js';
 
 /**
@@ -11,7 +12,7 @@ import { saveEntity } from './content.service.js';
  * Upserts by (city, slug). `dryRun` validates every row without writing.
  */
 export const IMPORT_COLUMNS = [
-  'name', 'slug', 'state', 'city', 'categories', 'propertyType', 'starRating', 'shortDescription', 'description',
+  'name', 'slug', 'country', 'state', 'city', 'categories', 'propertyType', 'starRating', 'shortDescription', 'description',
   'addressLine1', 'area', 'pincode', 'lat', 'lng', 'phone', 'email', 'website', 'checkInTime', 'checkOutTime',
   'priceFrom', 'amenities', 'facilities', 'heroImage', 'heroImageAlt', 'gallery',
   'seoTitle', 'metaDescription', 'h1', 'primaryKeyword', 'secondaryKeywords', 'longTailKeywords', 'canonicalUrl', 'index', 'status',
@@ -19,7 +20,7 @@ export const IMPORT_COLUMNS = [
 
 export function templateCsv() {
   const sample = {
-    name: 'Bamboo Saa Resort & Spa', slug: 'bamboo-saa-resort-spa', state: 'Rajasthan', city: 'Udaipur',
+    name: 'Bamboo Saa Resort & Spa', slug: 'bamboo-saa-resort-spa', country: 'India', state: 'Rajasthan', city: 'Udaipur',
     categories: 'luxury-resorts|5-star-hotels', propertyType: 'Resort', starRating: '5', shortDescription: 'Short summary (max 400 chars)',
     description: '<p>Long description (HTML allowed)</p>', addressLine1: '', area: '', pincode: '', lat: '', lng: '', phone: '', email: '', website: '',
     checkInTime: '14:00', checkOutTime: '11:00', priceFrom: '', amenities: 'Swimming pool|Spa|Free WiFi', facilities: 'Restaurant|Parking',
@@ -63,7 +64,13 @@ export async function importHotels(file, { dryRun = true, createMissingLocations
     try {
       if (!r.name || !r.state || !r.city) throw new Error('name, state and city are required');
       let state = await State.findOne({ $or: [{ slug: slugify(r.state) }, { name: new RegExp(`^${r.state}$`, 'i') }] });
-      if (!state && createMissingLocations && !dryRun) state = await State.create({ name: r.state, slug: slugify(r.state), status: 'published' });
+      if (!state && createMissingLocations && !dryRun) {
+        // optional `country` column; new states default to India. The country must already be added.
+        await ensureCountries();
+        const country = r.country ? await Country.findOne({ name: new RegExp(`^${escapeRegex(String(r.country).trim())}$`, 'i') }) : { name: 'India' };
+        if (!country) throw new Error(`Country "${r.country}" not found — add it under Destinations first`);
+        state = await State.create({ name: r.state, slug: slugify(r.state), country: country.name, status: 'published' });
+      }
       if (!state && !createMissingLocations) throw new Error(`State "${r.state}" not found`);
       let city = state && (await City.findOne({ state: state._id, $or: [{ slug: slugify(r.city) }, { name: new RegExp(`^${r.city}$`, 'i') }] }));
       if (!city && createMissingLocations && !dryRun && state) city = await City.create({ name: r.city, slug: slugify(r.city), state: state._id, status: 'published' });

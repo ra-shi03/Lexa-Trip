@@ -1,3 +1,4 @@
+import { countryAdmin } from '../services/country.service.js';
 import { Router } from 'express';
 import { validateObjectIdParams } from '../middlewares/security.js';
 import { can } from '../middlewares/permission.js';
@@ -26,6 +27,10 @@ function mountEntity(path, type, guard = SEO) {
 }
 
 // Folder hierarchy: India → State → City → Hotel Category → Hotels → Itineraries (+ Articles)
+r.get('/countries', LOC, countryAdmin.list);
+r.post('/countries', LOC, countryAdmin.create);
+r.put('/countries/:id', LOC, countryAdmin.update);
+r.delete('/countries/:id', LOC, countryAdmin.remove);
 mountEntity('/states', 'State', LOC);
 mountEntity('/cities', 'City', LOC);
 mountEntity('/hotel-categories', 'HotelCategory');

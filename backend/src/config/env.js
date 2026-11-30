@@ -88,6 +88,8 @@ export const env = {
 
   busProvider: process.env.BUS_PROVIDER || 'mock',
   flightProvider: process.env.FLIGHT_PROVIDER || 'mock',
+  /** Shared secret the channel manager sends in `x-channel-secret`; the webhook is off while empty */
+  channelWebhookSecret: process.env.CHANNEL_WEBHOOK_SECRET || '',
   channelManagerProvider: process.env.CHANNEL_MANAGER_PROVIDER || 'mock',
 
   gsc: {

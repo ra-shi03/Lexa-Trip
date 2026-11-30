@@ -1,3 +1,4 @@
+import PropertyChange from '../models/PropertyChange.js';
 import mongoose from 'mongoose';
 import Booking from '../models/Booking.js';
 import Property from '../models/Property.js';
@@ -104,6 +105,10 @@ export async function propertyFilters(query, vendorId) {
   const grouped = await Property.aggregate([{ $match: filter }, { $group: { _id: '$status', n: { $sum: 1 } } }]);
   const counts = Object.fromEntries(PROPERTY_STATUS.map((s) => [s, grouped.find((g) => g._id === s)?.n || 0]));
   counts.all = grouped.reduce((sum, g) => sum + g.n, 0);
+  // "changes": live properties whose edits wait for approval (not a property status of its own)
+  const waiting = await PropertyChange.find({ status: 'pending', ...(vendorId && { vendor: vendorId }) }).distinct('property');
+  counts.changes = await Property.countDocuments({ $and: [filter, { _id: { $in: waiting } }] });
+  if (query.status === 'changes') return { filter: { $and: [filter, { _id: { $in: waiting } }] }, counts };
   return { filter: oneOf(query.status, PROPERTY_STATUS) ? { ...filter, status: query.status } : filter, counts };
 }
 

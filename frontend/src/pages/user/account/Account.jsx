@@ -1,11 +1,11 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate, useSearchParams } from 'react-router';
-import { Briefcase, User, User as UserIcon, Users, Heart, Bell, LifeBuoy, LogOut, Plus, Trash2, Pencil, BedDouble, Bus, Plane, Send, ChevronRight, Camera, Loader2, Smartphone, BadgeCheck, CheckCircle2, Cake, Mail, Lock } from 'lucide-react';
+import { Briefcase, User, User as UserIcon, Users, Heart, Bell, LifeBuoy, LogOut, Plus, Trash2, Pencil, BedDouble, Bus, Plane, ChevronRight, Camera, Loader2, Smartphone, BadgeCheck, CheckCircle2, Cake, Mail, Lock } from 'lucide-react';
 import { PushToggle } from '../../../components/panel/PushToggle';
 import { compressForUpload } from '../../../lib/compressImage';
 import { Container } from '../../../components/layout/UserLayout';
 import { PropertyCard } from '../../../components/stay/StayComponents';
-import { Button, Input, Select, Tabs, EmptyState, Skeleton, StatusBadge, Modal, Textarea, Avatar, ErrorState, Badge } from '../../../components/ui';
+import { Button, Input, Select, Tabs, EmptyState, Skeleton, StatusBadge, Modal, Avatar, ErrorState } from '../../../components/ui';
 import { useApi } from '../../../hooks/useApi';
 import { api } from '../../../lib/api';
 import { useAuth } from '../../../context/AuthContext';
@@ -48,6 +48,7 @@ const ageOf = (dob) => { if (!dob) return null; const d = new Date(dob); const n
 
 /** Profile: photo upload, personal details, completion meter, unsaved-changes bar. Shared by website & app. */
 export function Profile() {
+  const { feature } = useSettings();
   const { user, update } = useAuth();
   const [sp] = useSearchParams();
   const navigate = useNavigate();
@@ -173,7 +174,7 @@ export function Profile() {
 
       {/* Shortcuts */}
       <section className="mt-4 grid grid-cols-3 gap-3">
-        {[['/account/trips', 'My trips', Briefcase], ['/account/saved', 'Saved', Heart], ['/account/travellers', 'Travellers', Users]].map(([to, l, Icon]) => (
+        {[['/account/trips', 'My trips', Briefcase], ['/account/saved', 'Saved', Heart], ['/account/travellers', 'Travellers', Users]].filter(([to]) => (to !== '/account/saved' || feature('wishlist')) && (to !== '/account/travellers' || feature('savedTravellers'))).map(([to, l, Icon]) => (
           <Link key={to} to={to} className="hover-lift flex flex-col items-center gap-2 rounded-brand-lg border border-line bg-card py-4 text-xs font-bold"><span className="grid h-10 w-10 place-items-center rounded-2xl bg-primary-soft text-primary"><Icon size={19} /></span>{l}</Link>
         ))}
       </section>
@@ -293,40 +294,4 @@ export function Notifications() {
   );
 }
 
-export function Support() {
-  const [sp] = useSearchParams();
-  const { data, reload } = useApi(() => api.get('/me/support'), []);
-  const { data: bookings } = useApi(() => api.get('/me/bookings', { tab: 'upcoming' }), []);
-  const [form, setForm] = useState(sp.get('booking') ? { subject: '', message: '', bookingId: sp.get('booking') } : null);
-  const [open, setOpen] = useState(null);
-  const [reply, setReply] = useState('');
-  const toast = useToast();
-  const submit = async () => { try { await api.post('/me/support', form); setForm(null); reload(); toast.success('Request submitted — we’ll get back soon'); } catch (e) { toast.error(e); } };
-  const sendReply = async () => { const { data: t } = await api.post(`/me/support/${open._id}/reply`, { message: reply }); setOpen(t); setReply(''); reload(); };
-  return (
-    <div>
-      <div className="mb-4 flex items-center justify-between"><h1 className="text-xl font-extrabold">Help &amp; support</h1><Button size="sm" icon={Plus} onClick={() => setForm({ subject: '', message: '', bookingId: '' })}>New request</Button></div>
-      <div className="card divide-y divide-line">
-        {!data?.length && <EmptyState icon={LifeBuoy} title="No support requests" text="Need help with a booking? Raise a request and our team will respond." />}
-        {data?.map((t) => (
-          <button key={t._id} onClick={() => setOpen(t)} className="flex w-full items-center gap-3 p-4 text-left hover:bg-surface">
-            <div className="flex-1"><p className="font-bold">{t.subject}</p><p className="text-xs text-muted">{t.booking?.bookingCode || 'General'} · updated {timeAgo(t.updatedAt)}</p></div><StatusBadge status={t.status} />
-          </button>
-        ))}
-      </div>
-      <Modal open={Boolean(form)} onClose={() => setForm(null)} title="New support request" footer={<Button onClick={submit} disabled={!form?.subject || !form?.message}>Submit</Button>}>
-        {form && (
-          <div className="space-y-4">
-            <Select label="Related booking" placeholder="Not about a booking" value={form.bookingId} onChange={(e) => setForm({ ...form, bookingId: e.target.value })} options={(bookings || []).map((b) => ({ value: b._id, label: `${b.bookingCode} · ${b.snapshot?.propertyName || `${b.trip?.from} → ${b.trip?.to}`}` }))} />
-            <Input label="Subject" value={form.subject} onChange={(e) => setForm({ ...form, subject: e.target.value })} />
-            <Textarea label="How can we help?" value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} />
-          </div>
-        )}
-      </Modal>
-      <Modal open={Boolean(open)} onClose={() => setOpen(null)} title={open?.subject} footer={open?.status !== 'closed' && <div className="flex w-full gap-2"><input className="input flex-1" value={reply} onChange={(e) => setReply(e.target.value)} placeholder="Write a reply" /><Button icon={Send} onClick={sendReply} disabled={!reply} /></div>}>
-        <div className="space-y-3">{open?.messages?.map((m, i) => <div key={i} className={cx('max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm', m.from === 'user' ? 'ml-auto bg-secondary text-white' : 'bg-surface')}><p>{m.text}</p><p className={cx('mt-1 text-[10px]', m.from === 'user' ? 'text-white/60' : 'text-muted')}>{m.from === 'admin' ? 'LexaTrip support · ' : ''}{timeAgo(m.at)}</p></div>)}</div>
-        {open && <Badge className="mt-4">{titleCase(open.status)}</Badge>}
-      </Modal>
-    </div>
-  );
-}
+export { SupportView as Support } from '../../../components/pages/SupportView';

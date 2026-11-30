@@ -8,6 +8,7 @@
  * clearly-marked placeholder copy and stock photos — replace with verified hotel
  * details before switching the page to "index".
  */
+import { seedSitePages } from './sitePages.js';
 import mongoose from 'mongoose';
 import { env } from '../config/env.js';
 import Admin from '../models/Admin.js';
@@ -18,7 +19,7 @@ import Property from '../models/Property.js';
 import RoomType from '../models/RoomType.js';
 import { PricingRule } from '../models/Inventory.js';
 import { State, City } from '../models/Location.js';
-import { Category, Amenity, Coupon, Banner, Page, Faq, CommissionRule } from '../models/Catalog.js';
+import { Category, Amenity, Coupon, Banner, Page, Faq } from '../models/Catalog.js';
 import { Review } from '../models/Misc.js';
 import HotelCategory from '../models/seo/HotelCategory.js';
 import SeoHotel from '../models/seo/SeoHotel.js';
@@ -272,9 +273,6 @@ async function run() {
   }
 
   // ── Commerce & content ──
-  await CommissionRule.create({ name: 'Default platform commission', scope: 'global', type: 'percent', value: 15 });
-  await CommissionRule.create({ name: 'Bus convenience share', scope: 'service', service: 'bus', type: 'percent', value: 8 });
-  await CommissionRule.create({ name: 'Flight convenience share', scope: 'service', service: 'flight', type: 'flat', value: 250 });
   await Coupon.insertMany([
     { code: 'LEXA10', title: '10% off stays', description: 'Get 10% off on hotels & villas (max ₹1,500).', discountType: 'percent', value: 10, maxDiscount: 1500, minAmount: 2000, services: ['hotel'], perUserLimit: 3 },
     { code: 'FIRSTTRIP', title: '₹500 off your first trip', description: 'Flat ₹500 off on bookings above ₹3,000.', discountType: 'flat', value: 500, minAmount: 3000, services: ['hotel', 'bus', 'flight'], perUserLimit: 1 },
@@ -285,22 +283,7 @@ async function run() {
     { title: 'Beach villas for the gang', subtitle: 'Private pools in North Goa', image: IMG.goa, link: '/search?city=Goa&category=villas', ctaLabel: 'View villas', placement: 'home_offers', sortOrder: 2 },
     { title: 'Mountains are calling', subtitle: 'Cosy homestays in Manali', image: IMG.manali, link: '/search?city=Manali', ctaLabel: 'Find stays', placement: 'home_offers', sortOrder: 3 },
   ]);
-  const legal = (t) => `<p>This is placeholder text for the <b>${t}</b> page. Replace it from Admin → Content → Pages with text reviewed by your legal advisor.</p>`;
-  await Page.insertMany([
-    { title: 'About us', slug: 'about-us', content: '<p>LexaTrip helps travellers book hotels, villas, resorts, buses and flights across India. <b>Book. Explore. Repeat.</b></p>' },
-    { title: 'Contact us', slug: 'contact-us', content: '<p>Email: support@lexatrip.com</p><p>We usually respond within 24 hours.</p>' },
-    { title: 'Terms & conditions', slug: 'terms-and-conditions', content: legal('Terms & conditions') },
-    { title: 'Privacy policy', slug: 'privacy-policy', content: legal('Privacy policy') },
-    { title: 'Cancellation & refund policy', slug: 'cancellation-policy', content: legal('Cancellation & refund policy') },
-  ]);
-  await Faq.insertMany([
-    { category: 'booking', question: 'How do I know my booking is confirmed?', answer: 'You will see a confirmation screen with your booking ID, and receive an email and in-app notification with your voucher.', sortOrder: 1 },
-    { category: 'booking', question: 'Can I book for someone else?', answer: 'Yes. Enter the guest’s name and contact details as the primary guest during checkout.', sortOrder: 2 },
-    { category: 'payment', question: 'Which payment methods are accepted?', answer: 'Cards, UPI, net banking and wallets, depending on the payment gateway configured.', sortOrder: 1 },
-    { category: 'cancellation', question: 'How do refunds work?', answer: 'Refunds follow the property’s cancellation policy shown before payment and are credited to the original payment method in 5–7 working days.', sortOrder: 1 },
-    { category: 'bus', question: 'Do I need to print my bus ticket?', answer: 'Most operators accept the m-ticket shown in the app along with a valid photo ID.', sortOrder: 1 },
-    { category: 'flight', question: 'When will I get my PNR?', answer: 'Your PNR is shown immediately after the airline confirms the ticket.', sortOrder: 1 },
-  ]);
+  await seedSitePages();
 
   // ══════════════ SEO CMS PILOT: Rajasthan → Udaipur → Bamboo Saa Resort & Spa ══════════════
   const raj = states.Rajasthan;

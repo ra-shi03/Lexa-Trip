@@ -1,3 +1,4 @@
+import { linkOn } from '../../lib/quickServices';
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router';
 import { Sparkles, ShieldCheck, BadgePercent, Headphones, ArrowRight, Copy, BedDouble, Bus, Plane, Search, CalendarCheck, Luggage, Smartphone, ChevronsDown } from 'lucide-react';
@@ -31,7 +32,8 @@ export default function Home() {
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => { window.removeEventListener('scroll', onScroll); cancelAnimationFrame(raf); };
   }, []);
-  const sections = homeSections?.length ? homeSections.filter((s) => s.enabled) : [{ key: 'hero_search' }, { key: 'categories' }, { key: 'ai_banner' }, { key: 'offers' }, { key: 'popular_destinations' }, { key: 'featured_properties' }, { key: 'why_us' }];
+  const stayOnly = ['categories', 'popular_destinations', 'featured_properties'];
+  const sections = (homeSections?.length ? homeSections.filter((s) => s.enabled) : [{ key: 'hero_search' }, { key: 'categories' }, { key: 'ai_banner' }, { key: 'offers' }, { key: 'popular_destinations' }, { key: 'featured_properties' }, { key: 'why_us' }]).filter((s) => feature('hotels') || !stayOnly.includes(s.key));
 
   const blocks = {
     hero_search: (
@@ -101,9 +103,9 @@ export default function Home() {
     ),
     offers: (data?.offerBanners?.length > 0 || (feature('coupons') && data?.offers?.length > 0)) && (
       <Container className="pt-12">
-        <SectionHead title="Deals for you" link="/offers" />
+        <SectionHead title="Deals for you" link={feature('coupons') ? '/offers' : undefined} />
         <div className="no-scrollbar -mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
-          {data.offerBanners?.map((b) => (
+          {data.offerBanners?.filter((b) => linkOn(b.link || '/search', feature)).map((b) => (
             <Link key={b._id} to={b.link || '/search'} className="hover-lift group relative h-48 w-[300px] flex-none snap-start overflow-hidden rounded-brand-lg sm:w-[360px]">
               <Img src={b.image} alt={b.title} className="absolute inset-0 h-full w-full transition duration-700 group-hover:scale-110" />
               <div className="absolute inset-0 bg-gradient-to-t from-secondary/90 via-secondary/30 to-transparent" />

@@ -15,6 +15,7 @@ export default function AdminDashboard() {
   const pend = [
     ['/admin/vendors?status=pending', 'Vendors awaiting approval', d.pending.vendors],
     ['/admin/properties?status=pending', 'Properties awaiting approval', d.pending.properties],
+    ['/admin/properties?status=changes', 'Property changes to review', d.pending.propertyChanges],
     ['/admin/reviews?status=pending', 'Reviews to moderate', d.pending.reviews],
     ['/admin/support', 'Open support tickets', d.pending.tickets],
     ['/admin/seo/explorer?status=review', 'SEO pages in review', d.pending.seoReview],

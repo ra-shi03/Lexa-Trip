@@ -47,6 +47,7 @@ r.get('/properties/:id', pm.get);
 r.put('/properties/:id', pm.update);
 r.delete('/properties/:id', pm.remove);
 r.post('/properties/:id/submit', pm.submit);
+r.delete('/properties/:id/changes', pm.discardChanges);
 r.get('/properties/:id/rooms', pm.rooms);
 r.post('/properties/:id/rooms', pm.createRoom);
 r.put('/properties/:id/rooms/:roomId', pm.updateRoom);

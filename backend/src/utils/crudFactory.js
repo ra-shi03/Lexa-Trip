@@ -15,6 +15,7 @@ export function crudFactory(Model, opts = {}) {
     populate = '',
     slugFrom, // auto-generate `slug` from this field if slug missing
     defaultSort,
+    baseFilter, // (req) => extra Mongo filter for the list
   } = opts;
 
   const clean = (body) => { for (const k of ['_id', '__v', 'createdAt', 'updatedAt', 'usedCount']) delete body[k]; return body; };
@@ -27,7 +28,7 @@ export function crudFactory(Model, opts = {}) {
 
   return {
     list: async (req, res) => {
-      const { filter, skip, limit, page, sort } = buildListQuery(req.query, { searchFields, filterFields });
+      const { filter, skip, limit, page, sort } = buildListQuery(req.query, { searchFields, filterFields, baseFilter: baseFilter?.(req) });
       const [items, total] = await Promise.all([
         Model.find(filter).sort(req.query.sort ? sort : defaultSort || sort).skip(skip).limit(limit).populate(populate).lean(),
         Model.countDocuments(filter),

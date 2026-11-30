@@ -73,6 +73,11 @@ const pageSchema = new mongoose.Schema(
     title: { type: String, required: true },
     slug: { type: String, required: true, unique: true, lowercase: true },
     content: { type: String, default: '' }, // sanitised HTML
+    /** Structured About-us page (Admin → Pages → About Us) */
+    about: {
+      appName: String, version: String, description: String, logoUrl: String,
+      features: { type: [{ _id: false, icon: String, color: String, title: String, text: String }], default: undefined },
+    },
     showInFooter: { type: Boolean, default: true },
     isActive: { type: Boolean, default: true },
     metaTitle: String,

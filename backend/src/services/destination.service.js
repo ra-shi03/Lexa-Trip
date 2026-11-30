@@ -11,7 +11,7 @@ export const MAX_POPULAR = 12;
  */
 export async function popularCities() {
   const { popularDestinations: cfg } = await getSettings();
-  const populate = { path: 'state', select: 'name slug' };
+  const populate = { path: 'state', select: 'name slug country' };
   if (!Array.isArray(cfg.items)) return City.find({ isActive: true, isPopular: true }).sort({ sortOrder: 1 }).limit(MAX_POPULAR).populate(populate).lean();
   const found = await City.find({ _id: { $in: cfg.items.map((i) => i.city) }, isActive: true }).populate(populate).lean();
   const byId = new Map(found.map((c) => [String(c._id), c]));

@@ -1,3 +1,4 @@
+import { notify } from '../../services/notification/notification.service.js';
 import Booking from '../../models/Booking.js';
 import Property from '../../models/Property.js';
 import { Review, SupportTicket, AuditLog, Notification, AiConversation } from '../../models/Misc.js';
@@ -67,6 +68,16 @@ export async function updateSettings(req, res) {
     if (!STORAGE_PROVIDERS.includes(req.body?.provider)) throw ApiError.badRequest('Choose Local storage or Cloudinary');
     req.body = { ...(await getSettings({ fresh: true })).storage, [SERVER_MODE]: req.body.provider };
   }
+  if (section === 'commission') {
+    const rates = {};
+    for (const key of ['defaultRate', 'hotel', 'bus', 'flight']) {
+      const value = req.body?.[key];
+      if (value === undefined && key === 'defaultRate') continue;
+      if (value === '' || value === null || value === undefined || !(Number(value) >= 0 && Number(value) <= 100)) throw ApiError.badRequest('Enter a commission between 0 and 100% for hotels, buses and flights');
+      rates[key] = Number(value);
+    }
+    req.body = { ...(await getSettings({ fresh: true })).commission, ...rates };
+  }
   if (section === 'featuredStays') req.body = await saveFeaturedStays(req.body);
   if (section === 'popularDestinations') req.body = cleanPopularSettings(req.body);
   const s = await updateSettingsSection(section, req.body, req.admin._id);
@@ -111,6 +122,8 @@ export async function replyTicket(req, res) {
   if (req.body.message) t.messages.push({ from: 'admin', text: req.body.message });
   if (req.body.status) t.status = req.body.status;
   await t.save();
+  // tell the guest, so they don't have to keep checking
+  if (req.body.message && t.user) await notify({ recipientType: 'user', recipient: t.user, title: 'Support replied', body: `${t.subject}: ${String(req.body.message).slice(0, 120)}`, type: 'support_reply', data: { ticketId: t._id } });
   ok(res, t);
 }
 

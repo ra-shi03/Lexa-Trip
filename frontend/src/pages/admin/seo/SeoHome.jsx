@@ -14,7 +14,7 @@ export function SeoOverview() {
   const sum = (o = {}) => Object.values(o).reduce((a, b) => a + b, 0);
   return (
     <div>
-      <PageHeader title="SEO CMS" subtitle="Hierarchical content: India → State → City → Hotel category → Hotels → Itineraries, plus articles. Pages are public & crawlable but not linked from the main navigation." actions={<><Button variant="outline" icon={FolderOpen} to="/admin/seo/explorer">Open explorer</Button><Button icon={Plus} to="/admin/seo/hotels/new">New hotel</Button></>} />
+      <PageHeader title="SEO CMS" subtitle="Hierarchical content: Country → State → City → Hotel category → Hotels → Itineraries, plus articles. Pages are public & crawlable but not linked from the main navigation." actions={<><Button variant="outline" icon={FolderOpen} to="/admin/seo/explorer">Open explorer</Button><Button icon={Plus} to="/admin/seo/hotels/new">New hotel</Button></>} />
       <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Hotel profiles" value={sum(data.hotels)} icon={Hotel} sub={`${data.hotels.published || 0} published · ${data.hotels.review || 0} in review`} />
         <StatCard label="Itineraries" value={sum(data.itineraries)} icon={Route} tone="navy" sub={`${data.itineraries.published || 0} published`} />
@@ -47,7 +47,7 @@ export function SeoOverview() {
   );
 }
 
-/** Explorer: India → State → City → Categories / Hotels / Articles */
+/** Explorer: Country → State → City → Categories / Hotels / Articles */
 export function SeoExplorer() {
   const { data: tree, loading, reload } = useApi(() => api.get('/admin/seo/tree'), []);
   const [sp, setSp] = useSearchParams();
@@ -61,12 +61,14 @@ export function SeoExplorer() {
   if (loading) return <PageLoader />;
   return (
     <div>
-      <PageHeader title="Content explorer" subtitle="Browse and manage SEO content by location" actions={<Button variant="outline" icon={MapPin} to="/admin/catalog/destinations">Manage states & cities</Button>} />
+      <PageHeader title="Content explorer" subtitle="Browse and manage SEO content by location" actions={<Button variant="outline" icon={MapPin} to="/admin/catalog/destinations">Manage countries, states & cities</Button>} />
       <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
         <aside className="card h-fit p-2 lg:sticky lg:top-20 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto">
-          <button onClick={() => select({})} className={cx('flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold', !sel.state && 'bg-primary-soft text-primary')}><Globe size={16} />{tree.country}</button>
-          {tree.states.map((s) => (
+          <button onClick={() => select({})} className={cx('flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold', !sel.state && 'bg-primary-soft text-primary')}><Globe size={16} />All countries</button>
+          {/* grouped by country; the heading shows once there is more than one */}
+          {[...tree.states].sort((a, b) => (b.country === 'India') - (a.country === 'India') || a.country.localeCompare(b.country)).map((s, i, list) => (
             <div key={s._id} className="ml-2">
+              {list.some((x) => x.country !== 'India') && s.country !== list[i - 1]?.country && <p className="px-2 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wide text-muted">{s.country}</p>}
               <button onClick={() => { setOpenStates((o) => ({ ...o, [s._id]: !o[s._id] })); select({ state: s._id }); }} className={cx('flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-semibold', sel.state === s._id && !sel.city && 'bg-primary-soft text-primary')}>
                 {openStates[s._id] ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{openStates[s._id] ? <FolderOpen size={15} /> : <Folder size={15} />}<span className="flex-1 truncate text-left">{s.name}</span><span className="text-[11px] text-muted">{s.cities.reduce((a, c) => a + c.hotelCount, 0)}</span>
               </button>
@@ -129,7 +131,7 @@ function AllContent() {
   const [tab, setTab] = useState('hotels');
   return (
     <div className="card card-pad">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-extrabold">All content · India</h2><div className="flex gap-2"><Button size="sm" icon={Plus} to="/admin/seo/hotels/new">Hotel</Button><Button size="sm" variant="outline" icon={Plus} to="/admin/seo/articles/new">Article</Button></div></div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2 className="text-lg font-extrabold">All content</h2><div className="flex gap-2"><Button size="sm" icon={Plus} to="/admin/seo/hotels/new">Hotel</Button><Button size="sm" variant="outline" icon={Plus} to="/admin/seo/articles/new">Article</Button></div></div>
       <Tabs className="mb-4" value={tab} onChange={setTab} tabs={[{ value: 'hotels', label: 'Hotels' }, { value: 'articles', label: 'Articles' }]} />
       {tab === 'hotels' ? <ContentList endpoint="/admin/seo/hotels" params={{}} columns={hotelCols} editPath="/admin/seo/hotels" /> : <ContentList endpoint="/admin/seo/articles" params={{}} columns={articleCols} editPath="/admin/seo/articles" />}
     </div>

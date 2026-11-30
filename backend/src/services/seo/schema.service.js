@@ -39,7 +39,8 @@ export function hotelSchema(h, url, siteUrl) {
       addressLocality: h.city?.name,
       addressRegion: h.state?.name,
       postalCode: h.address?.pincode || undefined,
-      addressCountry: 'IN',
+      // ISO code for India, otherwise the country's name (schema.org accepts both)
+      addressCountry: !h.state?.country || h.state.country === 'India' ? 'IN' : h.state.country,
     },
     ...(h.geo?.lat ? { geo: { '@type': 'GeoCoordinates', latitude: h.geo.lat, longitude: h.geo.lng } } : {}),
     ...(h.contact?.phone ? { telephone: h.contact.phone } : {}),

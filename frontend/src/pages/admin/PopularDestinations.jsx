@@ -1,3 +1,4 @@
+import { stateLabel } from '../../lib/place';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { Save, Plus, Trash2, ChevronUp, ChevronDown, Search, MapPin, EyeOff } from 'lucide-react';
@@ -50,7 +51,7 @@ export function PopularDestinations() {
   const moveTo = (from, to) => { const next = [...items]; const [row] = next.splice(from, 1); next.splice(to, 0, row); set({ items: next }); };
   const chosen = new Set(items.map((i) => i.city));
   const term = q.trim().toLowerCase();
-  const available = cities.filter((c) => c.isActive && !chosen.has(c._id) && (!term || `${c.name} ${c.state?.name || ''}`.toLowerCase().includes(term)));
+  const available = cities.filter((c) => c.isActive && !chosen.has(c._id) && (!term || `${c.name} ${stateLabel(c.state)}`.toLowerCase().includes(term)));
   const photo = (i) => i.image || byId[i.city]?.image;
   const hiddenByLayout = homeSections?.find((s) => s.key === 'popular_destinations')?.enabled === false;
 
@@ -109,7 +110,7 @@ export function PopularDestinations() {
                       onChange={(image) => set({ items: items.map((x, n) => (n === i ? { ...x, image } : x)) })} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-bold">{city?.name}</p>
-                      <p className="truncate text-xs text-muted">{city?.state?.name}</p>
+                      <p className="truncate text-xs text-muted">{stateLabel(city?.state)}</p>
                       <div className="mt-1 flex flex-wrap gap-1.5">
                         {city && !city.isActive && <Badge tone="warning">Inactive city — not shown</Badge>}
                         {item.image && <Badge tone="primary">Custom photo</Badge>}
@@ -137,7 +138,7 @@ export function PopularDestinations() {
               {available.map((c) => (
                 <button key={c._id} type="button" disabled={full} onClick={() => set({ items: [...items, { city: c._id, image: '' }] })}
                   className="flex items-center gap-2 rounded-full border border-line py-1.5 pl-3 pr-3.5 text-sm font-semibold transition hover:border-primary hover:text-primary disabled:pointer-events-none disabled:opacity-40">
-                  <Plus size={14} />{c.name}<span className="text-xs font-normal text-muted">{c.state?.name}</span>
+                  <Plus size={14} />{c.name}<span className="text-xs font-normal text-muted">{stateLabel(c.state)}</span>
                 </button>
               ))}
               {!available.length && <p className="text-sm text-muted">{term ? `No other city matches “${q}”.` : 'Every active city is already added.'}</p>}

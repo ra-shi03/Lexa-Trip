@@ -1,3 +1,4 @@
+import { BrandImages } from '../../../components/panel/BrandImages';
 import { useEffect, useState } from 'react';
 import { ArrowUp, ArrowDown, Save, RotateCcw, CheckCircle2, XCircle, Search, BedDouble, Sparkles, Star } from 'lucide-react';
 import { PageHeader, Button, Input, Select, Toggle, ColorField, PageLoader, Alert, Badge } from '../../../components/ui';
@@ -8,7 +9,7 @@ import { api } from '../../../lib/api';
 import { useSettings, applyTheme } from '../../../context/SettingsContext';
 import { useToast } from '../../../context/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
-import { titleCase } from '../../../lib/format';
+import { titleCase, money } from '../../../lib/format';
 
 function useAdminSettings() {
   const [s, setS] = useState(null);
@@ -73,10 +74,8 @@ export function AppearanceSettings() {
             <Input label="Tagline" value={s.brand.tagline} onChange={(e) => setBrand('tagline', e.target.value)} />
             <Input label="Support email" value={s.brand.supportEmail} onChange={(e) => setBrand('supportEmail', e.target.value)} />
             <Input label="Support phone" value={s.brand.supportPhone} onChange={(e) => setBrand('supportPhone', e.target.value)} />
-            <SingleImage label="Logo mark (square)" value={s.brand.markUrl ? { url: s.brand.markUrl } : null} onChange={(v) => setBrand('markUrl', v?.url || '')} uploadUrl="/admin/uploads/images" />
-            <SingleImage label="Favicon / app icon source (square, 512×512 PNG recommended)" value={s.brand.faviconUrl ? { url: s.brand.faviconUrl } : null} onChange={(v) => setBrand('faviconUrl', v?.url || '')} uploadUrl="/admin/uploads/images" />
-            <SingleImage label="Full logo" value={s.brand.logoUrl ? { url: s.brand.logoUrl } : null} onChange={(v) => setBrand('logoUrl', v?.url || '')} uploadUrl="/admin/uploads/images" />
           </section>
+          <BrandImages brand={s.brand} onChange={setBrand} />
           <section className="card card-pad">
             <h2 className="mb-1 font-extrabold">Home screen layout</h2>
             <p className="mb-4 text-sm text-muted">Order and visibility of home sections on web and app.</p>
@@ -115,9 +114,9 @@ export function AppearanceSettings() {
 
 const FEATURE_GROUPS = [
   ['Services', [['hotels', 'Hotels & stays booking'], ['buses', 'Bus booking (subject to API)'], ['flights', 'Flight booking (subject to API)']]],
-  ['Lexa AI', [['aiAssistant', 'AI chat assistant (guest web & app)'], ['aiSmartSearch', 'Natural-language smart search'], ['aiTripPlanner', 'AI trip / itinerary planner'], ['aiReviewSummary', 'AI review summaries on property pages']]],
+  ['Lexa AI', [['aiAssistant', 'AI chat assistant (guest web & app)'], ['aiSmartSearch', 'Natural-language smart search (website only)'], ['aiTripPlanner', 'AI trip / itinerary planner'], ['aiReviewSummary', 'AI review summaries on property pages']]],
   ['Guest experience', [['wishlist', 'Saved stays / wishlist'], ['reviews', 'Ratings & reviews'], ['coupons', 'Coupons & offers'], ['savedTravellers', 'Saved travellers'], ['priceInsights', 'Price insights on search'], ['mapView', 'Map on property page'], ['supportTickets', 'In-app support tickets']]],
-  ['Booking model', [['requestToBook', 'Request-to-book (vendor approval for every booking)'], ['payAtHotel', 'Pay at hotel (coming soon)'], ['maintenanceMode', 'Maintenance mode (guest site offline)']]],
+  ['Booking & maintenance', [['requestToBook', 'Request-to-book (vendor approval for every booking)'], ['maintenanceMode', 'Maintenance mode (guest site offline)']]],
 ];
 
 export function FeatureSettings() {
@@ -200,26 +199,44 @@ export function BusinessSettings() {
   const tax = s.tax;
   return (
     <div>
-      <PageHeader title="Tax & commission" subtitle="GST slabs and default platform commission" />
+      <PageHeader title="Tax & commission" subtitle="GST rates and the default commission for each service" />
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="card card-pad space-y-4">
           <h2 className="font-extrabold">Hotel GST slabs</h2>
           <Alert tone="warning">Verify current GST rates with your CA before going live.</Alert>
-          {tax.hotelSlabs.map((sl, idx) => (
-            <div key={idx} className="grid grid-cols-2 gap-3">
-              <Input label="Tariff per room-night up to (₹, empty = above)" type="number" value={sl.upTo ?? ''} onChange={(e) => setS({ ...s, tax: { ...tax, hotelSlabs: tax.hotelSlabs.map((x, j) => (j === idx ? { ...x, upTo: e.target.value === '' ? null : Number(e.target.value) } : x)) } })} />
-              <Input label="GST %" type="number" value={sl.rate} onChange={(e) => setS({ ...s, tax: { ...tax, hotelSlabs: tax.hotelSlabs.map((x, j) => (j === idx ? { ...x, rate: Number(e.target.value) } : x)) } })} />
-            </div>
-          ))}
+          <p className="text-sm text-muted">The rate depends on the room price per night. Higher-priced rooms usually pay a higher rate.</p>
+          {tax.hotelSlabs.map((sl, idx) => {
+            const from = idx ? tax.hotelSlabs[idx - 1].upTo : null;
+            const last = idx === tax.hotelSlabs.length - 1;
+            const price = (n) => money(n || 0);
+            const title = last && idx ? `Rooms above ${price(from)} a night` : idx ? `Rooms above ${price(from)}, up to ${price(sl.upTo)} a night` : `Rooms up to ${price(sl.upTo)} a night`;
+            const change = (patch) => setS({ ...s, tax: { ...tax, hotelSlabs: tax.hotelSlabs.map((x, j) => (j === idx ? { ...x, ...patch } : x)) } });
+            return (
+              <fieldset key={idx} className="rounded-brand border border-line p-3">
+                <legend className="px-1 text-sm font-extrabold">{title}</legend>
+                <div className="grid grid-cols-2 gap-3">
+                  {last && idx
+                    ? <p className="self-center text-sm text-muted">Everything above the band before. No upper limit.</p>
+                    : <Input label="Highest room price (₹)" type="number" min={1} value={sl.upTo ?? ''} onChange={(e) => change({ upTo: e.target.value === '' ? null : Number(e.target.value) })} />}
+                  <Input label="GST %" type="number" min={0} max={100} value={sl.rate} onChange={(e) => change({ rate: Number(e.target.value) })} />
+                </div>
+              </fieldset>
+            );
+          })}
           <div className="grid grid-cols-2 gap-3"><Input label="Bus GST %" type="number" value={tax.busRate} onChange={(e) => setS({ ...s, tax: { ...tax, busRate: Number(e.target.value) } })} /><Input label="Flight GST % (on fare)" type="number" value={tax.flightRate} onChange={(e) => setS({ ...s, tax: { ...tax, flightRate: Number(e.target.value) } })} /></div>
           <Toggle label="Prices entered by vendors already include tax" checked={tax.pricesIncludeTax} onChange={(v) => setS({ ...s, tax: { ...tax, pricesIncludeTax: v } })} />
           <Button size="sm" onClick={() => saveSection('tax', tax, toast, reload)}>Save tax settings</Button>
         </section>
         <section className="card card-pad space-y-4">
           <h2 className="font-extrabold">Default commission</h2>
-          <Input label="Default commission % (fallback when no rule matches)" type="number" value={s.commission.defaultRate} onChange={(e) => setS({ ...s, commission: { defaultRate: Number(e.target.value) } })} />
-          <Button size="sm" onClick={() => saveSection('commission', s.commission, toast, reload)}>Save</Button>
-          <p className="text-sm text-muted">Fine-grained rules (per category, vendor or service) live in <Badge>Revenue → Commission rules</Badge>.</p>
+          <p className="text-sm text-muted">The share you keep from each booking, set separately for each service.</p>
+          <div className="grid gap-3 sm:grid-cols-3">
+            {[['hotel', 'Hotels & stays %'], ['bus', 'Buses %'], ['flight', 'Flights %']].map(([key, label]) => (
+              <Input key={key} label={label} type="number" min={0} max={100} value={s.commission[key] ?? s.commission.defaultRate ?? ''} onChange={(e) => setS({ ...s, commission: { ...s.commission, [key]: e.target.value === '' ? '' : Number(e.target.value) } })} />
+            ))}
+          </div>
+          <Button size="sm" onClick={() => saveSection('commission', { ...s.commission, ...Object.fromEntries(['hotel', 'bus', 'flight'].map((k) => [k, s.commission[k] ?? s.commission.defaultRate])) }, toast, reload)}>Save commission</Button>
+          <p className="text-sm text-muted">A rate set on a vendor’s page, or a rule in <Link to="/admin/finance/commission" className="font-bold text-primary">Commission rules</Link>, wins over these.</p>
         </section>
       </div>
     </div>
@@ -234,26 +251,25 @@ export function HomeContentSettings() {
   const home = s.home || {};
   const hero = home.hero || {};
   const setHero = (patch) => setS({ ...s, home: { ...home, hero: { ...hero, ...patch } } });
-  const setAi = (patch) => setS({ ...s, home: { ...home, aiBanner: { ...(home.aiBanner || {}), ...patch } } });
   return (
     <div>
-      <PageHeader title="Home page content" subtitle="Hero slideshow, headline and AI banner images — live on the website and app after saving" actions={<Button icon={Save} onClick={() => saveSection('home', home, toast, reload)}>Save</Button>} />
+      <PageHeader title="Home page content" subtitle="Shared by the customer app and website unless a box says otherwise. Website-only content is under Website content." actions={<Button icon={Save} onClick={() => saveSection('home', home, toast, reload)}>Save</Button>} />
       <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
         <div className="space-y-6">
           <section className="card card-pad grid gap-4 sm:grid-cols-2">
-            <h2 className="font-extrabold sm:col-span-2">Hero text</h2>
+            <h2 className="font-extrabold sm:col-span-2">Hero text <Badge>App and website</Badge></h2>
             <Input label="Headline" value={hero.headline || ''} onChange={(e) => setHero({ headline: e.target.value })} className="sm:col-span-2" />
             <Input label="Sub-headline" value={hero.subheadline || ''} onChange={(e) => setHero({ subheadline: e.target.value })} className="sm:col-span-2" />
             <Input label={`Image darkness (${Math.round((hero.overlayOpacity ?? 0.55) * 100)}%)`} type="range" min={0.2} max={0.85} step={0.05} value={hero.overlayOpacity ?? 0.55} onChange={(e) => setHero({ overlayOpacity: Number(e.target.value) })} />
             <Input label="Seconds per slide" type="number" min={3} max={20} value={hero.autoplaySeconds || 6} onChange={(e) => setHero({ autoplaySeconds: Number(e.target.value) })} />
           </section>
           <section className="card card-pad grid gap-4 sm:grid-cols-2">
-            <div className="sm:col-span-2"><h2 className="font-extrabold">Offers carousel</h2><p className="text-sm text-muted">“Offers for you” on the app home slides on its own. Cards come from Banners (placement “Home offers”) and active Coupons.</p></div>
+            <div className="sm:col-span-2"><h2 className="font-extrabold">Offers carousel <Badge tone="primary">App only</Badge></h2><p className="text-sm text-muted">“Offers for you” on the app home slides on its own. Cards come from Banners (placement “Home offers”) and active Coupons.</p></div>
             <label className="flex items-center gap-2.5 text-sm font-semibold"><input type="checkbox" className="h-4 w-4 accent-[var(--lt-primary)]" checked={home.offers?.autoplay !== false} onChange={(e) => setS({ ...s, home: { ...home, offers: { ...home.offers, autoplay: e.target.checked } } })} />Auto-scroll offers</label>
             <Input label="Seconds per card" type="number" min={2} max={15} value={home.offers?.autoplaySeconds || 3} onChange={(e) => setS({ ...s, home: { ...home, offers: { ...home.offers, autoplaySeconds: Number(e.target.value) } } })} />
           </section>
           <section className="card card-pad">
-            <h2 className="mb-1 font-extrabold">Hero slideshow</h2>
+            <h2 className="mb-1 font-extrabold">Hero slideshow <Badge>App and website</Badge></h2>
             <p className="mb-4 text-sm text-muted">Wide landscape photos work best (1920×1080+). Leave empty for the plain gradient hero.</p>
             <Repeater items={hero.slides || []} onChange={(slides) => setHero({ slides })} newItem={() => ({ url: '', title: '', subtitle: '', link: '/search' })} addLabel="Add slide" max={8} render={(sl, u) => (
               <div className="grid gap-3 sm:grid-cols-2">
@@ -264,12 +280,6 @@ export function HomeContentSettings() {
               </div>
             )} />
           </section>
-          <section className="card card-pad grid gap-4">
-            <h2 className="font-extrabold">Lexa AI banner</h2>
-            <Input label="Title" value={home.aiBanner?.title || ''} onChange={(e) => setAi({ title: e.target.value })} />
-            <Input label="Text" value={home.aiBanner?.text || ''} onChange={(e) => setAi({ text: e.target.value })} />
-            <SingleImage label="Background image" value={home.aiBanner?.image ? { url: home.aiBanner.image } : null} onChange={(v) => setAi({ image: v?.url || '' })} uploadUrl="/admin/uploads/images" />
-          </section>
         </div>
         <aside className="card card-pad h-fit space-y-3 text-sm">
           <h2 className="font-extrabold">Other home images</h2>
@@ -278,6 +288,35 @@ export function HomeContentSettings() {
           ))}
         </aside>
       </div>
+    </div>
+  );
+}
+
+/** Admin → App & website → Website content: what only the website shows (the customer app never does) */
+export function WebsiteContentSettings() {
+  const [s, setS] = useAdminSettings();
+  const { reload, feature, homeSections } = useSettings();
+  const toast = useToast();
+  if (!s) return <PageLoader />;
+  const home = s.home || {};
+  const banner = home.aiBanner || {};
+  const setAi = (patch) => setS({ ...s, home: { ...home, aiBanner: { ...banner, ...patch } } });
+  const hiddenByLayout = homeSections?.find((x) => x.key === 'ai_banner')?.enabled === false;
+  const aiOff = !feature('aiTripPlanner') && !feature('aiAssistant');
+  return (
+    <div>
+      <PageHeader title="Website content" subtitle="Shown on the website only — the customer app doesn’t use anything on this page." actions={<><Button variant="outline" href="/" target="_blank" rel="noreferrer">View website</Button><Button icon={Save} onClick={() => saveSection('home', home, toast, reload)}>Save</Button></>} />
+      {(hiddenByLayout || aiOff) && (
+        <Alert tone="warning" title="The Lexa AI banner is hidden right now" className="mb-4">
+          {hiddenByLayout ? <>Switch on “Lexa AI planner banner” in <Link to="/admin/settings/appearance" className="font-bold text-primary">Theme &amp; branding</Link>.</> : <>Switch on the AI trip planner or assistant in <Link to="/admin/settings/features" className="font-bold text-primary">App features</Link>.</>}
+        </Alert>
+      )}
+      <section className="card card-pad grid max-w-3xl gap-4">
+        <div><h2 className="font-extrabold">Lexa AI banner</h2><p className="text-sm text-muted">The dark card on the website home page with a “Try it now” button.</p></div>
+        <Input label="Title" value={banner.title || ''} onChange={(e) => setAi({ title: e.target.value })} />
+        <Input label="Text" value={banner.text || ''} onChange={(e) => setAi({ text: e.target.value })} />
+        <SingleImage label="Background image" hint="Upload 1920 × 600 px (wide). Keep the main subject in the middle; phones trim the sides." aspect="aspect-[16/5]" value={banner.image ? { url: banner.image } : null} onChange={(v) => setAi({ image: v?.url || '' })} uploadUrl="/admin/uploads/images" />
+      </section>
     </div>
   );
 }

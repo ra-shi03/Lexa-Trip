@@ -12,6 +12,13 @@ export const SERVICE_TYPES = [
 
 export const serviceType = (key) => SERVICE_TYPES.find((x) => x.value === key) || SERVICE_TYPES[SERVICE_TYPES.length - 1];
 
+// admin-typed links (tiles, banners) can point at a switched-off screen too
+const SCREENS = [[/^\/(search|stay)\b/, ['hotels']], [/^\/bus\b/, ['buses']], [/^\/flights\b/, ['flights']], [/^\/ai\b/, ['aiAssistant', 'aiTripPlanner']], [/^\/offers\b/, ['coupons']]];
+export const linkOn = (link, feature) => {
+  const needs = SCREENS.find(([path]) => path.test(link || ''))?.[1];
+  return !needs || needs.some((k) => feature(k));
+};
+
 /** false when the tile's service is switched off in App features */
 export const serviceOn = (t, feature) => {
   const f = serviceType(t.key).features;
@@ -23,4 +30,4 @@ export const tileLabel = (t, aiName) => t.label?.trim() || (t.key === 'ai' ? aiN
 
 /** The tiles guests actually see, in order */
 export const visibleServices = (list, feature, aiName) =>
-  (list || []).filter((t) => t.enabled !== false && t.link && serviceOn(t, feature)).map((t) => ({ ...t, label: tileLabel(t, aiName) }));
+  (list || []).filter((t) => t.enabled !== false && t.link && serviceOn(t, feature) && linkOn(t.link, feature)).map((t) => ({ ...t, label: tileLabel(t, aiName) }));

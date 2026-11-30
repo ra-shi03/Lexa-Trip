@@ -24,11 +24,11 @@ export function Footer() {
           {feature('hotels') && <Link to="/search">Hotels & stays</Link>}
           {feature('buses') && <Link to="/bus">Bus tickets</Link>}
           {feature('flights') && <Link to="/flights">Flights</Link>}
-          <Link to="/offers">Offers</Link>
+          {feature('coupons') && <Link to="/offers">Offers</Link>}
         </FooterCol>
         <FooterCol title="Help">
           <Link to="/p/faq">FAQs</Link>
-          <Link to="/account/support">Support</Link>
+          {feature('supportTickets') && <Link to="/account/support">Support</Link>}
           {pages?.filter((p) => ['contact-us', 'about-us', 'cancellation-policy'].includes(p.slug)).map((p) => <Link key={p.slug} to={`/p/${p.slug}`}>{p.title}</Link>)}
         </FooterCol>
         <FooterCol title="Partners & legal">

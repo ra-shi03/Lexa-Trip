@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Heart, MapPin, Check, Wifi, Waves, Flower2, Coffee, Car, Dumbbell, Utensils, Snowflake, Bell, PawPrint, Plane, Wine, Mountain, Umbrella, Baby, Zap, Clock, Accessibility, Cctv, ChefHat, Building2, Home, Palmtree, BedDouble, House, HeartHandshake, Building, Bus, Sparkles, Timer, Flame, TrainFront, CarTaxiFront, BadgePercent, Ticket, Gift, Tag, Tent, Ship, Compass, Map as MapIcon, Headphones, Hotel, Luggage, Camera, Star } from 'lucide-react';
+import { Heart, MapPin, Check, Wifi, Waves, Flower2, Coffee, Car, Dumbbell, Utensils, Snowflake, Bell, PawPrint, Plane, Wine, Mountain, Umbrella, Baby, Zap, Clock, Accessibility, Cctv, ChefHat, Building2, Home, Palmtree, BedDouble, House, HeartHandshake, Building, Bus, Sparkles, Timer, Flame, TrainFront, CarTaxiFront, BadgePercent, Ticket, Gift, Tag, Tent, Ship, Compass, Map as MapIcon, Headphones, Hotel, Luggage, Camera, Star, ShieldCheck, Users, Globe, Wallet, Phone, ThumbsUp } from 'lucide-react';
 import { Img, RatingPill, Badge, Checkbox } from '../ui';
 import { money, cx, plural } from '../../lib/format';
 import { dealRibbon, dealEnds, dealLabel } from '../../lib/deals';
 
 /** Maps icon names stored in the DB (catalogue) to lucide components */
 export const ICONS = {
+  heart: Heart, star: Star, 'shield-check': ShieldCheck, users: Users, globe: Globe, wallet: Wallet, phone: Phone, 'thumbs-up': ThumbsUp,
   wifi: Wifi, waves: Waves, 'flower-2': Flower2, coffee: Coffee, car: Car, dumbbell: Dumbbell, utensils: Utensils, snowflake: Snowflake, bell: Bell,
   'paw-print': PawPrint, plane: Plane, wine: Wine, mountain: Mountain, umbrella: Umbrella, baby: Baby, zap: Zap, clock: Clock, accessibility: Accessibility,
   cctv: Cctv, 'chef-hat': ChefHat, 'building-2': Building2, home: Home, palmtree: Palmtree, 'bed-double': BedDouble, house: House, 'heart-handshake': HeartHandshake, building: Building, check: Check,

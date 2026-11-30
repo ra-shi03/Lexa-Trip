@@ -107,7 +107,7 @@ export function AddressFields({ value = {}, onChange }) {
     setNearby([]);
     try {
       const { data } = await api.get('/vendor/places/city', { placeId: row.key, session });
-      set({ state: data.state || latest.current.state, ...(data.pincodes.length === 1 && { pincode: data.pincodes[0] }) });
+      set({ state: data.state || latest.current.state }); // pincodes are only suggested: a city has many
       setNearby(data.pincodes);
     } catch (e) { setNote(e.message); }
   };

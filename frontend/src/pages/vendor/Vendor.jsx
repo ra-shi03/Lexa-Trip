@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
-import { LayoutDashboard, Building2, CalendarDays, CalendarCheck, Wallet, BarChart3, User, Plus, Clock, LogIn, LogOut as LogOutIcon, Upload, Percent, Receipt, Bell } from 'lucide-react';
+import { LayoutDashboard, Building2, CalendarDays, CalendarCheck, Wallet, BarChart3, User, Plus, Clock, LogIn, LogOut as LogOutIcon, Percent, Receipt, Bell } from 'lucide-react';
 import { PanelLayout } from '../../components/layout/PanelLayout';
 import { Logo } from '../../components/layout/Logo';
 import { PropertyEditor } from '../../components/panel/PropertyEditor';
-import { DocumentCard, DOCUMENT_LABELS } from '../../components/panel/DocumentCard';
+import { DocumentUploads } from '../../components/panel/DocumentUploads';
 import { BUSINESS_TYPES } from '../../lib/businessTypes';
 import { FormatInput, AddressFields } from '../../components/panel/VendorFields';
 import { PushToggle } from '../../components/panel/PushToggle';
@@ -105,6 +105,7 @@ export function VendorDashboard() {
 }
 
 // ───────────── Properties ─────────────
+const CHANGE_HINT = { draft: 'Changes not sent for approval yet', pending: 'Changes under review', rejected: 'Changes rejected' };
 const PROPERTY_HINT = { draft: 'Open it and submit for approval', pending: 'Admin is reviewing', rejected: 'Fix and submit again' };
 
 export function VendorProperties() {
@@ -122,7 +123,7 @@ export function VendorProperties() {
           { key: 'name', label: 'Property', render: (p) => <div className="flex items-center gap-3"><Img src={p.images?.[0]?.url} className="h-10 w-14 rounded-md" /><div><p className="font-semibold">{p.name}</p><p className="text-xs text-muted">{p.category?.name} · {p.address?.city?.name}</p></div></div> },
           { key: 'minPrice', label: 'From', render: (p) => money(p.minPrice) },
           { key: 'rating', label: 'Rating', render: (p) => (p.rating?.count ? `${p.rating.avg} (${p.rating.count})` : '—') },
-          { key: 'status', label: 'Status', render: (p) => <div><StatusBadge status={p.status} />{PROPERTY_HINT[p.status] && <p className="mt-1 text-xs text-muted">{PROPERTY_HINT[p.status]}</p>}</div> },
+          { key: 'status', label: 'Status', render: (p) => <div><StatusBadge status={p.status} />{PROPERTY_HINT[p.status] && <p className="mt-1 text-xs text-muted">{PROPERTY_HINT[p.status]}</p>}{p.changeStatus && <p className="mt-1 text-xs font-semibold text-warning">{CHANGE_HINT[p.changeStatus]}</p>}</div> },
           { key: 'u', label: 'Updated', render: (p) => timeAgo(p.updatedAt) },
         ]}
       />
@@ -171,16 +172,11 @@ export function VendorProfile() {
   const [tab, setTab] = useState('business');
   const [biz, setBiz] = useState({ name: vendor.name, phone: vendor.phone, businessName: vendor.businessName || '', businessType: vendor.businessType || '', gstin: vendor.gstin || '', pan: vendor.pan || '', address: vendor.address || {} });
   const [bank, setBank] = useState(vendor.bank || {});
-  const [docType, setDocType] = useState('gst_certificate');
   const [pw, setPw] = useState({ currentPassword: '', newPassword: '' });
-  // verified details are read-only; only a document the admin rejected can be sent again (the server enforces both)
+  // verified details are read-only; only a rejected document can be sent again (the server enforces both)
   const locked = ['approved', 'suspended'].includes(vendor.status);
-  const rejectedTypes = (vendor.documents || []).filter((d) => d.status === 'rejected').map((d) => d.type);
-  const uploadTypes = Object.keys(DOCUMENT_LABELS).filter((t) => !locked || rejectedTypes.includes(t));
-  const selectedType = uploadTypes.includes(docType) ? docType : uploadTypes[0];
   const saveBiz = async () => { try { await api.put('/vendor/profile', biz); toast.success('Saved'); refresh('vendor'); } catch (e) { toast.error(e); } };
   const saveBank = async () => { try { await api.put('/vendor/bank', bank); toast.success('Bank details saved'); refresh('vendor'); } catch (e) { toast.error(e); } };
-  const uploadDoc = async (file) => { const fd = new FormData(); fd.append('file', file); fd.append('type', selectedType); try { await api.upload('/vendor/documents', fd); toast.success('Uploaded for verification'); refresh('vendor'); } catch (e) { toast.error(e); } };
   const changePw = async () => { try { await api.post('/auth/vendor/change-password', pw); toast.success('Password updated'); setPw({ currentPassword: '', newPassword: '' }); } catch (e) { toast.error(e); } };
   return (
     <div>
@@ -214,23 +210,7 @@ export function VendorProfile() {
           {!locked && <div className="sm:col-span-2"><Button onClick={saveBank}>Save bank details</Button></div>}
         </fieldset>
       )}
-      {tab === 'docs' && (
-        <div className="max-w-3xl space-y-4">
-          {uploadTypes.length > 0 && (
-            <>
-              <p className="text-sm text-muted">PAN card and owner ID proof are required. JPG, PNG, WebP or PDF up to 10 MB. Files are stored privately — only you and LexaTrip’s team can open them.</p>
-              <div className="card card-pad flex flex-wrap items-end gap-3">
-                <Select label="Document type" value={selectedType} onChange={(e) => setDocType(e.target.value)} options={uploadTypes.map((v) => ({ value: v, label: DOCUMENT_LABELS[v] }))} />
-                <label className="btn btn-primary cursor-pointer"><Upload size={18} />Upload<input type="file" hidden accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => { if (e.target.files[0]) uploadDoc(e.target.files[0]); e.target.value = ''; }} /></label>
-              </div>
-            </>
-          )}
-          {!vendor.documents?.length && <EmptyState icon={Upload} title="No documents uploaded" />}
-          <div className="grid gap-3 sm:grid-cols-3">
-            {vendor.documents?.map((d) => <DocumentCard key={d._id} doc={d} fileUrl={`/vendor/documents/${d._id}/file`} />)}
-          </div>
-        </div>
-      )}
+      {tab === 'docs' && <DocumentUploads documents={vendor.documents} locked={locked} onUploaded={() => refresh('vendor')} />}
       {tab === 'security' && (
         <div className="card card-pad grid max-w-md gap-4">
           <Input label="Current password" type="password" value={pw.currentPassword} onChange={(e) => setPw({ ...pw, currentPassword: e.target.value })} />

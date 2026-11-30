@@ -3,7 +3,7 @@ import { Send, Check, X, Inbox } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useApi } from '../../hooks/useApi';
 import { useToast } from '../../context/ToastContext';
-import { Button, Textarea, Badge, Tabs, PageHeader, EmptyState, ErrorState, Modal, Skeleton } from '../ui';
+import { Button, Textarea, Badge, Tabs, EmptyState, ErrorState, Modal, Skeleton } from '../ui';
 import { timeAgo, cx } from '../../lib/format';
 
 const KIND = { tag: 'Search tag', house_rule: 'House rule', amenity: 'Amenity', room_feature: 'Room feature' };
@@ -68,26 +68,25 @@ export function OptionPicker({ label, hint, value = [], options = [], onChange }
   );
 }
 
-/** Admin & sub-admin (`catalog`): approve or reject vendor requests. */
-export function VendorRequestsPage() {
+/** Admin & sub-admin (`catalog`): approve or reject the vendor requests of one kind. `onDecided` refreshes counts. */
+export function VendorRequestList({ kind, onDecided }) {
   const toast = useToast();
   const [status, setStatus] = useState('pending');
   const [act, setAct] = useState(null); // { request, action }
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
-  const { data, meta, loading, error, reload } = useApi(() => api.get('/admin/requests', { status, limit: 100 }), [status]);
+  const { data, meta, loading, error, reload } = useApi(() => api.get('/admin/requests', { kind, status, limit: 100 }), [kind, status]);
   const open = (request, action) => { setNote(''); setAct({ request, action }); };
   const decide = async () => {
     setBusy(true);
     try {
       const r = await api.patch(`/admin/requests/${act.request._id}`, { action: act.action, note });
-      toast.success(r.message); setAct(null); reload();
+      toast.success(r.message); setAct(null); reload(); onDecided?.();
     } catch (e) { if (!e.silent) toast.error(e); } finally { setBusy(false); }
   };
   const reject = act?.action === 'reject';
   return (
     <div>
-      <PageHeader title="Vendor requests" subtitle="New search tags, house rules, amenities and room features that vendors asked for. Approved ones become available to every vendor." />
       <div className="card">
         <Tabs className="px-4" value={status} onChange={setStatus} tabs={[{ value: 'pending', label: 'Pending', count: meta?.pending }, { value: 'approved', label: 'Approved' }, { value: 'rejected', label: 'Rejected' }]} />
         <div className="divide-y divide-line">
@@ -97,7 +96,7 @@ export function VendorRequestsPage() {
           {data?.map((r) => (
             <div key={r._id} className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
-                <p className="flex flex-wrap items-center gap-2"><span className="font-extrabold">{r.name}</span><Badge tone="primary">{KIND[r.kind]}</Badge></p>
+                <p className="flex flex-wrap items-center gap-2"><span className="font-extrabold">{r.name}</span></p>
                 <p className="mt-0.5 text-sm text-muted">{r.vendor?.businessName || 'Vendor'}{r.property?.name ? ` · ${r.property.name}` : ''} · {timeAgo(r.createdAt)}</p>
                 {r.note && <p className="mt-1 text-sm">Note: {r.note}</p>}
               </div>

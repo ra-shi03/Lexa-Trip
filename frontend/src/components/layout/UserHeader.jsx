@@ -68,7 +68,7 @@ export function UserHeader() {
                     feature('savedTravellers') && ['/account/travellers', 'Saved travellers', Users],
                     feature('wishlist') && ['/account/saved', 'Saved stays', Heart],
                     ['/account/notifications', 'Notifications', Bell],
-                    ['/account/support', 'Help & support', LifeBuoy],
+                    feature('supportTickets') && ['/account/support', 'Help & support', LifeBuoy],
                   ].filter(Boolean).map(([to, label, Icon]) => (
                     <Link key={to} to={to} className="flex items-center gap-3 px-4 py-2.5 text-sm font-medium hover:bg-surface"><Icon size={17} className="text-muted" />{label}</Link>
                   ))}

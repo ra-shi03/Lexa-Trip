@@ -1,3 +1,5 @@
+import { reconcile, overview, vendorBalances } from '../../services/reconciliation.service.js';
+import { env } from '../../config/env.js';
 import Booking from '../../models/Booking.js';
 import Vendor from '../../models/Vendor.js';
 import { Payment, Payout } from '../../models/Finance.js';
@@ -111,4 +113,18 @@ export async function revenueReport(req, res) {
     ]));
   }
   ok(res, { from, to, byService, byVendor: vendorRows, daily });
+}
+
+// ─── Payment reconciliation ───
+export async function reconciliation(_req, res) {
+  ok(res, { ...(await overview()), gateway: env.payment.provider });
+}
+export async function reconciliationVendors(_req, res) {
+  ok(res, await vendorBalances());
+}
+/** { repair: boolean, askGateway: boolean } */
+export async function runReconciliation(req, res) {
+  const run = await reconcile({ type: req.body.repair ? 'repair' : 'check', askGateway: Boolean(req.body.askGateway), by: req.admin.name || req.admin.email });
+  if (req.body.repair) audit(req, 'reconciliation.repair', 'ReconciliationRun', run._id, { repaired: run.repaired, critical: run.critical });
+  ok(res, run, undefined, req.body.repair ? `${run.repaired} fixed, ${run.critical + run.warnings} still open` : `Check finished: ${run.critical} critical, ${run.warnings} warning(s)`);
 }

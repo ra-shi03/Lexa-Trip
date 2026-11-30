@@ -8,6 +8,8 @@ import { ApiError } from '../../utils/ApiError.js';
  *   verifyPayment({ orderId, paymentId, signature }) → boolean
  *   refund({ paymentId, amount })                    → { refundId, status }
  *   verifyWebhook(rawBody, signature)                → boolean
+ *   capturedPayment(orderId)  → { paymentId, amount, method } | null   (reconciliation: was it actually paid?)
+ *   refundsOf(paymentId)      → [{ refundId, amount, status }]          (reconciliation: never refund twice)
  */
 
 /** Sandbox gateway: lets the full booking flow be tested without real money. */
@@ -26,6 +28,9 @@ const mock = {
     return { refundId: `mock_rfnd_${crypto.randomBytes(5).toString('hex')}`, status: 'processed', amount };
   },
   verifyWebhook() { return true; },
+  // the sandbox keeps no records of its own
+  async capturedPayment() { return null; },
+  async refundsOf() { return []; },
 };
 
 /** Razorpay via REST (no SDK dependency). Amounts are converted to paise. */
@@ -44,6 +49,21 @@ const razorpay = {
     const json = await res.json();
     if (!res.ok) throw new ApiError(502, json?.error?.description || 'Payment gateway error');
     return json;
+  },
+  async read(path) {
+    const res = await fetch(`https://api.razorpay.com/v1${path}`, { headers: { Authorization: this.auth() }, signal: AbortSignal.timeout(20_000) });
+    const json = await res.json();
+    if (!res.ok) throw new ApiError(502, json?.error?.description || 'Payment gateway error');
+    return json;
+  },
+  async capturedPayment(orderId) {
+    const { items = [] } = await this.read(`/orders/${encodeURIComponent(orderId)}/payments`);
+    const p = items.find((x) => x.status === 'captured');
+    return p ? { paymentId: p.id, amount: p.amount / 100, method: p.method } : null;
+  },
+  async refundsOf(paymentId) {
+    const { items = [] } = await this.read(`/payments/${encodeURIComponent(paymentId)}/refunds`);
+    return items.filter((r) => r.status !== 'failed').map((r) => ({ refundId: r.id, amount: r.amount / 100, status: r.status }));
   },
   async createOrder({ amount, currency = 'INR', receipt, notes }) {
     const o = await this.call('/orders', { amount: Math.round(amount * 100), currency, receipt, notes });

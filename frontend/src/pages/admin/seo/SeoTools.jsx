@@ -1,5 +1,6 @@
+import { DESTINATION_PHOTO } from '../../../lib/imageSizes';
 import { useRef, useState } from 'react';
-import { Upload, Copy, Trash2, Download, FileSpreadsheet, CheckCircle2, XCircle, AlertTriangle, RefreshCw, Send, ExternalLink, Plus, Pencil, Search, Save, Star } from 'lucide-react';
+import { Upload, Copy, Trash2, Download, FileSpreadsheet, CheckCircle2, XCircle, AlertTriangle, RefreshCw, Send, ExternalLink, Plus, Pencil, Search, Save, Star, Globe2 } from 'lucide-react';
 import { PageHeader, Button, DataTable, Input, Select, Toggle, Alert, Badge, StatCard, Modal, PageLoader, Img, Tabs, Textarea, ConfirmDialog, StatusBadge } from '../../../components/ui';
 import { Repeater } from '../../../components/editor/Repeater';
 import { SingleImage } from '../../../components/panel/ImageUploader';
@@ -19,6 +20,7 @@ export function MediaLibrary() {
   const { data, meta, reload } = useApi(() => api.get('/admin/seo/media', { q: dq || undefined, folder: folder || undefined, page, limit: 40 }), [dq, folder, page]);
   const [upload, setUpload] = useState({ folder: 'rajasthan/udaipur', alt: '' });
   const [edit, setEdit] = useState(null);
+  const [del, setDel] = useState(null);
   const ref = useRef(null);
   const toast = useToast();
   const doUpload = async (files) => {
@@ -47,12 +49,13 @@ export function MediaLibrary() {
               <p className="truncate font-semibold">{m.filename}</p>
               <p className={cx('truncate', m.alt ? 'text-muted' : 'font-semibold text-warning')}>{m.alt || 'Missing alt text'}</p>
               <p className="truncate text-muted">{m.folder}</p>
-              <div className="flex gap-1 pt-1"><Button size="xs" variant="ghost" icon={Copy} onClick={() => { navigator.clipboard?.writeText(m.url); toast.success('URL copied'); }} /><Button size="xs" variant="ghost" icon={Pencil} onClick={() => setEdit(m)} /><Button size="xs" variant="ghost" icon={Trash2} className="text-danger" onClick={async () => { await api.del(`/admin/seo/media/${m._id}`); reload(); }} /></div>
+              <div className="flex gap-1 pt-1"><Button size="xs" variant="ghost" icon={Copy} onClick={() => { navigator.clipboard?.writeText(m.url); toast.success('URL copied'); }} /><Button size="xs" variant="ghost" icon={Pencil} onClick={() => setEdit(m)} /><Button size="xs" variant="ghost" icon={Trash2} className="text-danger" aria-label="Delete image" onClick={() => setDel(m)} /></div>
             </div>
           </div>
         ))}
       </div>
       {meta?.pages > 1 && <div className="mt-4 flex justify-center gap-2"><Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>Prev</Button><Button size="sm" variant="outline" disabled={page >= meta.pages} onClick={() => setPage(page + 1)}>Next</Button></div>}
+      <ConfirmDialog open={Boolean(del)} onClose={() => setDel(null)} title="Delete this image?" message="The file is removed permanently. Images still shown on a page can’t be deleted." confirmLabel="Delete" onConfirm={async () => { try { const { message } = await api.del(`/admin/seo/media/${del._id}`); toast.success(message); reload(); } catch (e) { toast.error(e); } setDel(null); }} />
       <Modal open={Boolean(edit)} onClose={() => setEdit(null)} title="Edit image" size="sm" footer={<Button onClick={async () => { await api.put(`/admin/seo/media/${edit._id}`, edit); setEdit(null); reload(); }}>Save</Button>}>
         {edit && <div className="space-y-3"><Img src={edit.url} className="aspect-video w-full rounded-brand" /><Input label="Alt text" value={edit.alt} onChange={(e) => setEdit({ ...edit, alt: e.target.value })} /><Input label="Title" value={edit.title || ''} onChange={(e) => setEdit({ ...edit, title: e.target.value })} /><Input label="Folder" value={edit.folder} onChange={(e) => setEdit({ ...edit, folder: e.target.value })} /></div>}
       </Modal>
@@ -195,41 +198,75 @@ export function RedirectsPage() {
 
 // ───────────── Destinations (states & cities, shared with booking search) ─────────────
 export function DestinationsPage() {
+  const { data: countries, reload: reloadCountries } = useApi(() => api.get('/admin/seo/countries'), []);
   const { data: states, reload: reloadStates } = useApi(() => api.get('/admin/seo/states', { limit: 200, sort: 'name' }), []);
+  const [country, setCountry] = useState('');
   const [stateId, setStateId] = useState('');
   const { data: cities, reload: reloadCities } = useApi(() => api.get('/admin/seo/cities', { state: stateId || undefined, limit: 200, sort: 'name' }), [stateId]);
   const [edit, setEdit] = useState(null);
   const [del, setDel] = useState(null);
   const toast = useToast();
+  const countryOf = (s) => s?.country || 'India';
+  const shownStates = (states || []).filter((s) => !country || countryOf(s) === country);
+  const shownCities = (cities || []).filter((c) => !country || countryOf(c.state) === country);
+  const selected = countries?.find((c) => c.name === country);
+  const PATH = { country: 'countries', state: 'states', city: 'cities' };
+  const reloadAll = () => { reloadCountries(); reloadStates(); reloadCities(); };
+  const pickCountry = (name) => { setCountry(name); setStateId(''); };
+
   const save = async () => {
-    const ep = edit.kind === 'state' ? '/admin/seo/states' : '/admin/seo/cities';
-    const body = { ...edit, kind: undefined, state: edit.state?._id || edit.state };
-    try { if (edit._id) await api.put(`${ep}/${edit._id}`, body); else await api.post(ep, { ...body, status: 'published' }); setEdit(null); reloadStates(); reloadCities(); toast.success('Saved'); } catch (e) { toast.error(e); }
+    const ep = `/admin/seo/${PATH[edit.kind]}`;
+    const body = { ...edit, kind: undefined, ...(edit.kind === 'city' && { state: edit.state?._id || edit.state }) };
+    try {
+      if (edit._id) await api.put(`${ep}/${edit._id}`, body); else await api.post(ep, edit.kind === 'country' ? body : { ...body, status: 'published' });
+      if (edit.kind === 'country' && country && edit._id === selected?._id) setCountry(edit.name.trim());
+      setEdit(null); reloadAll(); toast.success('Saved');
+    } catch (e) { toast.error(e); }
   };
+  const remove = async () => {
+    try {
+      await api.del(`/admin/seo/${PATH[del.kind]}/${del._id}`);
+      if (del.kind === 'country') pickCountry('');
+      if (del.kind === 'state' && del._id === stateId) setStateId('');
+      setDel(null); reloadAll();
+    } catch (e) { toast.error(e); }
+  };
+  const newState = () => setEdit({ kind: 'state', name: '', code: '', country: country || 'India', isActive: true });
+
   return (
     <div>
-      <PageHeader title="Destinations" subtitle="India → States → Cities. Used by stay search, vendor listings and the SEO CMS." actions={<><Button variant="ghost" icon={Star} to="/admin/catalog/popular">Popular destinations</Button><Button variant="outline" icon={Plus} onClick={() => setEdit({ kind: 'state', name: '', code: '', isActive: true })}>Add state</Button><Button icon={Plus} onClick={() => setEdit({ kind: 'city', name: '', state: stateId, aliases: [], isPopular: false, isActive: true })}>Add city</Button></>} />
+      <PageHeader title="Destinations" subtitle="Country → State → City. Used by stay search, vendor listings and the SEO CMS." actions={<><Button variant="ghost" icon={Star} to="/admin/catalog/popular">Popular destinations</Button><Button variant="outline" icon={Globe2} onClick={() => setEdit({ kind: 'country', name: '', code: '', isActive: true })}>Add country</Button><Button variant="outline" icon={Plus} onClick={newState}>Add state</Button><Button icon={Plus} onClick={() => setEdit({ kind: 'city', name: '', state: stateId, aliases: [], isPopular: false, isActive: true })}>Add city</Button></>} />
+
+      <div className="mb-4 flex flex-wrap items-end gap-3">
+        <Select label="Country" className="w-64" value={country} onChange={(e) => pickCountry(e.target.value)} placeholder="All countries" options={(countries || []).map((c) => ({ value: c.name, label: c.isActive ? c.name : `${c.name} (inactive)` }))} />
+        {selected && <><Button variant="outline" size="sm" icon={Pencil} onClick={() => setEdit({ kind: 'country', ...selected })}>Edit country</Button>{selected.name !== 'India' && <Button variant="ghost" size="sm" icon={Trash2} className="text-danger" onClick={() => setDel({ kind: 'country', ...selected })}>Delete</Button>}</>}
+      </div>
+
       <div className="grid gap-6 lg:grid-cols-[300px_1fr]">
         <div className="card h-fit divide-y divide-line">
           <button onClick={() => setStateId('')} className={cx('w-full px-4 py-2.5 text-left text-sm font-semibold', !stateId && 'bg-primary-soft text-primary')}>All states</button>
-          {states?.map((s) => <div key={s._id} className={cx('flex items-center gap-2 px-4 py-2.5', stateId === s._id && 'bg-primary-soft')}><button className="flex-1 text-left text-sm font-semibold" onClick={() => setStateId(s._id)}>{s.name}</button><Button size="xs" variant="ghost" icon={Pencil} onClick={() => setEdit({ kind: 'state', ...s })} /><Button size="xs" variant="ghost" icon={Trash2} className="text-danger" onClick={() => setDel({ kind: 'state', ...s })} /></div>)}
+          {shownStates.map((s) => <div key={s._id} className={cx('flex items-center gap-2 px-4 py-2.5', stateId === s._id && 'bg-primary-soft')}><button className="flex-1 text-left text-sm font-semibold" onClick={() => setStateId(s._id)}>{s.name}{!country && <span className="block text-xs font-normal text-muted">{countryOf(s)}</span>}</button><Button size="xs" variant="ghost" icon={Pencil} onClick={() => setEdit({ kind: 'state', ...s, country: countryOf(s) })} /><Button size="xs" variant="ghost" icon={Trash2} className="text-danger" onClick={() => setDel({ kind: 'state', ...s })} /></div>)}
+          {states && !shownStates.length && <p className="px-4 py-4 text-sm text-muted">No states in {country} yet. <button className="font-bold text-primary" onClick={newState}>Add one</button></p>}
         </div>
-        <DataTable rows={cities} columns={[{ key: 'name', label: 'City', render: (c) => <div className="flex items-center gap-3"><Img src={c.image} className="h-10 w-14 rounded-md" /><div><p className="font-semibold">{c.name}</p><p className="text-xs text-muted">{c.aliases?.join(', ')}</p></div></div> }, { key: 's', label: 'State', render: (c) => c.state?.name }, { key: 'isActive', label: 'Status', render: (c) => <StatusBadge status={c.isActive ? 'active' : 'closed'} /> }, { key: 'a', label: '', align: 'right', render: (c) => <div className="flex justify-end gap-1"><Button size="xs" variant="ghost" icon={Pencil} onClick={() => setEdit({ kind: 'city', ...c })} /><Button size="xs" variant="ghost" icon={Trash2} className="text-danger" onClick={() => setDel({ kind: 'city', ...c })} /></div> }]} />
+        <DataTable loading={!cities} rows={cities && shownCities} columns={[{ key: 'name', label: 'City', render: (c) => <div className="flex items-center gap-3"><Img src={c.image} className="h-10 w-14 rounded-md" /><div><p className="font-semibold">{c.name}</p><p className="text-xs text-muted">{c.aliases?.join(', ')}</p></div></div> }, { key: 's', label: 'State', render: (c) => c.state?.name }, { key: 'c', label: 'Country', render: (c) => countryOf(c.state) }, { key: 'isActive', label: 'Status', render: (c) => <StatusBadge status={c.isActive ? 'active' : 'closed'} /> }, { key: 'a', label: '', align: 'right', render: (c) => <div className="flex justify-end gap-1"><Button size="xs" variant="ghost" icon={Pencil} onClick={() => setEdit({ kind: 'city', ...c })} /><Button size="xs" variant="ghost" icon={Trash2} className="text-danger" onClick={() => setDel({ kind: 'city', ...c })} /></div> }]} />
       </div>
+
       <Modal open={Boolean(edit)} onClose={() => setEdit(null)} title={`${edit?._id ? 'Edit' : 'Add'} ${edit?.kind}`} size="sm" footer={<Button onClick={save}>Save</Button>}>
         {edit && (
           <div className="space-y-3">
-            <Input label="Name" value={edit.name} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
-            <SingleImage label="Photo (shown on home & search)" value={edit.image ? { url: edit.image } : null} onChange={(v) => setEdit({ ...edit, image: v?.url || '' })} uploadUrl="/admin/uploads/images" />
-            {edit.kind === 'state' ? <Input label="Code" value={edit.code || ''} onChange={(e) => setEdit({ ...edit, code: e.target.value.toUpperCase() })} /> : <>
-              <Select label="State" placeholder="Select state" value={edit.state?._id || edit.state || ''} onChange={(e) => setEdit({ ...edit, state: e.target.value })} options={(states || []).map((s) => ({ value: s._id, label: s.name }))} />
+            {edit.kind === 'state' && <Select label="Country" value={edit.country} onChange={(e) => setEdit({ ...edit, country: e.target.value })} options={(countries || []).map((c) => ({ value: c.name, label: c.name }))} />}
+            <Input label="Name" value={edit.name} disabled={edit.kind === 'country' && edit._id && edit.name === 'India'} onChange={(e) => setEdit({ ...edit, name: e.target.value })} />
+            {edit.kind === 'country' ? <Input label="Country code" maxLength={2} value={edit.code || ''} onChange={(e) => setEdit({ ...edit, code: e.target.value.toUpperCase() })} hint="Two letters, e.g. AE, TH, NP" /> : <SingleImage {...DESTINATION_PHOTO[edit.kind]} value={edit.image ? { url: edit.image } : null} onChange={(v) => setEdit({ ...edit, image: v?.url || '' })} uploadUrl="/admin/uploads/images" />}
+            {edit.kind === 'state' && <Input label="State code" value={edit.code || ''} onChange={(e) => setEdit({ ...edit, code: e.target.value.toUpperCase() })} />}
+            {edit.kind === 'city' && <>
+              <Select label="State" placeholder="Select state" value={edit.state?._id || edit.state || ''} onChange={(e) => setEdit({ ...edit, state: e.target.value })} options={(edit._id ? states || [] : shownStates).map((s) => ({ value: s._id, label: `${s.name} · ${countryOf(s)}` }))} />
               <Input label="Aliases (comma separated)" value={(edit.aliases || []).join(', ')} onChange={(e) => setEdit({ ...edit, aliases: e.target.value.split(',').map((x) => x.trim()).filter(Boolean) })} />
             </>}
             <Toggle label="Active" checked={edit.isActive} onChange={(v) => setEdit({ ...edit, isActive: v })} />
           </div>
         )}
       </Modal>
-      <ConfirmDialog open={Boolean(del)} onClose={() => setDel(null)} title={`Delete ${del?.name}?`} message="Only possible when nothing references it." onConfirm={async () => { try { await api.del(`/admin/seo/${del.kind === 'state' ? 'states' : 'cities'}/${del._id}`); setDel(null); reloadStates(); reloadCities(); } catch (e) { toast.error(e); } }} />
+      <ConfirmDialog open={Boolean(del)} onClose={() => setDel(null)} title={`Delete ${del?.name}?`} message="Only possible when nothing references it." onConfirm={remove} />
     </div>
   );
 }

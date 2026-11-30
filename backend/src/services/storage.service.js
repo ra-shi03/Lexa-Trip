@@ -75,3 +75,27 @@ export async function storeFile(file) {
   await fs.promises.rm(file.path, { force: true });
   return url;
 }
+
+/** Best effort removal of a file this app stored. Addresses from elsewhere are left alone. */
+export async function removeStoredFile(url = '') {
+  try {
+    if (url.startsWith('/uploads/')) {
+      const file = path.join(UPLOAD_DIR, url.slice('/uploads/'.length));
+      if (file.startsWith(UPLOAD_DIR + path.sep)) await fs.promises.rm(file, { force: true });
+      return;
+    }
+    const { cloudName, apiKey, apiSecret } = env.cloudinary;
+    const match = url.match(/^https:\/\/res\.cloudinary\.com\/([^/]+)\/(image|video|raw)\/upload\/(?:v\d+\/)?(.+)$/);
+    if (!match || match[1] !== cloudName || !cloudinaryConfigured()) return;
+    const [, , resource, rest] = match;
+    const params = { invalidate: true, public_id: resource === 'raw' ? rest : rest.replace(/\.[^.]+$/, ''), timestamp: Math.floor(Date.now() / 1000) };
+    const toSign = Object.keys(params).sort().map((k) => `${k}=${params[k]}`).join('&');
+    await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/${resource}/destroy`, {
+      method: 'POST',
+      body: new URLSearchParams({ ...params, api_key: apiKey, signature: crypto.createHash('sha1').update(toSign + apiSecret).digest('hex') }),
+      signal: AbortSignal.timeout(30_000),
+    });
+  } catch (e) {
+    console.warn(`[storage] could not remove a file: ${e.message}`);
+  }
+}

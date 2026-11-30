@@ -1,3 +1,4 @@
+import { DESTINATION_PHOTO } from '../../../lib/imageSizes';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ArrowLeft, Plus, ExternalLink, Route } from 'lucide-react';
@@ -252,6 +253,11 @@ const NODE = {
   HotelCategory: { endpoint: '/admin/seo/hotel-categories', label: 'Hotel category', defaults: { name: '', slug: '', state: '', city: '', starRating: '', content: { h1: '', intro: '', sections: [] }, faqs: [], seo: { robots: { index: true, follow: true }, autoSchema: true }, status: 'draft' } },
 };
 
+function CountrySelect({ value, onChange }) {
+  const { data } = useApi(() => api.get('/admin/seo/countries'), []);
+  return <Select label="Country" value={value || 'India'} onChange={(e) => onChange(e.target.value)} options={(data || []).map((c) => ({ value: c.name, label: c.name }))} />;
+}
+
 export function NodeEditor() {
   const { type, id } = useParams();
   const [sp] = useSearchParams();
@@ -272,11 +278,12 @@ export function NodeEditor() {
           <Input label="Name" required value={doc.name} onChange={(e) => set({ name: e.target.value, ...(isNew ? { slug: slugify(e.target.value) } : {}) })} />
           <Input label="Slug" value={doc.slug} onChange={(e) => set({ slug: slugify(e.target.value) })} />
           {type !== 'State' && <LocationPicker doc={doc} set={set} withCity={type === 'HotelCategory'} required />}
+          {type === 'State' && <CountrySelect value={doc.country} onChange={(country) => set({ country })} />}
           {type === 'State' && <Input label="State code" value={doc.code || ''} onChange={(e) => set({ code: e.target.value.toUpperCase() })} />}
           {type === 'City' && <TagInput label="Aliases (search & AI)" value={doc.aliases || []} onChange={(v) => set({ aliases: v })} hint="e.g. Lake City" />}
           {type === 'City' && <Input label="Short description" value={doc.description || ''} onChange={(e) => set({ description: e.target.value })} />}
           {type === 'HotelCategory' && <Select label="Star rating (optional rule)" placeholder="None" value={doc.starRating ?? ''} onChange={(e) => set({ starRating: e.target.value ? Number(e.target.value) : undefined })} options={[5, 4, 3, 2].map((n) => ({ value: n, label: `${n} star` }))} />}
-          {type !== 'HotelCategory' && <div className="sm:col-span-2"><SingleImage label="Image" value={doc.image ? { url: doc.image } : null} onChange={(v) => set({ image: v?.url || '' })} uploadUrl={UPLOAD} /></div>}
+          {type !== 'HotelCategory' && <div className="sm:col-span-2"><SingleImage {...DESTINATION_PHOTO[type.toLowerCase()]} value={doc.image ? { url: doc.image } : null} onChange={(v) => set({ image: v?.url || '' })} uploadUrl={UPLOAD} /></div>}
           {type === 'City' && <div className="flex flex-col gap-3 sm:col-span-2"><Checkbox label="Active" checked={doc.isActive} onChange={(v) => set({ isActive: v })} /></div>}
         </div>
       )}

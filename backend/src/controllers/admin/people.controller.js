@@ -1,3 +1,4 @@
+import PropertyChange from '../../models/PropertyChange.js';
 import { sendPrivateFile } from '../../services/privateStorage.service.js';
 import { onboarding, publicDocuments } from '../../services/vendorOnboarding.service.js';
 import User from '../../models/User.js';
@@ -129,6 +130,8 @@ export async function propertyAction(req, res) {
   }
   p.set({ ...updates, statusNote: note });
   await p.save();
+  // a property taken off the platform is edited directly again; drop its unapproved edits
+  if (['reject', 'suspend'].includes(action)) await PropertyChange.deleteOne({ property: p._id });
   if (['approve', 'reject', 'suspend'].includes(action)) {
     await notify({ recipientType: 'vendor', recipient: p.vendor, title: `Property ${updates.status}: ${p.name}`, body: note || '', type: 'property_status', data: { propertyId: p._id } });
   }

@@ -14,7 +14,7 @@ export function AiSmartSearch() {
   const navigate = useNavigate();
   const toast = useToast();
   const { feature, ai } = useSettings();
-  if (!feature('aiSmartSearch')) return null;
+  if (!feature('aiSmartSearch') || !feature('hotels')) return null;
 
   const go = async (value = text) => {
     if (value.trim().length < 3) return;

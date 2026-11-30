@@ -1,3 +1,5 @@
+import PropertyChange from '../../models/PropertyChange.js';
+import * as review from '../../services/propertyReview.service.js';
 import mongoose from 'mongoose';
 import Property from '../../models/Property.js';
 import RoomType from '../../models/RoomType.js';
@@ -25,6 +27,9 @@ import { today, daysFromToday, dayStart, platformTimezone } from '../../utils/cl
  * Property / room / inventory / booking management shared by the Vendor panel
  * (scoped to the logged-in vendor) and the Admin panel (all vendors).
  */
+// not awaited: a slow or failing channel manager must never block saving here
+const syncPrices = (propertyId) => { channelManager.pushProperty(propertyId).catch((e) => console.warn('[channel] price sync failed:', e.message)); };
+
 export function propertyManager(mode) {
   const isVendor = mode === 'vendor';
   const scope = (req) => (isVendor ? { vendor: req.vendor._id } : {});
@@ -44,6 +49,17 @@ export function propertyManager(mode) {
     if (c.kind === 'deals') throw ApiError.badRequest(`“${c.name}” is filled automatically from live deals — choose a property type like Hotel or Villa`);
   }
 
+  /**
+   * Vendor listing edits: refused while waiting for approval; on a live property they are staged.
+   * Returns true when the edit must be staged instead of saved. Admin edits are always direct.
+   */
+  async function needsReview(property) {
+    if (!isVendor) return false;
+    await review.assertEditable(property);
+    return property.status === 'approved';
+  }
+  const STAGED = 'Saved. Send the changes for approval — guests see the current version until then';
+
   async function refreshMinPrice(propertyId) {
     const r = await RoomType.find({ property: propertyId, isActive: true }).select('basePrice').lean();
     await Property.updateOne({ _id: propertyId }, { minPrice: r.length ? Math.min(...r.map((x) => x.basePrice)) : 0 });
@@ -58,16 +74,27 @@ export function propertyManager(mode) {
         Property.find(filter).sort(sort).skip(skip).limit(limit).populate('category', 'name').populate('address.city', 'name').populate('vendor', 'businessName email').lean(),
         Property.countDocuments(filter),
       ]);
-      ok(res, items, { ...pageMeta(total, page, limit), counts });
+      const changes = await PropertyChange.find({ property: { $in: items.map((i) => i._id) } }).select('property status').lean();
+      const changeOf = new Map(changes.map((c) => [String(c.property), c.status]));
+      ok(res, items.map((i) => ({ ...i, changeStatus: changeOf.get(String(i._id)) })), { ...pageMeta(total, page, limit), counts });
     },
     async filterOptions(_req, res) {
       ok(res, await propertyFilterOptions());
     },
     async get(req, res) {
-      const p = await Property.findOne({ _id: req.params.id, ...scope(req) }).populate('vendor', 'businessName email phone').lean();
+      const p = await Property.findOne({ _id: req.params.id, ...scope(req) }).populate('vendor', 'businessName email phone status').lean();
       if (!p) throw ApiError.notFound();
       const rooms = await RoomType.find({ property: p._id }).lean();
-      ok(res, { ...p, rooms });
+      const change = await review.changeFor(p._id);
+      const summary = change && await review.changeSummary(await Property.findById(p._id), change);
+      // the owner keeps editing their proposed version; the admin sees the live one plus the list of changes
+      if (isVendor && change) return ok(res, { ...p, ...change.data, rooms: review.withRoomChanges(rooms, change), change: summary });
+      // read-only review screen: ids replaced by names (the editor needs the raw ids, so only on ?view)
+      if (!isVendor && req.query.view) {
+        await Property.populate(p, [{ path: 'category', select: 'name' }, { path: 'address.city', select: 'name' }, { path: 'address.state', select: 'name country' }, { path: 'amenities', select: 'name' }]);
+        await RoomType.populate(rooms, { path: 'amenities', select: 'name' });
+      }
+      return ok(res, { ...p, rooms, change: summary });
     },
     async create(req, res) {
       if (isVendor) {
@@ -105,6 +132,10 @@ export function propertyManager(mode) {
         delete body.isVisible;
       }
       if (body.slug) body.slug = slugify(body.slug);
+      if (await needsReview(p)) {
+        const change = await review.stageProperty(p, body);
+        return ok(res, p, undefined, change ? STAGED : 'No changes');
+      }
       p.set(body);
       await p.save();
       audit(req, 'property.update', 'Property', p._id);
@@ -112,15 +143,21 @@ export function propertyManager(mode) {
     },
     async remove(req, res) {
       const p = await ownProperty(req);
+      if (isVendor) await review.assertEditable(p);
       const active = await Booking.exists({ property: p._id, status: { $in: ['confirmed', 'pending_approval', 'checked_in'] } });
       if (active) throw ApiError.conflict('This property has active bookings. Hide it instead of deleting.');
-      await Promise.all([RoomType.deleteMany({ property: p._id }), Inventory.deleteMany({ property: p._id }), PricingRule.deleteMany({ property: p._id }), p.deleteOne()]);
+      await Promise.all([RoomType.deleteMany({ property: p._id }), Inventory.deleteMany({ property: p._id }), PricingRule.deleteMany({ property: p._id }), PropertyChange.deleteOne({ property: p._id }), p.deleteOne()]);
       audit(req, 'property.delete', 'Property', p._id);
       ok(res, { id: p._id }, undefined, 'Property deleted');
     },
     /** Vendor → admin approval queue */
     async submit(req, res) {
       const p = await ownProperty(req);
+      if (p.status === 'approved') {
+        await review.submitChange(p);
+        await notify({ recipientType: 'admin', title: 'Property changes awaiting approval', body: p.name, type: 'property_pending', data: { propertyId: p._id } });
+        return ok(res, p, undefined, 'Changes sent for approval');
+      }
       if (p.status === 'pending') throw ApiError.conflict('Already waiting for approval');
       if (!['draft', 'rejected'].includes(p.status)) throw ApiError.conflict(`This property is ${p.status}, so it can’t be submitted`);
       const rooms = await RoomType.countDocuments({ property: p._id, isActive: true });
@@ -132,6 +169,32 @@ export function propertyManager(mode) {
       await notify({ recipientType: 'admin', title: 'Property awaiting approval', body: p.name, type: 'property_pending', data: { propertyId: p._id } });
       ok(res, p, undefined, 'Submitted for approval');
     },
+    /** Vendor drops edits they haven't had approved */
+    async discardChanges(req, res) {
+      const p = await ownProperty(req);
+      await review.assertEditable(p);
+      await PropertyChange.deleteOne({ property: p._id });
+      ok(res, null, undefined, 'Changes discarded');
+    },
+    /** Admin: { action: 'approve' | 'reject', note } */
+    async decideChanges(req, res) {
+      const p = await ownProperty(req);
+      const change = await review.changeFor(p._id);
+      if (change?.status !== 'pending') throw ApiError.conflict('There are no changes waiting for approval');
+      const { action, note } = req.body;
+      if (action === 'approve') {
+        await review.applyChange(p, change);
+        await refreshMinPrice(p._id);
+        syncPrices(p._id);
+      } else if (action === 'reject') {
+        change.set({ status: 'rejected', note });
+        await change.save();
+      } else throw ApiError.badRequest('Unknown action');
+      const word = action === 'approve' ? 'approved' : 'rejected';
+      await notify({ recipientType: 'vendor', recipient: p.vendor, title: `Changes ${word}: ${p.name}`, body: note || '', type: 'property_status', data: { propertyId: p._id } });
+      audit(req, `property.changes.${action}`, 'Property', p._id, { note });
+      ok(res, null, undefined, `Changes ${word}`);
+    },
     async uploadImages(req, res) {
       const files = req.files || [];
       ok(res, files.map((f) => ({ url: f.url, alt: '' })));
@@ -139,17 +202,20 @@ export function propertyManager(mode) {
 
     // ─── Room types ───
     async rooms(req, res) {
-      await ownProperty(req);
-      ok(res, await RoomType.find({ property: req.params.id }).populate('amenities', 'name').lean());
+      const p = await ownProperty(req);
+      const rooms = await RoomType.find({ property: req.params.id }).populate('amenities', 'name').lean();
+      ok(res, isVendor ? review.withRoomChanges(rooms, await review.changeFor(p._id)) : rooms);
     },
     async createRoom(req, res) {
-      await ownProperty(req);
+      const p = await ownProperty(req);
+      if (await needsReview(p)) return created(res, await review.stageRoomCreate(p, req.body), STAGED);
       const rt = await RoomType.create({ ...req.body, property: req.params.id });
       await refreshMinPrice(req.params.id);
       created(res, rt);
     },
     async updateRoom(req, res) {
-      await ownProperty(req);
+      const p = await ownProperty(req);
+      if (await needsReview(p)) return ok(res, await review.stageRoomUpdate(p, req.params.roomId, req.body), undefined, STAGED);
       const rt = await RoomType.findOne({ _id: req.params.roomId, property: req.params.id });
       if (!rt) throw ApiError.notFound();
       const totalChanged = req.body.totalRooms !== undefined && Number(req.body.totalRooms) !== rt.totalRooms;
@@ -159,10 +225,15 @@ export function propertyManager(mode) {
         await Inventory.updateMany({ roomType: rt._id, date: { $gte: today() }, source: { $ne: 'channel' } }, { totalRooms: rt.totalRooms });
       }
       await refreshMinPrice(req.params.id);
+      syncPrices(req.params.id);
       ok(res, rt, undefined, 'Room saved');
     },
     async removeRoom(req, res) {
-      await ownProperty(req);
+      const p = await ownProperty(req);
+      if (await needsReview(p)) {
+        await review.stageRoomRemove(p, req.params.roomId);
+        return ok(res, null, undefined, STAGED);
+      }
       const active = await Booking.exists({ roomType: req.params.roomId, status: { $in: ['confirmed', 'pending_approval', 'checked_in'] }, checkOut: { $gte: new Date() } });
       if (active) throw ApiError.conflict('This room has upcoming bookings. Deactivate it instead.');
       await RoomType.deleteOne({ _id: req.params.roomId, property: req.params.id });
@@ -187,6 +258,7 @@ export function propertyManager(mode) {
       const deal = await Deal.create({ ...(await prepareDeal(req.body, p)), createdByType: actor(req), createdBy: (req.vendor || req.admin)._id });
       audit(req, 'deal.create', 'Deal', deal._id, { property: p._id, value: deal.value, discountType: deal.discountType });
       publish('content', { scope: 'deals' });
+      syncPrices(p._id);
       created(res, { ...deal.toObject(), status: dealStatus(deal) }, dealStatus(deal) === 'live' ? 'Deal is live — guests see it now' : 'Deal scheduled');
     },
     async updateDeal(req, res) {
@@ -200,6 +272,7 @@ export function propertyManager(mode) {
       await deal.save();
       audit(req, 'deal.update', 'Deal', deal._id, { isActive: deal.isActive, value: deal.value });
       publish('content', { scope: 'deals' });
+      syncPrices(p._id);
       ok(res, { ...deal.toObject(), status: dealStatus(deal) }, deal.isActive ? 'Deal updated' : 'Deal paused');
     },
     /** Ends a running deal today (keeps history); deletes one that never ran. */
@@ -219,6 +292,7 @@ export function propertyManager(mode) {
         audit(req, 'deal.end', 'Deal', deal._id);
       }
       publish('content', { scope: 'deals' });
+      syncPrices(deal.property);
       ok(res, null, undefined, s === 'scheduled' ? 'Deal deleted' : 'Deal ended');
     },
 
@@ -243,16 +317,20 @@ export function propertyManager(mode) {
     async createPricingRule(req, res) {
       await ownProperty(req);
       if (isVendor && req.vendor.permissions?.canEditPricing === false) throw ApiError.forbidden('Pricing edits are disabled for your account');
-      created(res, await PricingRule.create({ ...req.body, property: req.params.id, roomType: req.body.roomType || undefined }));
+      const rule = await PricingRule.create({ ...req.body, property: req.params.id, roomType: req.body.roomType || undefined });
+      syncPrices(req.params.id);
+      created(res, rule);
     },
     async updatePricingRule(req, res) {
       await ownProperty(req);
       const r = await PricingRule.findOneAndUpdate({ _id: req.params.ruleId, property: req.params.id }, { ...req.body, roomType: req.body.roomType || null }, { new: true });
+      syncPrices(req.params.id);
       ok(res, r);
     },
     async removePricingRule(req, res) {
       await ownProperty(req);
       await PricingRule.deleteOne({ _id: req.params.ruleId, property: req.params.id });
+      syncPrices(req.params.id);
       ok(res, null);
     },
 
@@ -296,9 +374,9 @@ export function propertyManager(mode) {
     },
     async syncChannel(req, res) {
       const p = await ownProperty(req);
-      const rooms = await RoomType.find({ property: p._id, isActive: true }).select('_id').lean();
-      for (const r of rooms) await channelManager.pushAvailability(p._id, r._id, new Date(), addDays(new Date(), 90));
-      ok(res, null, undefined, `Full sync queued for ${rooms.length} room type(s)`);
+      const count = await channelManager.pushProperty(p._id);
+      if (!count) throw ApiError.badRequest('Turn channel sync on and save before running a full sync');
+      ok(res, null, undefined, `Full sync done for ${count} room type(s)`);
     },
 
     // ─── Bookings ───

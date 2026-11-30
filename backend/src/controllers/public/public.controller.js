@@ -1,3 +1,5 @@
+import { getSettings } from '../../services/settings.service.js';
+import { listCountries, statesIn, DEFAULT_COUNTRY } from '../../services/country.service.js';
 import { featuredStays } from '../../services/featured.service.js';
 import { popularCities } from '../../services/destination.service.js';
 import Property from '../../models/Property.js';
@@ -100,24 +102,32 @@ export async function suggest(req, res) {
   if (q.length < 2) return ok(res, { cities: [], properties: [] });
   const rx = new RegExp(escapeRegex(q), 'i');
   const [cities, properties] = await Promise.all([
-    City.find({ isActive: true, $or: [{ name: rx }, { aliases: rx }] }).limit(6).populate('state', 'name').lean(),
+    City.find({ isActive: true, $or: [{ name: rx }, { aliases: rx }] }).limit(6).populate('state', 'name country').lean(),
     Property.find({ status: 'approved', isVisible: true, name: rx }).limit(5).select('name slug address.area').populate('address.city', 'name').lean(),
   ]);
   ok(res, {
-    cities: cities.map((c) => ({ _id: c._id, name: c.name, slug: c.slug, state: c.state?.name })),
+    cities: cities.map((c) => ({ _id: c._id, name: c.name, slug: c.slug, state: c.state?.country && c.state.country !== DEFAULT_COUNTRY ? `${c.state.name}, ${c.state.country}` : c.state?.name })),
     properties: properties.map((p) => ({ _id: p._id, name: p.name, slug: p.slug, city: p.address?.city?.name, area: p.address?.area })),
   });
 }
 
-export async function states(_req, res) {
-  ok(res, await State.find({ isActive: true }).sort({ sortOrder: 1, name: 1 }).select('name slug code image').lean());
+export async function countries(_req, res) {
+  ok(res, (await listCountries({ isActive: true })).map(({ _id, name, code }) => ({ _id, name, code })));
+}
+
+/** ?country=<name> narrows the list; states of a switched-off country are hidden */
+export async function states(req, res) {
+  const off = (await listCountries({ isActive: false })).map((c) => c.name);
+  const filter = { isActive: true, ...(req.query.country ? statesIn(String(req.query.country)) : off.length && { country: { $nin: off } }) };
+  const rows = await State.find(filter).sort({ sortOrder: 1, name: 1 }).select('name slug code image country').lean();
+  ok(res, rows.map((s) => ({ ...s, country: s.country || DEFAULT_COUNTRY })));
 }
 
 export async function cities(req, res) {
   const filter = { isActive: true };
   if (req.query.state) filter.state = req.query.state;
   if (req.query.popular) return ok(res, await popularCities());
-  ok(res, await City.find(filter).sort({ sortOrder: 1, name: 1 }).populate('state', 'name slug').lean());
+  ok(res, await City.find(filter).sort({ sortOrder: 1, name: 1 }).populate('state', 'name slug country').lean());
 }
 
 export async function search(req, res) {
@@ -130,7 +140,7 @@ export async function propertyDetail(req, res) {
   const property = await Property.findOne({ ...(key.match(/^[a-f0-9]{24}$/) ? { _id: key } : { slug: key }), status: 'approved', isVisible: true })
     .populate('category', 'name slug icon')
     .populate('amenities', 'name slug icon group')
-    .populate({ path: 'address.city', select: 'name slug', populate: { path: 'state', select: 'name slug' } })
+    .populate({ path: 'address.city', select: 'name slug', populate: { path: 'state', select: 'name slug country' } })
     .lean();
   if (!property) throw ApiError.notFound('Property not found');
   const [rooms, reviews, similar] = await Promise.all([
@@ -177,6 +187,7 @@ export async function checkCoupon(req, res) {
 }
 
 export async function offers(_req, res) {
+  if ((await getSettings()).features?.coupons === false) return ok(res, []);
   ok(res, await Coupon.find({ ...activeWindow(), isPublic: true }).select('-usedCount -usageLimit').lean());
 }
 

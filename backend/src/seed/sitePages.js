@@ -1,0 +1,171 @@
+/**
+ * Starter text for Admin → Pages & policies and FAQs. DRAFT — it describes how the platform behaves, but the
+ * legal pages must be reviewed (company name, address, jurisdiction, grievance officer …) before going live.
+ *
+ *   npm run seed:pages     fills only pages that are missing or still hold the original placeholder, and adds
+ *                          missing FAQs. Anything edited in the admin panel is never overwritten.
+ */
+import { fileURLToPath } from 'node:url';
+import mongoose from 'mongoose';
+import { Page, Faq } from '../models/Catalog.js';
+
+const EMAIL = 'support@lexatrip.com';
+const h = (title) => `<h3>${title}</h3>`;
+const p = (...lines) => lines.map((l) => `<p>${l}</p>`).join('');
+const ul = (...items) => `<ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul>`;
+
+export const PAGES = [
+  {
+    slug: 'about-us',
+    title: 'About us',
+    content: h('Our promise') + p('We want booking a trip to be clear from the first search to the last night: honest prices with taxes shown before you pay, and help when plans change.'),
+    about: {
+      appName: 'LexaTrip',
+      version: '1.0.0',
+      description: 'LexaTrip helps travellers across India book hotels, villas, resorts, homestays and hostels, along with bus and flight tickets, in one place.',
+      logoUrl: '/lexatrip-mark.jpg',
+      features: [
+        { icon: 'hotel', color: 'primary', title: 'Stays for every trip', text: 'Hotels, villas, resorts, hostels and homestays listed by our property partners.' },
+        { icon: 'wallet', color: 'success', title: 'Clear prices', text: 'See room price, taxes and any fee before you pay.' },
+        { icon: 'sparkles', color: 'secondary', title: 'Lexa AI planner', text: 'Describe your trip in plain words and get ideas and matching stays.' },
+        { icon: 'headphones', color: 'warning', title: 'Help on every booking', text: 'Raise a support request from your account and follow the replies there.' },
+      ],
+    },
+  },
+  {
+    slug: 'terms-and-conditions',
+    title: 'Terms & conditions',
+    content: [
+      p('These terms apply when you use the LexaTrip website or app. By creating an account or making a booking you agree to them.'),
+      h('1. What we do'),
+      p('LexaTrip is a booking platform. Stays are provided by independent property partners, and bus and flight travel by operators and airlines. The provider is responsible for delivering the service you book.'),
+      h('2. Your account'),
+      ul('You sign in with your mobile number and a one-time password. Keep your phone and OTP secure.', 'Give correct details. The lead guest or passenger must carry a valid photo ID.', 'You are responsible for bookings made from your account.'),
+      h('3. Prices and payment'),
+      ul('Prices are in Indian rupees. Taxes and any convenience fee are shown before you pay.', 'Rooms and seats are held for a limited time while you pay. If payment is not completed, the hold is released.', 'Payment is made online through our payment partner.'),
+      h('4. Bookings'),
+      ul('A booking is final once you receive a confirmation with a booking reference.', 'Some stays need the property to approve your request. If it is declined, the amount paid is refunded in full.', 'Check-in and check-out times and house rules are set by each property and shown on its page.'),
+      h('5. Cancellations and refunds'),
+      p('See our <a href="/p/cancellation-policy">Cancellation policy</a> and <a href="/p/refund-policy">Refund policy</a>.'),
+      h('6. Fair use'),
+      p('Do not misuse the platform, make false or fraudulent bookings, copy its content by automated means, or post reviews that are untrue, abusive or unlawful. We may remove content or suspend accounts that do.'),
+      h('7. Reviews and AI suggestions'),
+      p('Reviews are written by guests and checked before they appear. Lexa AI gives suggestions only; please confirm prices, timings and availability on the booking screen.'),
+      h('8. Changes'),
+      p('We may update these terms. The version on this page applies to bookings made while it is published.'),
+      h('9. Contact'),
+      p(`Questions about these terms: <a href="mailto:${EMAIL}">${EMAIL}</a>.`),
+    ].join(''),
+  },
+  {
+    slug: 'privacy-policy',
+    title: 'Privacy policy',
+    content: [
+      p('This page explains what information LexaTrip collects, why, and the choices you have.'),
+      h('Information we collect'),
+      ul('Account details: name, mobile number, email and profile photo if you add one.', 'Booking details: guests, travel dates, saved travellers and special requests.', 'Payment records: amount, status and reference numbers. Card and bank details are entered with the payment partner.', 'What you send us: reviews, support requests and chats with Lexa AI.', 'Device information needed to run the service, and a notification token if you turn notifications on.', 'Property partners also give business, bank and identity documents for verification, and may share their location to fill in an address.'),
+      h('How we use it'),
+      ul('To make and manage your bookings and send confirmations.', 'To take payments, make refunds and prevent fraud.', 'To answer support requests and improve the service.', 'To verify property partners.', 'To meet legal and tax obligations.'),
+      h('Who we share it with'),
+      p('We share only what is needed with the property, bus operator or airline you book, and with service providers that run parts of the platform, such as payment, SMS and email, cloud storage, maps, notifications and AI services. We may disclose information when the law requires it. We do not sell your personal information.'),
+      h('Cookies and device storage'),
+      p('We use cookies and device storage to keep you signed in and remember your preferences.'),
+      h('Keeping and protecting data'),
+      p('We keep information for as long as your account is active or as the law requires, including booking and tax records. Access is restricted and identity documents are stored privately. No system is completely secure.'),
+      h('Your choices'),
+      ul('View and edit your profile and saved travellers in your account.', 'Turn notifications off at any time.', 'Delete your account from your profile in the app. Some records must still be kept by law.', `Ask us about your data at <a href="mailto:${EMAIL}">${EMAIL}</a>.`),
+    ].join(''),
+  },
+  {
+    slug: 'refund-policy',
+    title: 'Refund policy',
+    content: [
+      p('How much is refunded depends on the cancellation terms shown before you paid. This page explains how the money comes back.'),
+      h('When you get a refund'),
+      ul('You cancel a booking whose terms allow a full or partial refund.', 'A property declines your booking request.', 'Money was taken but the booking could not be confirmed.'),
+      h('How much'),
+      ul('Stays: the amount paid less any cancellation charge under the property’s policy.', 'Non-refundable bookings: the room charge is not returned. The refund shown before you confirm the cancellation is what you receive.', 'Bus and flight tickets: the fare less the operator’s or airline’s cancellation charge.'),
+      h('How and when'),
+      p('Refunds go back to the payment method you used. They usually appear within 5–7 working days, depending on your bank or card issuer.'),
+      h('Something wrong?'),
+      p(`If a refund has not arrived, raise a support request from your account or write to <a href="mailto:${EMAIL}">${EMAIL}</a> with your booking reference.`),
+    ].join(''),
+  },
+  {
+    slug: 'cancellation-policy',
+    title: 'Cancellation policy',
+    content: [
+      p('Each stay, bus and flight has its own cancellation terms. They are shown before you pay, and again before you confirm a cancellation.'),
+      h('How to cancel'),
+      p('Open <b>My trips</b>, choose the booking and select <b>Cancel</b>. You can see the refund amount before confirming. A stay cannot be cancelled here after check-in.'),
+      h('Hotels and other stays'),
+      ul('<b>Free cancellation:</b> a full refund if you cancel before the property’s deadline, shown as hours before check-in. After it, up to the first night may be charged.', '<b>Partly refundable:</b> a full refund before the deadline; after it, a percentage set by the property is charged.', '<b>Non-refundable:</b> the room charge is not returned.'),
+      h('Buses and flights'),
+      p('The operator’s or airline’s rules and charges apply. Some fares cannot be refunded.'),
+      h('If a property declines or cancels'),
+      p('If your booking request is declined, you receive a full refund. If something goes wrong with a confirmed booking, contact us and we will help.'),
+      p('For timings of the money back, see our <a href="/p/refund-policy">Refund policy</a>.'),
+    ].join(''),
+  },
+  {
+    slug: 'contact-us',
+    title: 'Contact us',
+    content: [
+      p('We are happy to help with bookings, payments, refunds and partner enquiries.'),
+      h('Email'),
+      p(`<a href="mailto:${EMAIL}">${EMAIL}</a> — we usually respond within 24 hours.`),
+      h('About a booking'),
+      p('Sign in, open <b>Help & support</b> from your account and mention your booking reference. Replies appear there.'),
+      h('List your property'),
+      p('Hotel, villa and homestay owners can register on the <a href="/vendor/register">partner panel</a>.'),
+    ].join(''),
+  },
+];
+
+export const FAQS = [
+  ['booking', 'How do I know my booking is confirmed?', 'You will see a confirmation screen with your booking ID, and receive an email and in-app notification with your voucher.'],
+  ['booking', 'Can I book for someone else?', 'Yes. Enter the guest’s name and contact details as the primary guest during checkout.'],
+  ['booking', 'Why does my booking say “awaiting approval”?', 'Some properties confirm each request themselves. You will be notified when they accept it; if they decline, you are refunded in full.'],
+  ['payment', 'Which payment methods are accepted?', 'Cards, UPI, net banking and wallets, depending on the payment gateway configured.'],
+  ['payment', 'Can I pay at the hotel?', 'Not at present. Bookings are paid online when you make them.'],
+  ['cancellation', 'How do I cancel a booking?', 'Open My trips, choose the booking and select Cancel. The refund amount is shown before you confirm.'],
+  ['cancellation', 'How do refunds work?', 'Refunds follow the property’s cancellation policy shown before payment and are credited to the original payment method in 5–7 working days.'],
+  ['bus', 'Do I need to print my bus ticket?', 'Most operators accept the m-ticket shown in the app along with a valid photo ID.'],
+  ['flight', 'When will I get my PNR?', 'Your PNR is shown immediately after the airline confirms the ticket.'],
+  ['general', 'How do I sign in?', 'Enter your mobile number and the one-time password we send you. There is no password to remember.'],
+  ['general', 'How do I list my property?', 'Register on the partner panel, complete your business profile and submit it. Once approved you can add your property.'],
+  ['general', 'How do I delete my account?', 'Open your profile in the app and choose Delete account.'],
+];
+
+// text written by the first seed — safe to replace; anything else was typed by a person
+const isPlaceholder = (page) => !page.about?.description && (
+  !page.content?.trim()
+  || page.content.includes('This is placeholder text for the')
+  || page.content.startsWith('<p>LexaTrip helps travellers book hotels, villas, resorts, buses and flights across India.')
+  || page.content === `<p>Email: ${EMAIL}</p><p>We usually respond within 24 hours.</p>`
+);
+
+export async function seedSitePages(log = () => {}) {
+  for (const data of PAGES) {
+    const current = await Page.findOne({ slug: data.slug }).lean();
+    if (current && !isPlaceholder(current)) { log(`kept     ${data.slug} (already edited)`); continue; }
+    await Page.findOneAndUpdate({ slug: data.slug }, { $set: { ...data, isActive: true }, $setOnInsert: { showInFooter: true } }, { upsert: true, runValidators: true });
+    log(`${current ? 'filled ' : 'created'}  ${data.slug}`);
+  }
+  let added = 0;
+  const order = {};
+  for (const [category, question, answer] of FAQS) {
+    order[category] = (order[category] || 0) + 1;
+    if (await Faq.exists({ question })) continue;
+    await Faq.create({ category, question, answer, sortOrder: order[category] });
+    added += 1;
+  }
+  log(`FAQs added: ${added}`);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const { connectDB } = await import('../config/db.js');
+  await connectDB();
+  await seedSitePages(console.log);
+  await mongoose.disconnect();
+}

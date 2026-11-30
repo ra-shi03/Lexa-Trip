@@ -1,3 +1,6 @@
+import { sitePages } from '../services/sitePages.service.js';
+import CatalogOption from '../models/CatalogOption.js';
+import { ensureOptions } from '../services/catalogRequest.service.js';
 import { Router } from 'express';
 import { pushHandlers } from '../services/push.service.js';
 import { validateObjectIdParams } from '../middlewares/security.js';
@@ -44,6 +47,7 @@ r.get('/properties/:id', can('properties'), pm.get);
 r.put('/properties/:id', can('properties'), pm.update);
 r.delete('/properties/:id', can('properties'), pm.remove);
 r.post('/properties/:id/action', can('properties'), people.propertyAction);
+r.post('/properties/:id/changes', can('properties'), pm.decideChanges);
 r.get('/properties/:id/rooms', can('properties'), pm.rooms);
 r.post('/properties/:id/rooms', can('properties'), pm.createRoom);
 r.put('/properties/:id/rooms/:roomId', can('properties'), pm.updateRoom);
@@ -79,6 +83,9 @@ r.post('/bookings/:bookingId/action', can('bookings'), pm.bookingAction);
 r.get('/finance/transactions', can('finance'), fin.transactions);
 r.get('/finance/refunds', can('finance'), fin.refunds);
 r.post('/finance/refunds/:bookingId', can('finance'), fin.processRefund);
+r.get('/finance/reconciliation', can('finance'), fin.reconciliation); // `finance` is master-only
+r.get('/finance/reconciliation/vendors', can('finance'), fin.reconciliationVendors);
+r.post('/finance/reconciliation/run', can('finance'), fin.runReconciliation);
 r.get('/finance/payouts', can('payouts'), fin.payouts);
 r.post('/finance/payouts/generate', can('payouts'), fin.generatePayouts);
 r.put('/finance/payouts/:id', can('payouts'), fin.updatePayout);
@@ -88,13 +95,20 @@ mountCrud(r, '/commission-rules', crudFactory(CommissionRule, { searchFields: ['
 
 // ── Catalogue & content ──
 mountCrud(r, '/categories', crudFactory(Category, { slugFrom: 'name', defaultSort: { sortOrder: 1 } }), can('catalog'));
-mountCrud(r, '/amenities', crudFactory(Amenity, { slugFrom: 'name', filterFields: ['group'], defaultSort: { name: 1 } }), can('catalog'));
+// ?offeredFor=property|room → what that picker shows (amenities without a scope belong to both)
+mountCrud(r, '/amenities', crudFactory(Amenity, { slugFrom: 'name', filterFields: ['group'], defaultSort: { name: 1 }, baseFilter: (req) => (['property', 'room'].includes(req.query.offeredFor) ? { scope: { $in: [null, 'all', req.query.offeredFor] } } : {}) }), can('catalog'));
+// house rules and search tags
+r.use('/catalog-options', can('catalog'), async (_req, _res, next) => { await ensureOptions(); next(); });
+mountCrud(r, '/catalog-options', crudFactory(CatalogOption, { filterFields: ['kind'], defaultSort: { name: 1 } }), can('catalog'));
 mountCrud(r, '/coupons', crudFactory(Coupon, { searchFields: ['code', 'title'] }), can('coupons'));
 mountCrud(r, '/banners', crudFactory(Banner, { searchFields: ['title'], filterFields: ['placement'], defaultSort: { sortOrder: 1 } }), can('content'));
 const sanitizePage = (req, _res, next) => {
   if (req.body?.content !== undefined) req.body.content = cleanHtml(req.body.content);
   next();
 };
+// each page has its own editor
+r.get('/site-pages/:key', can('content'), sitePages.get);
+r.put('/site-pages/:key', can('content'), sitePages.save);
 mountCrud(r, '/pages', crudFactory(Page, { searchFields: ['title', 'slug'], slugFrom: 'title' }), can('content'), sanitizePage);
 mountCrud(r, '/faqs', crudFactory(Faq, { searchFields: ['question'], filterFields: ['category'], defaultSort: { category: 1, sortOrder: 1 } }), can('content'));
 
