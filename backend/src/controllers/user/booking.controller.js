@@ -5,6 +5,7 @@ import { ok, created } from '../../utils/response.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { pageMeta } from '../../utils/queryBuilder.js';
 import { withReviewState } from '../../services/review.service.js';
+import { today } from '../../utils/clock.js';
 
 const guest = z.object({
   name: z.string().trim().min(2, 'Guest name is required'),
@@ -68,16 +69,20 @@ export async function createFlight(req, res) {
 /** ?tab=upcoming|completed|cancelled &type=hotel|bus|flight */
 export async function myBookings(req, res) {
   const { tab = 'upcoming', type, page = 1, limit = 20 } = req.query;
-  const now = new Date();
-  const filter = { user: req.user._id, status: { $nin: ['pending_payment', 'failed', 'expired'] } };
+  // A stay ends on its checkout day (calendar days are UTC midnight); a bus/flight trip at departure (ISO string).
+  const day = today();
+  const nowIso = new Date().toISOString();
+  const past = { $or: [{ checkOut: { $lt: day } }, { 'trip.departure': { $lt: nowIso } }] };
+  const ahead = { $or: [{ checkOut: { $gte: day } }, { 'trip.departure': { $gte: nowIso } }] };
+  const filter = { user: req.user._id };
   if (type) filter.type = type;
   if (tab === 'cancelled') filter.status = 'cancelled';
   else if (tab === 'completed') {
-    filter.status = { $in: ['confirmed', 'checked_out', 'completed'] };
-    filter.$or = [{ checkOut: { $lt: now } }, { 'trip.departure': { $lt: now.toISOString() } }];
+    // Checked out / completed is final whatever the date (early checkout); otherwise the trip date has passed.
+    filter.$or = [{ status: { $in: ['checked_out', 'completed'] } }, { status: { $in: ['confirmed', 'checked_in'] }, ...past }];
   } else {
     filter.status = { $in: ['confirmed', 'pending_approval', 'checked_in'] };
-    filter.$or = [{ checkOut: { $gte: now } }, { 'trip.departure': { $gte: now.toISOString() } }];
+    Object.assign(filter, ahead);
   }
   const [items, total] = await Promise.all([
     Booking.find(filter).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(+limit).select('-commission -vendorPayoutAmount -payout').lean(),

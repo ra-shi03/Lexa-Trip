@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { VoucherSeller } from '@/components/pages/CompanyInfo';
+import { InvoicePrint } from '@/components/stay/InvoicePrint';
 import { Link, useParams, useSearchParams, useNavigate } from 'react-router';
 import { CheckCircle2, Printer, MapPin, Calendar, Users, Phone, Mail, Bus, Plane, LifeBuoy, ArrowLeft, Star } from 'lucide-react';
 import { Container } from '../Container';
@@ -41,6 +42,14 @@ export default function BookingDetail() {
   const doCancel = async (reason) => {
     setBusy(true);
     try { const { data } = await api.post(`/me/bookings/${id}/cancel`, { reason }); setData(data); setCancelOpen(false); toast.success('Booking cancelled'); } catch (e) { toast.error(e); } finally { setBusy(false); }
+  };
+
+  /** Prints the A4 invoice only; the file name of "Save as PDF" follows the document title. */
+  const printInvoice = () => {
+    const prev = document.title;
+    document.title = `Invoice-${b.bookingCode}`;
+    window.addEventListener('afterprint', () => { document.title = prev; }, { once: true });
+    window.print();
   };
 
   return (
@@ -111,7 +120,7 @@ export default function BookingDetail() {
       </article>
 
       <div className="mt-5 flex flex-wrap gap-2 print:hidden">
-        {['confirmed', 'checked_in', 'checked_out', 'completed', 'pending_approval'].includes(b.status) && <Button variant="outline" icon={Printer} onClick={() => window.print()}>Download / print voucher</Button>}
+        {['confirmed', 'checked_in', 'checked_out', 'completed', 'pending_approval'].includes(b.status) && <Button variant="outline" icon={Printer} onClick={printInvoice}>Download invoice</Button>}
         {feature('supportTickets') && <Button variant="outline" icon={LifeBuoy} to={`/account/support?booking=${b._id}`}>Get help</Button>}
         {canReview && <Button variant="outline" icon={Star} onClick={() => setRateOpen(true)}>Rate your stay</Button>}
         {canCancel && <Button variant="ghost" className="text-danger" onClick={openCancel}>Cancel booking</Button>}
@@ -129,6 +138,7 @@ export default function BookingDetail() {
         reasonLabel="Why are you cancelling?"
       />
       <ReviewSheet booking={canReview && (rateOpen || sp.get('review')) ? b : null} onClose={() => { setRateOpen(false); if (sp.get('review')) navigate({ search: '' }, { replace: true }); }} onDone={reload} />
+      <InvoicePrint booking={b} />
       {b.review && <MyReview review={b.review} />}
     </Container>
   );

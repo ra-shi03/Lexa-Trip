@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { VoucherSeller } from '@/components/pages/CompanyInfo';
+import { InvoicePrint } from '../../components/stay/InvoicePrint';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { CheckCircle2, Printer, MapPin, Calendar, Users, Phone, Mail, Bus, Plane, LifeBuoy, ArrowLeft, Star } from 'lucide-react';
 import { Container } from '../../components/layout/UserLayout';
@@ -41,6 +42,14 @@ export default function BookingDetail() {
   };
   const submitReview = async () => {
     try { const r = await api.post('/me/reviews', { bookingId: id, ...review }); toast.success(r.message); setReview(null); } catch (e) { toast.error(e); }
+  };
+
+  /** Prints the A4 invoice only; the file name of "Save as PDF" follows the document title. */
+  const printInvoice = () => {
+    const prev = document.title;
+    document.title = `Invoice-${b.bookingCode}`;
+    window.addEventListener('afterprint', () => { document.title = prev; }, { once: true });
+    window.print();
   };
 
   return (
@@ -111,7 +120,7 @@ export default function BookingDetail() {
       </article>
 
       <div className="mt-5 flex flex-wrap gap-2 print:hidden">
-        {['confirmed', 'checked_in', 'checked_out', 'completed', 'pending_approval'].includes(b.status) && <Button variant="outline" icon={Printer} onClick={() => window.print()}>Download / print voucher</Button>}
+        {['confirmed', 'checked_in', 'checked_out', 'completed', 'pending_approval'].includes(b.status) && <Button variant="outline" icon={Printer} onClick={printInvoice}>Download invoice</Button>}
         {feature('supportTickets') && <Button variant="outline" icon={LifeBuoy} to={`/account/support?booking=${b._id}`}>Get help</Button>}
         {canReview && <Button variant="outline" icon={Star} onClick={() => setReview({ rating: 5, title: '', comment: '' })}>Write a review</Button>}
         {canCancel && <Button variant="ghost" className="text-danger" onClick={openCancel}>Cancel booking</Button>}
@@ -137,6 +146,7 @@ export default function BookingDetail() {
           </div>
         )}
       </Modal>
+      <InvoicePrint booking={b} />
     </Container>
   );
 }

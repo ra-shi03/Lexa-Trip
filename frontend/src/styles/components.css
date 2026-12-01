@@ -206,3 +206,49 @@ select.input { appearance: none; padding-right: 2.2rem; background-image: url("d
 /* Skeleton on dark brand surfaces (app home hero) */
 .skeleton-dark { background: linear-gradient(90deg, rgb(255 255 255 / .12) 25%, rgb(255 255 255 / .24) 37%, rgb(255 255 255 / .12) 63%); background-size: 400% 100%; animation: shimmer 1.4s ease infinite; border-radius: var(--lt-radius); }
 @media (prefers-reduced-motion: reduce) { .skeleton, .skeleton-dark { animation: none; } }
+
+/* ── Booking invoice (components/stay/InvoicePrint.jsx) ─────────────────────────────────────────────────
+ * Hidden on screen. When printing / saving as PDF only the invoice is printed, sized to one A4 page. */
+.invoice-print { display: none; }
+@page { size: A4 portrait; margin: 12mm; }
+@media print {
+  html, body { background: #fff !important; }
+  body > *:not(.invoice-print) { display: none !important; }
+  .invoice-print {
+    display: block !important;
+    width: 100%;
+    max-height: 273mm; /* A4 297mm − 2 × 12mm margins: never spills onto a second page */
+    overflow: hidden;
+    color: #1f2433;
+    font-family: var(--lt-font), ui-sans-serif, system-ui, sans-serif;
+    font-size: 10.5pt;
+    line-height: 1.4;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  .invoice-print * { break-inside: avoid; }
+  .invoice-print h1, .invoice-print h3, .invoice-print p { margin: 0; }
+  .inv-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding-bottom: 10px; border-bottom: 3px solid var(--lt-primary); }
+  .inv-brand img { max-height: 44px; max-width: 200px; object-fit: contain; }
+  .inv-brand strong { font-size: 18pt; color: var(--lt-secondary); }
+  .inv-title { text-align: right; }
+  .inv-title h1 { font-size: 15pt; font-weight: 800; color: var(--lt-secondary); text-transform: uppercase; letter-spacing: .04em; }
+  .inv-title p { font-size: 9.5pt; color: #5b6478; }
+  .inv-parties { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 14px; margin-top: 12px; }
+  .inv-parties h3, .inv-grid span { display: block; font-size: 8pt; font-weight: 700; color: #5b6478; text-transform: uppercase; letter-spacing: .06em; margin-bottom: 3px; }
+  .inv-parties p { font-size: 9.5pt; word-break: break-word; }
+  .inv-strong { font-weight: 800; font-size: 11pt; }
+  .inv-trip { margin-top: 12px; padding: 10px 12px; border: 1px solid #e3e6ec; border-radius: 6px; background: #f7f8fa; }
+  .inv-trip > p:not(.inv-strong) { font-size: 9.5pt; color: #5b6478; }
+  .inv-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 8px; }
+  .inv-grid b { display: block; font-size: 10pt; }
+  .inv-grid em { display: block; font-style: normal; font-size: 8.5pt; color: #5b6478; }
+  .inv-table { width: 100%; margin-top: 14px; border-collapse: collapse; font-size: 10pt; }
+  .inv-table th { text-align: left; padding: 6px 8px; background: var(--lt-secondary); color: #fff; font-size: 8.5pt; text-transform: uppercase; letter-spacing: .05em; }
+  .inv-table td { padding: 6px 8px; border-bottom: 1px solid #e3e6ec; }
+  .inv-table th:first-child, .inv-table td:first-child { width: 28px; }
+  .inv-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .inv-table tfoot td { border-bottom: 0; border-top: 2px solid var(--lt-secondary); font-weight: 800; font-size: 11.5pt; padding-top: 8px; }
+  .inv-pay { margin-top: 10px; font-size: 9.5pt; }
+  .inv-foot { margin-top: 18px; padding-top: 8px; border-top: 1px solid #e3e6ec; font-size: 8.5pt; color: #5b6478; text-align: center; }
+}
