@@ -281,6 +281,10 @@ select.input { appearance: none; padding-right: 2.2rem; background-image: url("d
   .burst-circle, .burst-check { animation: none !important; stroke-dashoffset: 0; }
 }
 
-/* Phone status bar (notch / edge-to-edge apps). App headers add it OUTSIDE their 64px row (app/app.css .app-header). */
-:root { --safe-top: env(safe-area-inset-top, 0px); }
+/* Phone status bar space. 0 by default: the app (and the installed PWA, status-bar-style "default") paints its own
+   status bar and the page starts BELOW it — some Android WebViews still report a cutout inset, which doubled the gap.
+   A native build that draws the page under a transparent status bar adds class "edge-to-edge" to <html>.
+   App headers add it OUTSIDE their 64px row (app/app.css .app-header). */
+:root { --safe-top: 0px; }
+html.edge-to-edge { --safe-top: env(safe-area-inset-top, 0px); }
 .below-header { top: calc(4rem + var(--safe-top)); } /* sticky bars under a 64px header; = 4rem on desktop */
