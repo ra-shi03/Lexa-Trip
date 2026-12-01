@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useParams } from 'react-router';
 import { Check, X, Send, Download, Plus, Receipt, Percent, RotateCcw } from 'lucide-react';
 import { PropertyEditor } from '../../components/panel/PropertyEditor';
@@ -10,6 +10,7 @@ import { BarsChart, TrendChart } from '../../components/panel/Charts';
 import { DataTable, PageHeader, StatusBadge, Tabs, Button, Drawer, Select, Badge, Modal, Input, ConfirmDialog, StatCard } from '../../components/ui';
 import { useApi } from '../../hooks/useApi';
 import { api } from '../../lib/api';
+import { useSocket } from '../../lib/socket';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { dateLabel, dateTime, money, titleCase, timeAgo, isoDate, addDays, cx } from '../../lib/format';
@@ -47,9 +48,24 @@ export function ReviewsPage() {
 
 export function SupportPage() {
   const [status, setStatus] = useState('open');
-  const { data, loading, reload } = useApi(() => api.get('/admin/support', { status: status || undefined }), [status]);
+  const { data, loading, reload, setData } = useApi(() => api.get('/admin/support', { status: status || undefined }), [status]);
   const [open, setOpen] = useState(null);
   const [msg, setMsg] = useState('');
+  const toast = useToast();
+  // live: new requests and guest replies appear without a refresh
+  const openRef = useRef(open);
+  openRef.current = open;
+  useSocket('admin', {
+    'support:ticket': (t) => {
+      if (openRef.current?._id === t._id) setOpen(t);
+      else if (t.messages.at(-1)?.from === 'user') toast.info(`${t.user?.name || 'A guest'}: ${t.subject}`);
+      setData((rows) => {
+        const rest = (rows || []).filter((r) => r._id !== t._id);
+        return !status || t.status === status ? [t, ...rest] : rest;
+      });
+    },
+    connect: () => api.get('/admin/support', { status: status || undefined }).then(({ data: rows }) => setData(rows)).catch(() => {}), // catch up after a reconnect
+  });
   const reply = async (newStatus) => { const { data: t } = await api.post(`/admin/support/${open._id}`, { message: msg || undefined, status: newStatus }); setOpen({ ...open, ...t }); setMsg(''); reload(); };
   return (
     <div>

@@ -14,7 +14,7 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5173,
       host: true, // reachable from phones on the same Wi-Fi
-      proxy: Object.fromEntries(proxied.map((p) => [p, { target: backend, changeOrigin: true }])),
+      proxy: Object.fromEntries(proxied.map((p) => [p, { target: backend, changeOrigin: true, ws: p === '/api' }])), // ws → Socket.IO (/api/v1/socket)
     },
     build: {
       rollupOptions: {

@@ -2,6 +2,7 @@ import { notify } from '../../services/notification/notification.service.js';
 import Booking from '../../models/Booking.js';
 import Property from '../../models/Property.js';
 import { Review, SupportTicket, AuditLog, Notification, AiConversation } from '../../models/Misc.js';
+import { pushTicket } from '../../services/support.service.js';
 import { getSettings, updateSettingsSection, SETTINGS_SECTIONS } from '../../services/settings.service.js';
 import { isAiConfigured } from '../../services/ai/gemini.js';
 import { storageStatus, cloudinaryConfigured, SERVER_MODE, STORAGE_PROVIDERS } from '../../services/storage.service.js';
@@ -178,6 +179,7 @@ export async function replyTicket(req, res) {
   // tell the guest, so they don't have to keep checking
   if (req.body.message && t.user) await notify({ recipientType: 'user', recipient: t.user, title: 'Support replied', body: `${t.subject}: ${String(req.body.message).slice(0, 120)}`, type: 'support_reply', data: { ticketId: t._id } });
   ok(res, t);
+  pushTicket(t._id);
 }
 
 // ─── Bookings (all services) — admin specific extras ───

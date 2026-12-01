@@ -47,7 +47,7 @@ export function createApp() {
               'font-src': ["'self'", 'https://fonts.gstatic.com', 'data:'],
               'img-src': ["'self'", 'data:', 'blob:', 'https:'],
               'frame-src': ["'self'", 'https://www.openstreetmap.org', 'https://api.razorpay.com', 'https://checkout.razorpay.com'],
-              'connect-src': ["'self'", 'https://firebaseinstallations.googleapis.com', 'https://fcmregistrations.googleapis.com', 'https://api.razorpay.com', 'https://lumberjack.razorpay.com'],
+              'connect-src': ["'self'", env.siteUrl.replace(/^http/, 'ws'), 'https://firebaseinstallations.googleapis.com', 'https://fcmregistrations.googleapis.com', 'https://api.razorpay.com', 'https://lumberjack.razorpay.com'],
               'object-src': ["'none'"],
               'base-uri': ["'self'"],
               'frame-ancestors': ["'self'"],

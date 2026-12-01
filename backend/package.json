@@ -1,7 +1,7 @@
 {
   "name": "lexatrip-backend",
   "version": "1.0.0",
-  "description": "LexaTrip \u2014 MVC monolithic Express + MongoDB API, SEO SSR pages, admin/vendor services",
+  "description": "LexaTrip — MVC monolithic Express + MongoDB API, SEO SSR pages, admin/vendor services",
   "type": "module",
   "main": "server.js",
   "scripts": {
@@ -33,6 +33,7 @@
     "nodemailer": "^10.6.1",
     "sanitize-html": "^2.18.2",
     "sharp": "^0.35.5",
+    "socket.io": "^4.8.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {

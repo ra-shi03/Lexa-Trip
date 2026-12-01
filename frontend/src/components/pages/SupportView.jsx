@@ -7,6 +7,7 @@ import { useSettings } from '../../context/SettingsContext';
 import { useToast } from '../../context/ToastContext';
 import { useApi } from '../../hooks/useApi';
 import { api } from '../../lib/api';
+import { useSocket } from '../../lib/socket';
 import { cx, timeAgo, dateLabel, money } from '../../lib/format';
 
 const TOPICS = [
@@ -144,14 +145,20 @@ export function SupportView() {
   const [openId, setOpenId] = useState(null);
   const [filter, setFilter] = useState('all');
 
-  // quiet refresh, so a reply from the team shows up while the guest is here
+  const quietReload = () => api.get('/me/support').then(({ data: list }) => setData(list));
+  // replies from the team arrive instantly over the socket; after a reconnect, catch up on anything missed
+  const live = useSocket('user', {
+    'support:ticket': (t) => setData((list) => [t, ...(list || []).filter((x) => x._id !== t._id)].sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))),
+    connect: () => quietReload().catch(() => {}),
+  });
+  // fallback while the socket is down: quiet polling
   useEffect(() => {
-    const refresh = () => { if (!document.hidden) api.get('/me/support').then(({ data: list }) => setData(list)).catch(() => {}); };
+    if (live) return undefined;
+    const refresh = () => { if (!document.hidden) quietReload().catch(() => {}); };
     const timer = setInterval(refresh, openId ? 10000 : 30000);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openId]);
-  const quietReload = () => api.get('/me/support').then(({ data: list }) => setData(list));
+  }, [openId, live]);
 
   const tickets = data || [];
   const counts = { all: tickets.length, active: tickets.filter((t) => !isDone(t)).length, done: tickets.filter(isDone).length };

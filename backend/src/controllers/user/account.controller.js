@@ -3,6 +3,7 @@ import User from '../../models/User.js';
 import Booking from '../../models/Booking.js';
 import Property from '../../models/Property.js';
 import { Notification, Review, SupportTicket } from '../../models/Misc.js';
+import { pushTicket } from '../../services/support.service.js';
 import { ok, created } from '../../utils/response.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { canReviewBooking } from '../../services/review.service.js';
@@ -109,6 +110,7 @@ export async function tickets(req, res) {
 export async function createTicket(req, res) {
   const t = await SupportTicket.create({ user: req.user._id, booking: req.body.bookingId, subject: req.body.subject, category: req.body.category, messages: [{ from: 'user', text: req.body.message }] });
   created(res, t, 'Support request submitted');
+  pushTicket(t._id);
 }
 export async function replyTicket(req, res) {
   const t = await SupportTicket.findOne({ _id: req.params.id, user: req.user._id });
@@ -117,6 +119,7 @@ export async function replyTicket(req, res) {
   if (t.status === 'resolved') t.status = 'open';
   await t.save();
   ok(res, t);
+  pushTicket(t._id);
 }
 
 /** Delete account: anonymises the profile (bookings are kept for vendor/finance records) and signs the guest out everywhere. */

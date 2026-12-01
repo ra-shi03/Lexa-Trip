@@ -15,6 +15,11 @@ function readToken(req) {
 async function resolve(req, type) {
   const token = readToken(req);
   if (!token) return null;
+  return accountFromToken(token, type);
+}
+
+/** Access token → active account of that type (null if the token is for another audience). Also used by sockets. */
+export async function accountFromToken(token, type) {
   let payload;
   try {
     payload = verifyAccessToken(token, type);
