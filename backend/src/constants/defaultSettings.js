@@ -129,7 +129,6 @@ export const DEFAULT_SETTINGS = {
       { key: 'flights', label: 'Flights', link: '/flights', icon: 'plane', image: '', enabled: true },
       { key: 'ai', label: '', link: '/ai', icon: 'sparkles', image: '', enabled: true }, // label '' → first word of the AI assistant name
     ],
-    splash: { background: '', image: '', seconds: 1.8, showTagline: true, tagline: '' }, // tagline '' → brand tagline // background '' → brand gradient from theme
     onboarding: {
       enabled: true,
       slides: [

@@ -1,7 +1,7 @@
 import { lazy, Suspense } from 'react';
 import { createBrowserRouter, RouterProvider, Navigate } from 'react-router';
 import { AppShell } from './AppShell';
-import Splash from './screens/Splash';
+import Start from './screens/Start';
 import Onboarding from './screens/Onboarding';
 import AppHome from './screens/AppHome';
 import ProfileHub from './screens/ProfileHub';
@@ -37,7 +37,7 @@ function Feature({ name, fallback, children }) {
 
 const router = createBrowserRouter([
   { path: '/', element: <Navigate to="/app" replace /> }, // the app always launches at /app
-  { path: '/app', element: <Splash /> },
+  { path: '/app', element: <Start /> }, // no splash: straight to onboarding / login / home
   { path: '/onboarding', element: <Onboarding /> },
   { path: '/login', element: <GuestOnly role="user" to="/home"><Login /></GuestOnly> }, // after a successful login → /home
   { path: '/legal/:slug', element: <Legal /> }, // Terms / Privacy from Sign up: in-app screen, no sign-in needed

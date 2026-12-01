@@ -1,7 +1,7 @@
 /**
  * The same React project serves two experiences:
  *  - website + vendor/admin panels (default)
- *  - customer APP (phone-first shell: splash, onboarding, bottom tabs)
+ *  - customer APP (phone-first shell: onboarding, bottom tabs)
  * App mode is on when: built/served with VITE_APP_MODE=true (`npm run dev:app`), the page runs as an installed
  * PWA (standalone), or the user opened /app (remembered for deep links like /home). Opening / always gives the website. Panels (/admin, /vendor) are never in app mode.
  */

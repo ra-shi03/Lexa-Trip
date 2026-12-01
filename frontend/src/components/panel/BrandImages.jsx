@@ -3,7 +3,7 @@ import { Img } from '../ui';
 
 /**
  * Admin → Business setup: the three brand images, each with the size to upload and a preview of how
- * the app and website really draw it (components/layout/Logo.jsx, app Splash / Login, services/brand.service.js).
+ * the app and website really draw it (components/layout/Logo.jsx, app Login, services/brand.service.js).
  */
 function Shot({ label, children }) {
   return (
@@ -43,7 +43,7 @@ export function BrandImages({ brand, onChange }) {
           <Shot label="Website header">
             <span className="flex items-center gap-2 rounded-lg bg-card px-2.5 py-1.5 shadow-card"><img src={mark} alt="" className="h-9 w-9 rounded-full object-cover" /><b className="text-xs">{name}</b></span>
           </Shot>
-          <Shot label="App splash"><img src={mark} alt="" className="h-20 w-20 rounded-full bg-white object-cover p-1 shadow-pop" /></Shot>
+          <Shot label="App profile"><img src={mark} alt="" className="h-20 w-20 rounded-full bg-white object-cover p-1 shadow-pop" /></Shot>
           <Shot label="Installed app icon"><img src={mark} alt="" className="h-16 w-16 rounded-2xl object-cover shadow-card" /></Shot>
         </div>
       </Block>

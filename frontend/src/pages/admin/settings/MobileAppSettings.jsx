@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { Save, Plus, Trash2, ChevronUp, ChevronDown, Pencil, LayoutGrid, Smartphone, GalleryHorizontalEnd, ArrowUpRight, Undo2, Search, Bell, EyeOff, Images } from 'lucide-react';
-import { PageHeader, Button, Input, Textarea, Toggle, ColorField, PageLoader, Badge, Tabs, IconButton, EmptyState } from '../../../components/ui';
+import { Save, Plus, Trash2, ChevronUp, ChevronDown, Pencil, LayoutGrid, GalleryHorizontalEnd, ArrowUpRight, Undo2, Search, Bell, EyeOff, Images } from 'lucide-react';
+import { PageHeader, Button, Input, Textarea, Toggle, PageLoader, Badge, Tabs, IconButton, EmptyState } from '../../../components/ui';
 import { SquareImage } from '../../../components/panel/ImageUploader';
 import { IconPicker } from '../../../components/editor/IconPicker';
 import { DynIcon } from '../../../components/stay/StayComponents';
@@ -33,7 +33,7 @@ function TileArt({ t, size = 44, iconSize = 22 }) {
     : <span className="grid flex-none place-items-center rounded-2xl bg-primary-soft text-primary" style={{ width: size, height: size }}><DynIcon name={t.icon} size={iconSize} /></span>;
 }
 
-/** Admin → Settings → Mobile app: quick services, splash, onboarding — tabbed editor + live phone preview. */
+/** Admin → Settings → Mobile app: quick services, onboarding — tabbed editor + live phone preview. */
 export function MobileAppSettings() {
   const { reload, feature, ai, brand } = useSettings();
   const toast = useToast();
@@ -59,13 +59,11 @@ export function MobileAppSettings() {
   if (!app) return <PageLoader />;
 
   const tiles = app.quickServices || [];
-  const splash = app.splash || {};
   const ob = app.onboarding || { enabled: true, slides: [] };
   const slides = ob.slides || [];
   const sectionOn = app.quickServicesEnabled !== false;
   const setTiles = (quickServices) => setApp({ ...app, quickServices });
   const setTile = (i, patch) => setTiles(tiles.map((x, j) => (j === i ? { ...x, ...patch } : x)));
-  const setSplash = (patch) => setApp({ ...app, splash: { ...splash, ...patch } });
   const setOb = (patch) => setApp({ ...app, onboarding: { ...ob, ...patch } });
   const setSlides = (next) => setOb({ slides: next });
 
@@ -81,7 +79,6 @@ export function MobileAppSettings() {
 
   const tabs = [
     { value: 'services', label: 'Quick services', icon: LayoutGrid, count: sectionOn ? tiles.length : 'Off' },
-    { value: 'splash', label: 'Splash screen', icon: Smartphone },
     { value: 'onboarding', label: 'Onboarding', icon: GalleryHorizontalEnd, count: slides.length },
   ];
 
@@ -106,7 +103,6 @@ export function MobileAppSettings() {
             {tab === 'services' && (
               <ServicesTab sectionOn={sectionOn} setSectionOn={(v) => setApp({ ...app, quickServicesEnabled: v })} tiles={tiles} setTiles={setTiles} setTile={setTile} openTile={openTile} setOpenTile={setOpenTile} feature={feature} aiName={ai?.assistantName} />
             )}
-            {tab === 'splash' && <SplashTab splash={splash} setSplash={setSplash} brandTagline={brand?.tagline} />}
             {tab === 'onboarding' && <OnboardingTab ob={ob} slides={slides} setOb={setOb} setSlides={setSlides} slide={slide} setSlide={setSlide} />}
           </div>
         </section>
@@ -119,7 +115,6 @@ export function MobileAppSettings() {
             </div>
             <Phone>
               {tab === 'services' && <ServicesPreview tiles={sectionOn ? visibleServices(tiles, feature, ai?.assistantName) : []} off={!sectionOn} brand={brand} />}
-              {tab === 'splash' && <SplashPreview splash={splash} brand={brand} />}
               {tab === 'onboarding' && <OnboardingPreview ob={ob} slides={slides} index={Math.min(slide, Math.max(slides.length - 1, 0))} />}
             </Phone>
           </div>
@@ -218,31 +213,6 @@ function ServicesTab({ sectionOn, setSectionOn, tiles, setTiles, setTile, openTi
   );
 }
 
-// ───────────────────────── Splash ─────────────────────────
-function SplashTab({ splash, setSplash, brandTagline }) {
-  return (
-    <div className="grid gap-5 sm:grid-cols-2">
-      <p className="text-sm text-muted sm:col-span-2">Shown for a moment while the app opens: your logo on a background colour or photo.</p>
-      <div>
-        <ColorField label="Background colour" placeholder="Brand gradient" value={splash.background || ''} onChange={(v) => setSplash({ background: v })} />
-        <p className="mt-1.5 text-xs text-muted">{splash.background ? <button type="button" className="font-semibold text-primary" onClick={() => setSplash({ background: '' })}>Use brand gradient instead</button> : 'Empty = brand gradient from Theme & branding'}</p>
-      </div>
-      <Input label="Show for (seconds)" type="number" min={1} max={6} step={0.2} hint="1 – 6 seconds" value={splash.seconds ?? 1.8} onChange={(e) => setSplash({ seconds: Number(e.target.value) })} />
-      <div>
-        <p className="field-label">Background photo <span className="font-medium text-muted">(optional)</span></p>
-        <SquareImage value={splash.image} onChange={(image) => setSplash({ image })} uploadUrl={UPLOAD} size={54} aspect={16 / 9} hint="Portrait 9:16 · 1080 × 1920 px · shown at 50% over the colour" />
-      </div>
-      <div className="space-y-3 rounded-brand border border-line p-3.5">
-        <Toggle label="Show tagline" description="A short line under the logo" checked={splash.showTagline !== false} onChange={(v) => setSplash({ showTagline: v })} />
-        {splash.showTagline !== false && (
-          <Input label="Tagline" maxLength={60} placeholder={brandTagline || 'Book. Explore. Repeat.'} value={splash.tagline || ''} onChange={(e) => setSplash({ tagline: e.target.value })}
-            hint={`${(splash.tagline || '').length}/60 · empty = brand tagline${brandTagline ? ` (“${brandTagline}”)` : ''}`} />
-        )}
-      </div>
-    </div>
-  );
-}
-
 // ───────────────────────── Onboarding ─────────────────────────
 function OnboardingTab({ ob, slides, setOb, setSlides, slide, setSlide }) {
   const setSl = (i, patch) => setSlides(slides.map((x, j) => (j === i ? { ...x, ...patch } : x)));
@@ -325,20 +295,6 @@ function ServicesPreview({ tiles, off, brand }) {
         <p className="mb-2 mt-4 text-[11px] font-extrabold">Offers for you</p>
         <div className="flex gap-2"><span className="h-16 w-36 flex-none rounded-xl bg-surface" /><span className="h-16 w-20 flex-none rounded-xl bg-surface" /></div>
       </div>
-    </div>
-  );
-}
-
-function SplashPreview({ splash, brand }) {
-  return (
-    <div className="relative grid h-full place-items-center text-white" style={{ background: splash.background || 'linear-gradient(160deg, var(--lt-secondary) 0%, color-mix(in srgb, var(--lt-secondary) 70%, var(--lt-primary)) 100%)' }}>
-      {splash.image && <img src={splash.image} alt="" className="absolute inset-0 h-full w-full object-cover opacity-50" />}
-      <div className="relative flex flex-col items-center px-6 text-center">
-        <img src={brand?.markUrl || '/lexatrip-mark.jpg'} alt="" className="h-20 w-20 rounded-full bg-white object-cover p-1 shadow-pop" />
-        <p className="mt-4 font-display text-xl font-extrabold">{brand?.appName}</p>
-        {splash.showTagline !== false && <p className="mt-1 text-[11px] text-white/80">{splash.tagline || brand?.tagline}</p>}
-      </div>
-      <span className="absolute bottom-4 text-[10px] text-white/60">{splash.seconds ?? 1.8}s</span>
     </div>
   );
 }

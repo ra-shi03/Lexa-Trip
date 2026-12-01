@@ -27,8 +27,6 @@ body { overscroll-behavior-y: none; }
 .hscroll { display: flex; gap: .75rem; overflow-x: auto; scroll-snap-type: x mandatory; padding: 0 1rem .25rem; scroll-padding-left: 1rem; scrollbar-width: none; }
 .hscroll::-webkit-scrollbar { display: none; }
 .hscroll > * { scroll-snap-align: start; flex: none; }
-.splash-pop { animation: splash-pop .8s cubic-bezier(.2,.8,.2,1) both; }
-@keyframes splash-pop { from { opacity: 0; transform: scale(.7); } to { opacity: 1; transform: none; } }
 
 /* rotating search hint */
 .hint-word { display: inline-block; animation: hint-in .45s ease both; }

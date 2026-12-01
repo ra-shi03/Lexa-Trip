@@ -36,7 +36,7 @@ export function AccountLayout() {
             {items.map(([to, label, Icon, end]) => (
               <NavLink key={to} to={to} end={end} className={({ isActive }) => cx('flex flex-none items-center gap-3 rounded-brand px-3 py-2.5 text-sm font-semibold', isActive ? 'bg-primary-soft text-primary' : 'text-ink hover:bg-surface')}><Icon size={17} />{label}</NavLink>
             ))}
-            <button onClick={() => { logout('user'); try { sessionStorage.removeItem('lt_splash'); } catch { /* ignore */ } navigate('/app', { replace: true }); }} className="flex flex-none items-center gap-3 rounded-brand px-3 py-2.5 text-sm font-semibold text-danger hover:bg-surface"><LogOut size={17} />Sign out</button>
+            <button onClick={() => { try { sessionStorage.removeItem('lt_onboarding_seen'); } catch { /* ignore */ } navigate('/app', { replace: true, state: { signOut: true } }); }} className="flex flex-none items-center gap-3 rounded-brand px-3 py-2.5 text-sm font-semibold text-danger hover:bg-surface"><LogOut size={17} />Sign out</button>
           </nav>
         </aside>
         <div className="min-w-0"><Outlet /></div>

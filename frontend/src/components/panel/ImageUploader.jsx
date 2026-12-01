@@ -75,7 +75,7 @@ export function SingleImage({ value, onChange, uploadUrl, label = 'Image', field
 }
 
 /**
- * Compact image field (icons, tiles, splash/onboarding art): thumbnail + Upload / URL / Remove.
+ * Compact image field (icons, tiles, onboarding art): thumbnail + Upload / URL / Remove.
  * `aspect` = height ÷ width of the thumbnail (1 = square, 16/9 = portrait phone).
  *   <SquareImage value={url} onChange={(url) => …} uploadUrl="/admin/uploads/images" hint="176 × 176 px" />
  */

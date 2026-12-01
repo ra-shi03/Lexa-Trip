@@ -28,9 +28,9 @@ export default function ProfileHub() {
   const legalIcon = { 'terms-and-conditions': FileText, 'privacy-policy': ShieldCheck };
 
   // Signing out here, while /profile is still mounted, makes its sign-in guard redirect to /login?next=/profile and
-  // the next login lands back on Profile. So only leave: the start screen (Splash) ends the session once it is shown.
+  // the next login lands back on Profile. So only leave: the start route (/app, Start.jsx) ends the session.
   const signOut = () => {
-    try { sessionStorage.removeItem('lt_splash'); } catch { /* ignore */ }
+    try { sessionStorage.removeItem('lt_onboarding_seen'); } catch { /* ignore */ } // show onboarding again after sign out
     navigate('/app', { replace: true, state: { signOut: true } });
   };
   const deleteAccount = async () => {

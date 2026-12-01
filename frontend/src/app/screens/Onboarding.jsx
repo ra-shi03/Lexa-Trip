@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router';
 import { Button, Skeleton } from '@/components/ui';
 import { useSettings } from '@/context/SettingsContext';
 import { useAuth } from '@/context/AuthContext';
 import { cx } from '@/lib/format';
+
+export const ONBOARDING_SEEN = 'lt_onboarding_seen'; // sessionStorage: shown this session → /app goes to Login
 
 /** First-launch walkthrough — slides (image/title/text) are managed in Admin → Mobile app. */
 export default function Onboarding() {
@@ -11,6 +13,7 @@ export default function Onboarding() {
   const { user } = useAuth();
   const slides = (app?.onboarding?.slides || []).filter((s) => s.title || s.image);
   const [i, setI] = useState(0);
+  useEffect(() => { try { sessionStorage.setItem(ONBOARDING_SEEN, '1'); } catch { /* ignore */ } }, []);
   const navigate = useNavigate();
   const exit = user ? '/home' : '/login';
   const finish = () => { try { localStorage.setItem('lt_onboarded', '1'); } catch { /* ignore */ } navigate(exit, { replace: true }); };
@@ -37,7 +40,7 @@ export default function Onboarding() {
 }
 
 /** Same shape as the walkthrough: full image, title, text, dots, button */
-function OnboardingSkeleton() {
+export function OnboardingSkeleton() {
   return (
     <div className="app-frame flex flex-col" aria-busy="true" aria-label="Loading">
       <Skeleton className="flex-1 rounded-none" />
