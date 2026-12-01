@@ -114,7 +114,7 @@ export default function Search() {
   return (
     <div className="bg-surface/60 pb-10">
       {/* Sticky summary pill: tap to edit the search */}
-      <div className="sticky top-16 z-20 border-b border-line bg-bg/95 px-4 py-3 backdrop-blur">
+      <div className="sticky below-header z-20 border-b border-line bg-bg/95 px-4 py-3 backdrop-blur">
         <button onClick={() => setEditing((v) => !v)} aria-expanded={editing} className="flex w-full items-center gap-3 rounded-full border border-line bg-card px-4 py-2.5 text-left shadow-sm transition active:scale-[.99]">
           <SearchIcon size={20} className="flex-none text-primary" />
           <span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-base font-bold">{title}</span><span className="block truncate text-[13px] text-muted">{summary}</span></span>

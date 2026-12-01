@@ -280,3 +280,7 @@ select.input { appearance: none; padding-right: 2.2rem; background-image: url("d
   .success-burst .confetti { display: none; }
   .burst-circle, .burst-check { animation: none !important; stroke-dashoffset: 0; }
 }
+
+/* Phone status bar (notch / edge-to-edge apps). App headers add it OUTSIDE their 64px row (app/app.css .app-header). */
+:root { --safe-top: env(safe-area-inset-top, 0px); }
+.below-header { top: calc(4rem + var(--safe-top)); } /* sticky bars under a 64px header; = 4rem on desktop */

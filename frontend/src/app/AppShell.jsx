@@ -37,10 +37,12 @@ export function AppShell() {
   return (
     <div className={cx('app-frame', isRoot ? 'pb-32' : 'pb-8')}>
       {pathname !== '/home' && (
-        <header className="pt-safe sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-line bg-bg/95 px-3 backdrop-blur">
-          <button onClick={() => (isRoot || window.history.length <= 1 ? navigate('/home') : navigate(-1))} className="grid h-10 w-10 flex-none place-items-center rounded-full bg-surface text-ink transition hover:bg-line active:scale-90" aria-label="Back"><ArrowLeft size={20} /></button>
-          <h1 className="flex-1 truncate font-display text-lg font-extrabold">{title}</h1>
-          {user && <button onClick={() => navigate('/account/notifications')} className="grid h-10 w-10 place-items-center rounded-full bg-surface transition hover:bg-line active:scale-90" aria-label="Notifications"><Bell size={20} /></button>}
+        <header className="app-header z-30 border-b border-line bg-bg/95 backdrop-blur">
+          <div className="flex h-16 items-center gap-2 px-3">
+            <button onClick={() => (isRoot || window.history.length <= 1 ? navigate('/home') : navigate(-1))} className="grid h-10 w-10 flex-none place-items-center rounded-full bg-surface text-ink transition hover:bg-line active:scale-90" aria-label="Back"><ArrowLeft size={20} /></button>
+            <h1 className="flex-1 truncate font-display text-lg font-extrabold">{title}</h1>
+            {user && <button onClick={() => navigate('/account/notifications')} className="grid h-10 w-10 place-items-center rounded-full bg-surface transition hover:bg-line active:scale-90" aria-label="Notifications"><Bell size={20} /></button>}
+          </div>
         </header>
       )}
       <main><Outlet /></main>

@@ -109,7 +109,7 @@ export function PolicyView({ page, slug, base = '/p', support = true }) {
 
       {/* phones: section chips that follow along */}
       {sections.length > 1 && (
-        <nav ref={chips} aria-label="Sections" className="no-scrollbar sticky top-16 z-20 -mx-4 flex gap-2 overflow-x-auto bg-bg/95 px-4 py-3 backdrop-blur lg:hidden">
+        <nav ref={chips} aria-label="Sections" className="no-scrollbar sticky below-header z-20 -mx-4 flex gap-2 overflow-x-auto bg-bg/95 px-4 py-3 backdrop-blur lg:hidden">
           {sections.map((s, i) => (
             <button key={s.id} type="button" aria-current={active === s.id} onClick={() => go(s.id)} className={cx('h-9 flex-none whitespace-nowrap rounded-full border px-3.5 text-xs font-bold transition', active === s.id ? 'border-primary bg-primary text-white' : 'border-line bg-card')}>
               {i + 1}. {s.title}

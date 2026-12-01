@@ -1,14 +1,14 @@
 import { requireFeature, notInMaintenance } from '../middlewares/features.js';
 import { Router } from 'express';
 import { pushHandlers } from '../services/push.service.js';
-import { validateObjectIdParams } from '../middlewares/security.js';
+import { validateObjectIdParams, uploadLimiter, placesLimiter } from '../middlewares/security.js';
 import * as acc from '../controllers/user/account.controller.js';
 import * as bk from '../controllers/user/booking.controller.js';
 import * as pay from '../controllers/user/payment.controller.js';
 import { requireUser } from '../middlewares/auth.js';
+import { reverseCity } from '../controllers/user/location.controller.js';
 import { validate } from '../middlewares/validate.js';
 import { avatarUpload } from '../middlewares/upload.js';
-import { uploadLimiter } from '../middlewares/security.js';
 
 const r = Router();
 validateObjectIdParams(r);
@@ -31,6 +31,8 @@ r.get('/wishlist', acc.wishlist);
 r.post('/wishlist/:propertyId', acc.toggleWishlist);
 // Devices that receive push notifications
 const push = pushHandlers('user', (req) => req.user);
+// Home header: the guest's current city from device coordinates (Google key stays on the server)
+r.post('/location', placesLimiter, reverseCity);
 r.post('/push-token', push.register);
 r.delete('/push-token', push.remove);
 r.get('/notifications', acc.notifications);

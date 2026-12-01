@@ -127,7 +127,7 @@ export default function Login() {
 
         {/* mobile: back + small brand on form screens */}
         {shown !== 'welcome' && (
-          <button onClick={() => (shown === 'otp' ? setView('form') : useWelcome ? setView('welcome') : navigate(-1))} className="pt-safe absolute left-4 top-4 z-10 grid h-10 w-10 place-items-center rounded-full bg-black/30 text-white backdrop-blur transition hover:bg-black/45 lg:hidden" aria-label="Back"><ArrowLeft size={20} /></button>
+          <button onClick={() => (shown === 'otp' ? setView('form') : useWelcome ? setView('welcome') : navigate(-1))} className="top-safe-4 absolute left-4 z-10 grid h-10 w-10 place-items-center rounded-full bg-black/30 text-white backdrop-blur transition hover:bg-black/45 lg:hidden" aria-label="Back"><ArrowLeft size={20} /></button>
         )}
 
         {/* brand badge (center on welcome, left on form screens) */}

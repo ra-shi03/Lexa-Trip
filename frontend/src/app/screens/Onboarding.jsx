@@ -24,7 +24,7 @@ export default function Onboarding() {
       <div className="relative flex-1 overflow-hidden">
         {slides.map((sl, n) => <img key={n} src={sl.image} alt="" className={cx('absolute inset-0 h-full w-full object-cover transition-opacity duration-700', n === i ? 'opacity-100' : 'opacity-0')} />)}
         <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/10 to-transparent" />
-        <button onClick={finish} className="pt-safe absolute right-4 top-4 rounded-full bg-black/35 px-3.5 py-1.5 text-sm font-semibold text-white backdrop-blur">Skip</button>
+        <button onClick={finish} className="top-safe-4 absolute right-4 z-10 inline-flex h-9 items-center rounded-full bg-black/40 px-4 text-sm font-bold text-white shadow-sm ring-1 ring-white/25 backdrop-blur-md transition active:scale-95">Skip</button>
       </div>
       <div className="safe-bottom px-6 pb-8 pt-2 text-center">
         <h1 key={i} className="animate-fade-up text-2xl font-extrabold">{s.title}</h1>

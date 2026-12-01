@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { Bell, Copy, ArrowRight, MapPin, Search, SlidersHorizontal } from 'lucide-react';
+import { Bell, Copy, ArrowRight, MapPin, LocateFixed, Search, SlidersHorizontal } from 'lucide-react';
 import { HeroSlider } from '@/components/home/HeroSlider';
 import { PropertyCard, DynIcon, DealRibbon } from '@/components/stay/StayComponents';
 import { Img, Skeleton, Reveal, Avatar } from '@/components/ui';
@@ -14,6 +14,7 @@ import { visibleServices, linkOn } from '@/lib/quickServices';
 import { dealEnds } from '@/lib/deals';
 import { QuickServicesSkeleton, PropertyCardSkeleton } from '../Skeletons';
 import { ReviewPrompt } from '@/components/stay/ReviewPrompt';
+import { useCurrentPlace } from '@/lib/currentPlace';
 
 const Head = ({ title, link }) => (
   <div className="mb-3 flex items-end justify-between px-4"><h2 className="text-lg font-extrabold">{title}</h2>{link && <Link to={link} className="flex items-center gap-1 text-sm font-bold text-primary">See all <ArrowRight size={14} /></Link>}</div>
@@ -43,6 +44,7 @@ export default function AppHome() {
   const toast = useToast();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
+  const here = useCurrentPlace(Boolean(user)); // signed in → detect the city once (cached 30 min)
   const { data, loading } = useApi(() => api.get('/public/home'), [], { live: ['content', 'settings'] });
   const hero = cfg?.hero || {};
   // Admin → Banners (placement "home_hero") wins; otherwise fall back to the slides in Settings → Home page
@@ -103,15 +105,20 @@ export default function AppHome() {
       {user && <ReviewPrompt />}
       <section className="relative isolate overflow-hidden rounded-b-[32px] bg-secondary pb-6 text-white">
         {slides.length > 0 && <HeroSlider captions={false} fade={false} slides={slides} overlay={hero.overlayOpacity ?? 0.6} seconds={hero.autoplaySeconds || 6} />}
-        <div className="pt-safe relative px-4 pt-6">
-          <div className="mt-5 flex items-center justify-between gap-3">
-            <Link to={user ? '/profile' : '/login'} aria-label="Profile" className="flex min-w-0 items-center gap-3">
-              <span className="avatar-ring rounded-full"><Avatar name={user?.name || 'Guest'} src={user?.avatar} size={46} /></span>
+        <div className="relative px-4" style={{ paddingTop: 'calc(var(--safe-top) + 14px)' }}>
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-3">
+              <Link to={user ? '/profile' : '/login'} aria-label="Profile" className="avatar-ring flex-none rounded-full"><Avatar name={user?.name || 'Guest'} src={user?.avatar} size={46} /></Link>
               <span className="min-w-0 leading-tight">
-                <span className="block truncate text-[13px] text-white/80">{user?.name ? `${greet}, ${user.name.split(' ')[0]} 👋` : 'Welcome 👋'}</span>
-                <span className="mt-0.5 flex items-center gap-1 text-sm font-bold"><MapPin size={14} className="flex-none" /><span className="truncate">{hero.locationLabel || 'All India'}</span></span>
+                <Link to={user ? '/profile' : '/login'} className="block truncate text-[13px] text-white/80">{user?.name ? `${greet}, ${user.name.split(' ')[0]} 👋` : 'Welcome 👋'}</Link>
+                {/* current city from the device (Google reverse geocoding on the server); tap to refresh */}
+                <button type="button" onClick={here.status === 'denied' ? () => toast.info('Allow location access for this site in your browser settings, then tap again.') : here.refresh}
+                  aria-label={here.label ? `Your location: ${here.label}. Tap to refresh` : 'Use my location'} className="mt-0.5 flex max-w-full items-center gap-1 text-sm font-bold transition active:scale-95">
+                  {here.status === 'locating' ? <LocateFixed size={14} className="flex-none animate-pulse" /> : <MapPin size={14} className="flex-none" />}
+                  <span className="truncate">{here.status === 'locating' && !here.label ? 'Locating…' : here.label || hero.locationLabel || 'All India'}</span>
+                </button>
               </span>
-            </Link>
+            </div>
             <Link to={user ? '/account/notifications' : '/login'} aria-label="Notifications" className="bell-btn relative grid h-10 w-10 flex-none place-items-center rounded-full bg-white/20 backdrop-blur transition active:scale-90"><Bell size={18} /><span className="pulse-ring absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-primary" /></Link>
           </div>
           <h1 className="animate-fade-up mt-8 text-[28px] font-extrabold leading-tight !text-white">{hero.headline || 'Where to next?'}</h1>

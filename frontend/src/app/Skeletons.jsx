@@ -258,7 +258,7 @@ export function AppBootSkeleton() {
   const body = pathname.startsWith('/stay/') ? <PropertyDetailSkeleton /> : pathname.startsWith('/search') ? <SearchSkeleton /> : pathname.startsWith('/booking/') ? <BookingSkeleton /> : pathname.startsWith('/checkout') ? <CheckoutSkeleton /> : pathname.startsWith('/bus/') ? <SeatMapSkeleton /> : <ScreenSkeleton />;
   return (
     <div className="app-frame">
-      <div className="pt-safe flex h-16 items-center gap-3 border-b border-line px-3" aria-hidden="true"><Skeleton className="h-10 w-10 rounded-full" /><Skeleton className="h-5 w-36" /></div>
+      <div className="pt-safe border-b border-line" aria-hidden="true"><div className="flex h-16 items-center gap-3 px-3"><Skeleton className="h-10 w-10 rounded-full" /><Skeleton className="h-5 w-36" /></div></div>
       {body}
     </div>
   );

@@ -203,7 +203,7 @@ export function Trips() {
     <div>
       <h1 className="text-2xl font-extrabold">My trips</h1>
       <p className="mb-4 mt-1 text-[15px] text-muted">All your stays, buses and flights in one place.</p>
-      <div className="sticky top-16 z-10 -mx-4 mb-4 bg-bg/95 px-4 py-2 backdrop-blur">
+      <div className="sticky below-header z-10 -mx-4 mb-4 bg-bg/95 px-4 py-2 backdrop-blur">
         <div className="grid grid-cols-3 gap-1 rounded-full bg-surface p-1" role="tablist">
           {TABS.map((t) => (
             <button key={t.value} role="tab" aria-selected={tab === t.value} onClick={() => setTab(t.value)} className={cx('h-11 rounded-full text-[15px] font-bold transition active:scale-95', tab === t.value ? 'bg-secondary text-white shadow-md' : 'text-muted')}>{t.label}</button>
