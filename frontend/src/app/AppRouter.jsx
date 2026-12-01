@@ -11,6 +11,7 @@ import { useSettings } from '@/context/SettingsContext';
 import Search from './screens/Search';
 import PropertyDetail from './screens/PropertyDetail';
 import Login from './screens/Login';
+import Legal from './screens/Legal';
 import { StaticPage, Offers, NotFound } from './screens/Misc';
 
 // Every screen lives in app/screens (separate from the website's pages/); only API, settings, auth and UI primitives are shared
@@ -39,6 +40,7 @@ const router = createBrowserRouter([
   { path: '/app', element: <Splash /> },
   { path: '/onboarding', element: <Onboarding /> },
   { path: '/login', element: <GuestOnly role="user" to="/home"><Login /></GuestOnly> }, // after a successful login → /home
+  { path: '/legal/:slug', element: <Legal /> }, // Terms / Privacy from Sign up: in-app screen, no sign-in needed
   {
     element: <Protected role="user" fallback={<AppBootSkeleton />}><AppShell /></Protected>, // the app requires sign-in: everything after login lives here
     children: [

@@ -18,6 +18,9 @@ const DEFAULTS = {
   emailField: 'optional', highlights: [],
 };
 const RESEND_SECONDS = 30;
+// The half-filled sign-up form survives a trip to Terms / Privacy (/legal/…) and back
+const DRAFT_KEY = 'lt_signup_draft';
+const readDraft = () => { try { return JSON.parse(sessionStorage.getItem(DRAFT_KEY)); } catch { return null; } };
 
 function Field({ id, label, error, children }) {
   return (
@@ -45,10 +48,13 @@ export default function Login() {
   const useWelcome = true; // the app always opens on the welcome screen
 
   const signupOpen = feature('customerRegistration');
-  const [chosen, setMode] = useState(sp.get('tab') === 'signup' ? 'signup' : 'login');
+  const [draft] = useState(readDraft);
+  useEffect(() => { try { sessionStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ } }, []); // used once
+  const [chosen, setMode] = useState(draft || sp.get('tab') === 'signup' ? 'signup' : 'login');
   const mode = signupOpen ? chosen : 'login'; // Toggle management can close new sign-ups
-  const [view, setView] = useState(sp.get('tab') ? 'form' : 'welcome'); // welcome → form → otp
-  const [form, setForm] = useState({ name: '', phone: '', email: '', agree: false });
+  const [view, setView] = useState(draft || sp.get('tab') ? 'form' : 'welcome'); // welcome → form → otp
+  const [form, setForm] = useState(draft || { name: '', phone: '', email: '', agree: false });
+  const keepDraft = () => { try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(form)); } catch { /* storage unavailable */ } };
   const [otp, setOtp] = useState('');
   const [devOtp, setDevOtp] = useState('');
   const [busy, setBusy] = useState(false);
@@ -195,7 +201,7 @@ export default function Login() {
                   <div>
                     <label className="flex cursor-pointer items-start gap-2.5 text-sm text-muted">
                       <input type="checkbox" checked={form.agree} onChange={set('agree')} className="mt-0.5 h-[18px] w-[18px] flex-none" />
-                      <span>I agree to the <Link to="/p/terms-and-conditions" className="font-semibold text-primary underline">Terms</Link> and <Link to="/p/privacy-policy" className="font-semibold text-primary underline">Privacy Policy</Link>.</span>
+                      <span>I agree to the <Link to="/legal/terms-and-conditions" onClick={keepDraft} className="font-semibold text-primary underline">Terms</Link> and <Link to="/legal/privacy-policy" onClick={keepDraft} className="font-semibold text-primary underline">Privacy Policy</Link>.</span>
                     </label>
                     {fieldErr.agree && <p className="field-error animate-fade-up">{fieldErr.agree}</p>}
                   </div>

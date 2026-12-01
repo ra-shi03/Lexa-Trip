@@ -1,19 +1,22 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
-import { Button } from '@/components/ui';
+import { Navigate, useNavigate } from 'react-router';
+import { Button, Skeleton } from '@/components/ui';
 import { useSettings } from '@/context/SettingsContext';
 import { useAuth } from '@/context/AuthContext';
 import { cx } from '@/lib/format';
 
 /** First-launch walkthrough — slides (image/title/text) are managed in Admin → Mobile app. */
 export default function Onboarding() {
-  const { app } = useSettings();
+  const { app, loading } = useSettings();
   const { user } = useAuth();
   const slides = (app?.onboarding?.slides || []).filter((s) => s.title || s.image);
   const [i, setI] = useState(0);
   const navigate = useNavigate();
-  const finish = () => { try { localStorage.setItem('lt_onboarded', '1'); } catch { /* ignore */ } navigate(user ? '/home' : '/login', { replace: true }); };
-  if (!slides.length) { finish(); return null; }
+  const exit = user ? '/home' : '/login';
+  const finish = () => { try { localStorage.setItem('lt_onboarded', '1'); } catch { /* ignore */ } navigate(exit, { replace: true }); };
+  // opened directly (/onboarding): the slides arrive with the settings — wait for them instead of skipping to login
+  if (loading) return <OnboardingSkeleton />;
+  if (!slides.length) return <Navigate to={exit} replace />;
   const s = slides[i];
   const last = i === slides.length - 1;
   return (
@@ -28,6 +31,22 @@ export default function Onboarding() {
         <p key={`t${i}`} className="animate-fade-up mt-2 min-h-[3rem] text-muted">{s.text}</p>
         <div className="my-5 flex justify-center gap-1.5">{slides.map((_, n) => <span key={n} className={cx('h-1.5 rounded-full transition-all', n === i ? 'w-7 bg-primary' : 'w-1.5 bg-line')} />)}</div>
         <Button size="lg" block onClick={() => (last ? finish() : setI(i + 1))}>{last ? 'Get started' : 'Next'}</Button>
+      </div>
+    </div>
+  );
+}
+
+/** Same shape as the walkthrough: full image, title, text, dots, button */
+function OnboardingSkeleton() {
+  return (
+    <div className="app-frame flex flex-col" aria-busy="true" aria-label="Loading">
+      <Skeleton className="flex-1 rounded-none" />
+      <div className="safe-bottom flex flex-col items-center px-6 pb-8 pt-4">
+        <Skeleton className="h-7 w-2/3" />
+        <Skeleton className="mt-3 h-4 w-5/6" />
+        <Skeleton className="mt-2 h-4 w-1/2" />
+        <Skeleton className="my-5 h-1.5 w-16" />
+        <Skeleton className="h-12 w-full rounded-brand" />
       </div>
     </div>
   );

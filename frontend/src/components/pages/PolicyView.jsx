@@ -34,8 +34,11 @@ function split(html = '') {
 
 const smooth = () => (window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
 
-/** Terms, privacy, refund, cancellation, contact… on the website and in the app */
-export function PolicyView({ page, slug }) {
+/**
+ * Terms, privacy, refund, cancellation, contact… on the website and in the app.
+ * `base` = where sibling policy pages live (/p, or /legal for the signed-out app screens); `support` hides the support-ticket button.
+ */
+export function PolicyView({ page, slug, base = '/p', support = true }) {
   const { feature } = useSettings();
   const navigate = useNavigate();
   const { intro, sections, words } = useMemo(() => split(page.content), [page.content]);
@@ -72,7 +75,7 @@ export function PolicyView({ page, slug }) {
   // links written inside the page open inside the site / app instead of reloading it
   const follow = (e) => {
     const href = e.target.closest('a')?.getAttribute('href');
-    if (href?.startsWith('/') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); navigate(href); window.scrollTo(0, 0); }
+    if (href?.startsWith('/') && !e.metaKey && !e.ctrlKey) { e.preventDefault(); navigate(href.startsWith('/p/') ? base + href.slice(2) : href); window.scrollTo(0, 0); }
   };
 
   const contents = (
@@ -140,13 +143,13 @@ export function PolicyView({ page, slug }) {
             <p className="font-extrabold">Related pages</p>
             <div className="mt-2 divide-y divide-line">
               {PAGES.filter(([key]) => key !== slug).map(([key, label, PageIcon]) => (
-                <Link key={key} to={`/p/${key}`} onClick={() => window.scrollTo(0, 0)} className="flex items-center gap-3 py-3 text-sm font-semibold transition hover:text-primary">
+                <Link key={key} to={`${base}/${key}`} onClick={() => window.scrollTo(0, 0)} className="flex items-center gap-3 py-3 text-sm font-semibold transition hover:text-primary">
                   <span className="grid h-9 w-9 flex-none place-items-center rounded-xl bg-primary-soft text-primary"><PageIcon size={17} /></span>
                   <span className="flex-1">{label}</span><ChevronRight size={17} className="text-muted" />
                 </Link>
               ))}
             </div>
-            {feature('supportTickets') && <Button block variant="outline" icon={LifeBuoy} className="mt-3" to="/account/support">Ask our support team</Button>}
+            {support && feature('supportTickets') && <Button block variant="outline" icon={LifeBuoy} className="mt-3" to="/account/support">Ask our support team</Button>}
           </aside>
         </article>
       </div>

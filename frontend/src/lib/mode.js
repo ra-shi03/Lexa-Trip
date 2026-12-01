@@ -5,6 +5,8 @@
  * App mode is on when: built/served with VITE_APP_MODE=true (`npm run dev:app`), the page runs as an installed
  * PWA (standalone), or the user opened /app (remembered for deep links like /home). Opening / always gives the website. Panels (/admin, /vendor) are never in app mode.
  */
+const APP_ONLY = ['/onboarding', '/legal']; // routes that exist only in app/AppRouter.jsx
+
 export function isAppMode() {
   try {
     const p = window.location.pathname;
@@ -14,7 +16,8 @@ export function isAppMode() {
       || window.navigator.standalone === true; // dedicated app build / installed PWA
     if (forced) return true;
     // Address decides the experience: "/" = website, "/app" = customer app. Other paths keep the last choice.
-    if (p === '/app' || p === '/app/') { localStorage.setItem('lt_mode', 'app'); return true; }
+    // /app and the app-only screens (onboarding, in-app Terms/Privacy) always open the app — the website has no such pages
+    if (p === '/app' || p === '/app/' || APP_ONLY.some((x) => p === x || p.startsWith(`${x}/`))) { localStorage.setItem('lt_mode', 'app'); return true; }
     if (p === '/' || p === '/web') { localStorage.removeItem('lt_mode'); return false; }
     return localStorage.getItem('lt_mode') === 'app';
   } catch { return false; }
