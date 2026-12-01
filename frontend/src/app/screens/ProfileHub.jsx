@@ -27,7 +27,12 @@ export default function ProfileHub() {
   const { data: pages } = useApi(() => api.get('/public/pages'), [], { live: 'content' });
   const legalIcon = { 'terms-and-conditions': FileText, 'privacy-policy': ShieldCheck };
 
-  const signOut = () => { logout('user'); try { sessionStorage.removeItem('lt_splash'); } catch { /* ignore */ } navigate('/app', { replace: true }); };
+  // Signing out here, while /profile is still mounted, makes its sign-in guard redirect to /login?next=/profile and
+  // the next login lands back on Profile. So only leave: the start screen (Splash) ends the session once it is shown.
+  const signOut = () => {
+    try { sessionStorage.removeItem('lt_splash'); } catch { /* ignore */ }
+    navigate('/app', { replace: true, state: { signOut: true } });
+  };
   const deleteAccount = async () => {
     setDeleting(true);
     try { await api.del('/me/account'); toast.success('Your account has been deleted'); setConfirmDel(false); signOut(); }

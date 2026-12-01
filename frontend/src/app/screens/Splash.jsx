@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Navigate, useNavigate } from 'react-router';
+import { Navigate, useLocation, useNavigate } from 'react-router';
 import { useSettings } from '@/context/SettingsContext';
 import { useAuth } from '@/context/AuthContext';
 
@@ -9,13 +9,17 @@ const mark = (k, v = '1') => { try { sessionStorage.setItem(k, v); } catch { /* 
 /** App launch: dynamic logo on admin-configured background → onboarding (first run) → home. */
 export default function Splash() {
   const { brand, app, loading } = useSettings();
-  const { user, ready } = useAuth();
+  const { user, ready, logout } = useAuth();
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const signingOut = Boolean(state?.signOut); // sent here by Profile → Sign out
+  // end the session only now that no signed-in screen is mounted (see ProfileHub signOut)
+  useEffect(() => { if (signingOut) logout('user'); }, [signingOut, logout]);
   const splash = app?.splash || {};
   const already = seen('lt_splash');
 
   useEffect(() => {
-    if (already || loading || !ready.user) return undefined;
+    if (already || loading || !ready.user || (signingOut && user)) return undefined;
     const t = setTimeout(() => {
       mark('lt_splash');
       const slides = app?.onboarding?.slides?.filter((s) => s.title || s.image) || [];
@@ -24,7 +28,7 @@ export default function Splash() {
       navigate(needsOnboarding ? '/onboarding' : user ? '/home' : '/login', { replace: true });
     }, (splash.seconds || 1.8) * 1000);
     return () => clearTimeout(t);
-  }, [already, loading, ready.user, user, app, navigate, splash.seconds]);
+  }, [already, loading, ready.user, user, app, navigate, splash.seconds, signingOut]);
 
   if (already) return <Navigate to={user ? '/home' : '/login'} replace />;
   return (

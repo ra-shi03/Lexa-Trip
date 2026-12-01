@@ -58,3 +58,35 @@ body { overscroll-behavior-y: none; }
 body:has(.app-home) { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 body:has(.app-home) :is(input, textarea) { -webkit-user-select: text; user-select: text; }
 body:has(.app-home) :is(img, a) { -webkit-user-drag: none; }
+
+/* ── Floating bottom nav with sliding indicator (AppShell) ──
+   --n = number of tabs, --i = active index. The indicator's ring is the bar's own colour, so it reads as a bump rising out of the bar. */
+.float-nav {
+  position: fixed; z-index: 40; left: 50%; bottom: calc(12px + env(safe-area-inset-bottom));
+  width: min(calc(100% - 24px), 456px); transform: translateX(-50%);
+  height: 62px; border-radius: 24px; background: var(--lt-card);
+  box-shadow: 0 12px 32px rgb(20 33 61 / .16), 0 2px 6px rgb(20 33 61 / .06);
+}
+.float-nav ul { position: relative; display: grid; grid-template-columns: repeat(var(--n), 1fr); height: 100%; }
+.float-nav-indicator {
+  position: absolute; top: -19px; width: 46px; height: 46px; border-radius: 50%;
+  left: calc((100% / var(--n)) * (var(--i) + .5) - 23px);
+  background: var(--lt-primary); border: 4px solid var(--lt-card);
+  box-shadow: 0 -6px 14px rgb(20 33 61 / .08), 0 8px 16px color-mix(in srgb, var(--lt-primary) 30%, transparent);
+  transition: left .55s cubic-bezier(.3, 1.4, .5, 1);
+}
+.float-nav-item {
+  position: relative; display: flex; height: 100%; flex-direction: column; align-items: center; justify-content: center;
+  color: var(--lt-muted); -webkit-tap-highlight-color: transparent;
+}
+.float-nav-icon { display: grid; place-items: center; transition: transform .5s cubic-bezier(.3, 1.4, .5, 1), color .3s; }
+.float-nav-label {
+  position: absolute; bottom: 9px; font-size: 11px; font-weight: 700; letter-spacing: .01em; color: var(--lt-text);
+  opacity: 0; transform: translateY(8px); transition: opacity .3s, transform .4s;
+}
+.float-nav-item.is-active .float-nav-icon { transform: translateY(-23px); color: #fff; }
+.float-nav-item.is-active .float-nav-label { opacity: 1; transform: none; transition-delay: .12s; }
+.float-nav-item:not(.is-active):active .float-nav-icon { transform: scale(.88); }
+@media (prefers-reduced-motion: reduce) {
+  .float-nav-indicator, .float-nav-icon, .float-nav-label { transition: none !important; }
+}

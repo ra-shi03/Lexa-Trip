@@ -2,14 +2,14 @@ import { useState } from 'react';
 import { VoucherSeller } from '@/components/pages/CompanyInfo';
 import { InvoicePrint } from '@/components/stay/InvoicePrint';
 import { Link, useParams, useSearchParams, useNavigate } from 'react-router';
-import { CheckCircle2, Printer, MapPin, Calendar, Users, Phone, Mail, Bus, Plane, LifeBuoy, ArrowLeft, Star } from 'lucide-react';
+import { Printer, MapPin, Calendar, Users, Phone, Mail, Bus, Plane, LifeBuoy, ArrowLeft, Star } from 'lucide-react';
 import { Container } from '../Container';
 import { PriceBreakdown } from '@/components/stay/StayComponents';
 import { PaymentStep } from '@/components/travel/PaymentStep';
-import { Button, StatusBadge, ErrorState, ConfirmDialog, Img, Badge } from '@/components/ui';
+import { Button, StatusBadge, ErrorState, Img, Badge } from '@/components/ui';
+import { BookingSuccessPopup, CancelPopup } from '@/components/travel/BookingPopups';
 import { useApi } from '@/hooks/useApi';
 import { api } from '@/lib/api';
-import { useToast } from '@/context/ToastContext';
 import { useSettings } from '@/context/SettingsContext';
 import { BookingSkeleton } from '../Skeletons';
 import { ReviewSheet, MyReview } from '@/components/stay/Reviews';
@@ -19,12 +19,10 @@ import { dateFull, dateTime, time, duration, money, plural, titleCase } from '@/
 export default function BookingDetail() {
   const { id } = useParams();
   const [sp] = useSearchParams();
-  const toast = useToast();
   const { brand, feature } = useSettings();
   const { data: b, loading, error, reload, setData } = useApi(() => api.get(`/me/bookings/${id}`), [id]);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [preview, setPreview] = useState(null);
-  const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
   const [rateOpen, setRateOpen] = useState(false);
 
@@ -39,10 +37,8 @@ export default function BookingDetail() {
     try { const { data } = await api.get(`/me/bookings/${id}/cancellation-preview`); setPreview(data); } catch { setPreview(null); }
     setCancelOpen(true);
   };
-  const doCancel = async (reason) => {
-    setBusy(true);
-    try { const { data } = await api.post(`/me/bookings/${id}/cancel`, { reason }); setData(data); setCancelOpen(false); toast.success('Booking cancelled'); } catch (e) { toast.error(e); } finally { setBusy(false); }
-  };
+  // ?new=1 (just paid) opens the celebration once; closing it drops the flag so a refresh doesn't repeat it
+  const closeNew = () => navigate({ search: '' }, { replace: true });
 
   /** Prints the A4 invoice only; the file name of "Save as PDF" follows the document title. */
   const printInvoice = () => {
@@ -57,13 +53,7 @@ export default function BookingDetail() {
       <title>{`Booking ${b.bookingCode} | LexaTrip`}</title>
       <Link to="/account/trips" className="mb-4 inline-flex items-center gap-1.5 text-sm font-semibold text-muted hover:text-ink print:hidden"><ArrowLeft size={16} />My trips</Link>
 
-      {isNew && (
-        <div className="animate-fade-up mb-6 flex flex-col items-center rounded-[22px] bg-success/10 p-8 text-center">
-          <CheckCircle2 size={52} className="text-success" />
-          <h1 className="mt-3 text-2xl font-extrabold">{b.status === 'pending_approval' ? 'Booking request received!' : 'Booking confirmed!'}</h1>
-          <p className="mt-1 text-sm text-muted">{b.status === 'pending_approval' ? 'The property will confirm shortly. You’ll be notified.' : `Your voucher has been sent to ${b.primaryGuest?.email}.`}</p>
-        </div>
-      )}
+      <BookingSuccessPopup booking={b} open={Boolean(isNew)} onClose={closeNew} />
 
       {b.status === 'pending_payment' && (
         <div className="card card-pad mb-6"><h2 className="mb-4 font-extrabold">Complete your payment</h2><PaymentStep booking={b} onPaid={(nb) => setData(nb)} /></div>
@@ -126,17 +116,7 @@ export default function BookingDetail() {
         {canCancel && <Button variant="ghost" className="text-danger" onClick={openCancel}>Cancel booking</Button>}
       </div>
 
-      <ConfirmDialog
-        open={cancelOpen}
-        onClose={() => setCancelOpen(false)}
-        onConfirm={doCancel}
-        loading={busy}
-        title="Cancel this booking?"
-        message={preview?.refundAmount !== undefined ? `As per the cancellation policy you’ll receive a refund of ${money(preview.refundAmount, true)}${preview.penaltyAmount ? ` (cancellation charge ${money(preview.penaltyAmount, true)})` : ''}.` : preview?.note || 'Refund will be calculated as per the fare rules.'}
-        confirmLabel="Cancel booking"
-        withReason
-        reasonLabel="Why are you cancelling?"
-      />
+      <CancelPopup open={cancelOpen} booking={b} preview={preview} onClose={() => setCancelOpen(false)} onCancelled={(nb) => setData(nb)} />
       <ReviewSheet booking={canReview && (rateOpen || sp.get('review')) ? b : null} onClose={() => { setRateOpen(false); if (sp.get('review')) navigate({ search: '' }, { replace: true }); }} onDone={reload} />
       <InvoicePrint booking={b} />
       {b.review && <MyReview review={b.review} />}

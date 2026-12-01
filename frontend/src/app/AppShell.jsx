@@ -35,7 +35,7 @@ export function AppShell() {
   ].filter(Boolean);
 
   return (
-    <div className={cx('app-frame', isRoot ? 'pb-24' : 'pb-8')}>
+    <div className={cx('app-frame', isRoot ? 'pb-32' : 'pb-8')}>
       {pathname !== '/home' && (
         <header className="pt-safe sticky top-0 z-30 flex h-16 items-center gap-2 border-b border-line bg-bg/95 px-3 backdrop-blur">
           <button onClick={() => (isRoot || window.history.length <= 1 ? navigate('/home') : navigate(-1))} className="grid h-10 w-10 flex-none place-items-center rounded-full bg-surface text-ink transition hover:bg-line active:scale-90" aria-label="Back"><ArrowLeft size={20} /></button>
@@ -44,17 +44,22 @@ export function AppShell() {
         </header>
       )}
       <main><Outlet /></main>
-      {isRoot && <nav className="safe-bottom fixed bottom-0 left-1/2 z-40 w-full max-w-[480px] -translate-x-1/2 border-t border-line bg-bg/95 backdrop-blur" aria-label="App navigation">
-        <ul className="grid" style={{ gridTemplateColumns: `repeat(${tabs.length}, 1fr)` }}>
-          {tabs.map((t) => (
-            <li key={t.to}>
-              <NavLink to={t.to} className={({ isActive }) => cx('flex h-16 flex-col items-center justify-center gap-1 text-xs font-semibold transition', isActive ? 'text-primary' : 'text-muted')}>
-                {({ isActive }) => (<><span className={cx('grid h-7 w-12 place-items-center rounded-full transition', isActive && 'bg-primary-soft')}><t.icon size={20} /></span>{t.label}</>)}
-              </NavLink>
-            </li>
-          ))}
-        </ul>
-      </nav>}
+      {isRoot && (
+        // Floating tab bar: a circle indicator slides to the active tab, the active icon rises into it (app.css .float-nav)
+        <nav className="float-nav" aria-label="App navigation" style={{ '--n': tabs.length, '--i': Math.max(0, tabs.findIndex((t) => pathname === t.to)) }}>
+          <span className="float-nav-indicator" aria-hidden="true" />
+          <ul>
+            {tabs.map((t) => (
+              <li key={t.to}>
+                <NavLink to={t.to} className={({ isActive }) => cx('float-nav-item', isActive && 'is-active')}>
+                  <span className="float-nav-icon"><t.icon size={19} strokeWidth={2.1} /></span>
+                  <span className="float-nav-label">{t.label}</span>
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
     </div>
   );
 }

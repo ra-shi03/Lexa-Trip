@@ -13,6 +13,7 @@ import { money, platformHour } from '@/lib/format';
 import { visibleServices, linkOn } from '@/lib/quickServices';
 import { dealEnds } from '@/lib/deals';
 import { QuickServicesSkeleton, PropertyCardSkeleton } from '../Skeletons';
+import { ReviewPrompt } from '@/components/stay/ReviewPrompt';
 
 const Head = ({ title, link }) => (
   <div className="mb-3 flex items-end justify-between px-4"><h2 className="text-lg font-extrabold">{title}</h2>{link && <Link to={link} className="flex items-center gap-1 text-sm font-bold text-primary">See all <ArrowRight size={14} /></Link>}</div>
@@ -99,6 +100,7 @@ export default function AppHome() {
 
   return (
     <div className="app-home pb-6">
+      {user && <ReviewPrompt />}
       <section className="relative isolate overflow-hidden rounded-b-[32px] bg-secondary pb-6 text-white">
         {slides.length > 0 && <HeroSlider captions={false} fade={false} slides={slides} overlay={hero.overlayOpacity ?? 0.6} seconds={hero.autoplaySeconds || 6} />}
         <div className="pt-safe relative px-4 pt-6">

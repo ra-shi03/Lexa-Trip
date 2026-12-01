@@ -252,3 +252,31 @@ select.input { appearance: none; padding-right: 2.2rem; background-image: url("d
   .inv-pay { margin-top: 10px; font-size: 9.5pt; }
   .inv-foot { margin-top: 18px; padding-top: 8px; border-top: 1px solid #e3e6ec; font-size: 8.5pt; color: #5b6478; text-align: center; }
 }
+
+/* ── Interactive popups (components/ui/Popup.jsx): springy entrance, quick exit, success burst ── */
+@keyframes popup-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes popup-in { 0% { opacity: 0; transform: translateY(48px) scale(.94); } 60% { opacity: 1; transform: translateY(-6px) scale(1.01); } 100% { transform: none; } }
+@keyframes popup-out { to { opacity: 0; transform: translateY(36px) scale(.96); } }
+.popup-backdrop { animation: popup-fade .25s ease both; }
+.popup-panel { animation: popup-in .5s cubic-bezier(.2, .9, .3, 1.15) both; transition: transform .25s ease; }
+.popup-root.is-leaving .popup-backdrop { animation: popup-fade .22s ease reverse both; }
+.popup-root.is-leaving .popup-panel { animation: popup-out .22s ease-in both; }
+/* children that should cascade in after the card lands: give them .stagger (+ style --i) */
+@keyframes stagger-in { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+.stagger { animation: stagger-in .4s ease both; animation-delay: calc(220ms + var(--i, 0) * 70ms); }
+@keyframes burst-ring { 0% { transform: scale(.3); opacity: 0; } 55% { transform: scale(1.12); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+@keyframes confetti { 0% { opacity: 0; transform: rotate(var(--a)) translateY(0) scale(.4); } 25% { opacity: 1; } 100% { opacity: 0; transform: rotate(var(--a)) translateY(calc(var(--d) * -1)) scale(1); } }
+.burst-ring { animation: burst-ring .55s cubic-bezier(.2, .9, .3, 1.3) both; }
+.burst-circle { stroke-dasharray: 151; stroke-dashoffset: 151; animation: draw .5s .15s ease-out forwards; }
+.burst-check { stroke-dasharray: 36; stroke-dashoffset: 36; animation: draw .35s .55s ease-out forwards; }
+.success-burst .confetti { position: absolute; left: 50%; top: 50%; width: 7px; height: 11px; margin: -5px 0 0 -3px; border-radius: 2px; background: var(--c); opacity: 0; animation: confetti .9s ease-out both; }
+.success-burst .confetti:nth-child(even) { width: 8px; height: 8px; border-radius: 50%; }
+/* a star that bounces when chosen (review popup) */
+@keyframes star-bounce { 0% { transform: scale(1); } 35% { transform: scale(1.4) rotate(-8deg); } 70% { transform: scale(.92); } 100% { transform: scale(1); } }
+.star-bounce { animation: star-bounce .45s ease; }
+@media (prefers-reduced-motion: reduce) {
+  .popup-backdrop, .popup-panel, .popup-root.is-leaving .popup-panel, .stagger, .burst-ring, .star-bounce, .success-burst .confetti { animation: none !important; }
+  .success-burst .confetti { display: none; }
+  .burst-circle, .burst-check { animation: none !important; stroke-dashoffset: 0; }
+}

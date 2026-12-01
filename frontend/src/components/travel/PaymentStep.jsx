@@ -6,6 +6,7 @@ import { useToast } from '../../context/ToastContext';
 import { useSettings } from '../../context/SettingsContext';
 import { Button, Alert } from '../ui';
 import { money, cx } from '../../lib/format';
+import { PaymentFailedPopup, HoldExpiredPopup } from './BookingPopups';
 
 const METHODS = { upi: ['UPI', Smartphone, 'GPay, PhonePe, Paytm & more'], card: ['Credit / Debit card', CreditCard, 'Visa, Mastercard, RuPay'], netbanking: ['Net banking', Landmark, 'All major banks'], wallet: ['Wallets', Wallet, 'Paytm, Amazon Pay'] };
 
@@ -42,6 +43,8 @@ export function PaymentStep({ booking, onPaid }) {
   const [left, setLeft] = useState(null);
   const toast = useToast();
   const navigate = useNavigate();
+  const [failed, setFailed] = useState(null); // message → "payment didn't go through" popup
+  const [expiredSeen, setExpiredSeen] = useState(false);
 
   useEffect(() => {
     if (online) api.post('/me/payments/order', { bookingId: booking._id }).then(({ data }) => setOrder(data)).catch((e) => toast.error(e));
@@ -91,22 +94,26 @@ export function PaymentStep({ booking, onPaid }) {
             try {
               const { data } = await api.post('/me/payments/verify', { orderId: resp.razorpay_order_id, paymentId: resp.razorpay_payment_id, signature: resp.razorpay_signature, method });
               done(data);
-            } catch (e) { toast.error(e); }
+            } catch (e) { setFailed(e.message); setBusy(false); }
           },
           modal: { ondismiss: () => setBusy(false) },
         });
+        rzp.on('payment.failed', (resp) => { setFailed(resp?.error?.description || 'The bank declined this payment. No money was deducted.'); setBusy(false); });
         rzp.open();
         return;
       }
     } catch (e) {
-      toast.error(e);
+      if (!e.silent) setFailed(e.message || 'Payment failed — no money was deducted.');
     }
     setBusy(false);
   };
 
   const expired = left === 0;
+  const restart = () => navigate(booking.type === 'bus' ? '/bus' : booking.type === 'flight' ? '/flights' : '/search', { replace: true });
   return (
     <div className="space-y-5">
+      <PaymentFailedPopup open={Boolean(failed)} message={failed} onClose={() => setFailed(null)} onRetry={() => { setFailed(null); pay('success'); }} />
+      <HoldExpiredPopup open={expired && !expiredSeen} onClose={() => setExpiredSeen(true)} onRestart={restart} />
       {left !== null && (
         <div className={cx('flex items-center gap-2 rounded-brand px-4 py-3 text-sm font-semibold', expired ? 'bg-danger/10 text-danger' : 'bg-warning/10 text-warning')}>
           <Clock size={17} />
