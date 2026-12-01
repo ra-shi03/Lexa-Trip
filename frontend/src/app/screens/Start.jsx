@@ -2,13 +2,11 @@ import { useEffect } from 'react';
 import { Navigate, useLocation } from 'react-router';
 import { useSettings } from '@/context/SettingsContext';
 import { useAuth } from '@/context/AuthContext';
-import { OnboardingSkeleton, ONBOARDING_SEEN } from './Onboarding';
-
-const seen = () => { try { return sessionStorage.getItem(ONBOARDING_SEEN); } catch { return null; } };
+import { OnboardingSkeleton } from './Onboarding';
 
 /**
- * /app — the app's start route (no splash screen). Signed out → Onboarding (once per session, when enabled with slides)
- * → Login → Home. Signed in → Home.
+ * /app — the app's start route (no splash screen). Signed out (new guest, or after sign out) → Onboarding → Login → Home,
+ * every time /app is opened. Signed in → Home. (Onboarding switched off / no slides → Login.)
  * Sign out also lands here ({ state: { signOut: true } }) and the session ends only now, when no signed-in screen is
  * mounted — ending it on /profile made that screen's guard redirect to /login?next=/profile.
  */
@@ -22,6 +20,6 @@ export default function Start() {
   if (loading || !ready.user || (signingOut && user)) return <OnboardingSkeleton />;
   if (user) return <Navigate to="/home" replace />;
   const slides = (app?.onboarding?.slides || []).filter((s) => s.title || s.image);
-  const onboarding = app?.onboarding?.enabled !== false && slides.length > 0 && !seen();
+  const onboarding = app?.onboarding?.enabled !== false && slides.length > 0;
   return <Navigate to={onboarding ? '/onboarding' : '/login'} replace />;
 }

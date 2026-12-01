@@ -30,7 +30,6 @@ export default function ProfileHub() {
   // Signing out here, while /profile is still mounted, makes its sign-in guard redirect to /login?next=/profile and
   // the next login lands back on Profile. So only leave: the start route (/app, Start.jsx) ends the session.
   const signOut = () => {
-    try { sessionStorage.removeItem('lt_onboarding_seen'); } catch { /* ignore */ } // show onboarding again after sign out
     navigate('/app', { replace: true, state: { signOut: true } });
   };
   const deleteAccount = async () => {
