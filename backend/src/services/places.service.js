@@ -86,3 +86,50 @@ export async function reverseGeocode(lat, lng) {
     pincode: pick(c, 'postal_code') || pincodesOf(results)[0] || '',
   };
 }
+
+/**
+ * App header "current location": area + city + state for a device position.
+ * Google's most precise result is often a street number / plus code / shop, and its own "locality" can be a
+ * neighbourhood ("vijaynagar"), so each part comes from the result of that TYPE: city = the `locality` result,
+ * area = the most precise sublocality / neighbourhood result (never the street or house).
+ */
+const AREA_TYPES = ['sublocality_level_1', 'neighborhood', 'sublocality_level_2', 'sublocality'];
+const cap = (s = '') => (s && s === s.toLowerCase() ? s.replace(/\b\w/g, (c) => c.toUpperCase()) : s);
+
+export async function currentPlace(lat, lng) {
+  const results = await geocode({ latlng: `${lat},${lng}` });
+  if (!results.length) throw new ApiError(404, 'No address found for this location');
+  const named = (types) => results.find((r) => types.some((t) => r.types?.includes(t)))?.address_components?.[0]?.long_name || '';
+  const best = results.find((r) => !r.types?.includes('plus_code')) || results[0];
+  const c = best.address_components || [];
+  const city = cap(named(['locality']) || pick(c, 'locality', 'administrative_area_level_3', 'administrative_area_level_2'));
+  const state = pick(c, 'administrative_area_level_1') || named(['administrative_area_level_1']);
+  let area = '';
+  for (const type of AREA_TYPES) { area = named([type]) || pick(c, type); if (area) break; }
+  area = cap(area);
+  if (area && city && area.toLowerCase().replace(/\s/g, '') === city.toLowerCase().replace(/\s/g, '')) area = '';
+  return { address: streetAddress(results, city, state), area, city, state };
+}
+
+/**
+ * "121, Badi Bhamori, Vijaynagar, Indore" — the most precise house / building / street result, without country,
+ * state and PIN. Plus codes ("HMHM+QC3") and shops / landmarks (whose address isn't where the guest is) are skipped.
+ */
+const PLUS_CODE = /^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}\b/i;
+const HOUSE_TYPES = ['street_address', 'premise', 'subpremise', 'route'];
+function streetAddress(results, city, state) {
+  const hit = results.find((r) => r.types?.some((t) => HOUSE_TYPES.includes(t)) && !r.types.includes('establishment') && !r.types.includes('point_of_interest')
+    && !PLUS_CODE.test(r.address_components?.[0]?.long_name || ''));
+  if (!hit?.formatted_address) return '';
+  const drop = new Set(['india', (state || '').toLowerCase()]);
+  const seen = new Set();
+  const parts = hit.formatted_address.split(',')
+    .map((x) => x.trim().replace(/\s*\b\d{6}\b$/, '').trim()) // "Madhya Pradesh 452010" → "Madhya Pradesh"
+    .filter((x) => x && !PLUS_CODE.test(x) && !drop.has(x.toLowerCase()))
+    .map(cap)
+    .filter((x) => { const k = x.toLowerCase().replace(/\s/g, ''); if (seen.has(k)) return false; seen.add(k); return true; });
+  // "Delhi, New Delhi" → keep the city name once, at the end
+  const c = (city || '').toLowerCase();
+  const body = parts.filter((x) => x.toLowerCase() !== c && !(c && c.endsWith(x.toLowerCase()) && x.length < c.length));
+  return [...body, city].filter(Boolean).join(', ');
+}

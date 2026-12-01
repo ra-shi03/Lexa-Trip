@@ -44,7 +44,7 @@ export default function AppHome() {
   const toast = useToast();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
-  const here = useCurrentPlace(Boolean(user)); // signed in → detect the city once (cached 30 min)
+  const here = useCurrentPlace(Boolean(user)); // signed in → detect area + city (cached 10 min)
   const { data, loading } = useApi(() => api.get('/public/home'), [], { live: ['content', 'settings'] });
   const hero = cfg?.hero || {};
   // Admin → Banners (placement "home_hero") wins; otherwise fall back to the slides in Settings → Home page
@@ -113,9 +113,9 @@ export default function AppHome() {
                 <Link to={user ? '/profile' : '/login'} className="block truncate text-[13px] text-white/80">{user?.name ? `${greet}, ${user.name.split(' ')[0]} 👋` : 'Welcome 👋'}</Link>
                 {/* current city from the device (Google reverse geocoding on the server); tap to refresh */}
                 <button type="button" onClick={here.status === 'denied' ? () => toast.info('Allow location access for this site in your browser settings, then tap again.') : here.refresh}
-                  aria-label={here.label ? `Your location: ${here.label}. Tap to refresh` : 'Use my location'} className="mt-0.5 flex max-w-full items-center gap-1 text-sm font-bold transition active:scale-95">
-                  {here.status === 'locating' ? <LocateFixed size={14} className="flex-none animate-pulse" /> : <MapPin size={14} className="flex-none" />}
-                  <span className="truncate">{here.status === 'locating' && !here.label ? 'Locating…' : here.label || hero.locationLabel || 'All India'}</span>
+                  title={here.full || undefined} aria-label={here.full ? `Your location: ${here.full}. Tap to refresh` : 'Use my location'} className="mt-0.5 flex max-w-full items-start gap-1 text-left text-[13px] font-bold leading-snug transition active:scale-95">
+                  {here.status === 'locating' ? <LocateFixed size={14} className="mt-0.5 flex-none animate-pulse" /> : <MapPin size={14} className="mt-0.5 flex-none" />}
+                  <span className="line-clamp-2 break-words">{here.status === 'locating' && !here.label ? 'Locating…' : here.label || hero.locationLabel || 'All India'}</span>
                 </button>
               </span>
             </div>
