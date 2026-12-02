@@ -71,17 +71,18 @@ export default function PropertyDetail() {
   // Meal filter: only the meal plans this stay actually sells are offered
   const planMeal = (r) => r.ratePlan.mealPlan || data?.rooms?.find((x) => String(x._id) === String(r.roomTypeId))?.ratePlans?.find((x) => x.code === r.ratePlan.code)?.mealPlan || 'EP';
   const sold = new Set((data?.rooms || []).flatMap((rt) => (rt.ratePlans || []).filter((x) => x.isActive !== false).map((x) => x.mealPlan || 'EP')));
+  const preTax = (pr) => pr?.subTotal ?? Math.round((pr?.totalAmount || 0) - (pr?.taxes || 0) - (pr?.fees || 0));
   // cheapest bookable price per meal plan, for the selector
   const fromPrice = {};
   for (const r of rates || []) {
     if (!r.available) continue;
     const k = planMeal(r);
-    fromPrice[k] = Math.min(fromPrice[k] ?? Infinity, r.pricing.totalAmount);
+    fromPrice[k] = Math.min(fromPrice[k] ?? Infinity, preTax(r.pricing));
   }
   const activeMeal = sold.has(meal) ? meal : '';
   const shownRates = activeMeal ? rates?.filter((r) => planMeal(r) === activeMeal) : rates;
   const shownRooms = (data?.rooms || []).filter((rt) => !activeMeal || (rt.ratePlans || []).some((x) => x.isActive !== false && (x.mealPlan || 'EP') === activeMeal));
-  const cheapest = shownRates?.filter((r) => r.available).sort((a, b) => a.pricing.totalAmount - b.pricing.totalAmount)[0];
+  const cheapest = shownRates?.filter((r) => r.available).sort((a, b) => preTax(a.pricing) - preTax(b.pricing))[0];
   const saved = (user?.wishlist || []).map(String).includes(String(p._id));
 
   const book = (roomTypeId, ratePlanCode) => {
@@ -135,9 +136,15 @@ export default function PropertyDetail() {
             <p className="mt-1 flex items-start gap-1.5 text-sm text-muted"><MapPin size={15} className="mt-0.5 flex-none" /><span className="line-clamp-2">{[p.address?.line1, p.address?.area, p.address?.landmark && `Near ${p.address.landmark}`, p.address?.city?.name, stateLabel(p.address?.city?.state), p.address?.pincode].filter(Boolean).join(', ')}</span></p>
             <div className="mt-2"><RatingPill rating={p.rating} /></div>
             {/* the price, right where the guest starts reading */}
-            <button type="button" onClick={() => jump('rooms')} className="mt-3 flex items-baseline gap-2 text-left">
+            <button type="button" onClick={() => jump('rooms')} className="mt-3 flex flex-wrap items-baseline gap-2 text-left">
               {ratesLoading ? <Skeleton className="h-7 w-40" /> : cheapest ? (
-                <><span className="text-2xl font-extrabold">{money(cheapest.pricing.totalAmount)}</span><span className="text-[13px] text-muted">for {plural(cheapest.nights, 'night')} · incl. taxes</span></>
+                <>
+                  {cheapest.pricing.dealSavings > 0 && (
+                    <s className="text-sm font-semibold text-muted">{money(cheapest.pricing.preDealSubTotal || preTax(cheapest.pricing) + cheapest.pricing.dealSavings)}</s>
+                  )}
+                  <span className="text-2xl font-extrabold">{money(preTax(cheapest.pricing))}</span>
+                  <span className="text-[13px] text-muted">for {plural(cheapest.nights, 'night')} · + taxes &amp; fees</span>
+                </>
               ) : <span className="text-sm font-semibold text-danger">Not available for these dates</span>}
             </button>
           </div>
@@ -263,9 +270,14 @@ export default function PropertyDetail() {
                                 {r.available ? (
                                   <div className="mt-2.5 flex items-end justify-between gap-3 border-t border-line pt-2.5">
                                     <div>
-                                      {r.pricing.dealSavings > 0 && <p className="text-xs font-bold text-success">You save {money(r.pricing.dealSavings)}</p>}
-                                      <p className="text-xl font-extrabold leading-tight">{money(r.pricing.totalAmount)}</p>
-                                      <p className="text-[11px] text-muted">{plural(r.nights, 'night')}, incl. taxes</p>
+                                      {r.pricing.dealSavings > 0 && (
+                                        <p className="text-xs font-bold text-success">
+                                          <s className="mr-1.5 font-normal text-muted">{money(r.pricing.preDealSubTotal || preTax(r.pricing) + r.pricing.dealSavings)}</s>
+                                          You save {money(r.pricing.dealSavings)}
+                                        </p>
+                                      )}
+                                      <p className="text-xl font-extrabold leading-tight">{money(preTax(r.pricing))}</p>
+                                      <p className="text-[11px] text-muted">{plural(r.nights, 'night')} · + taxes &amp; fees</p>
                                       {r.roomsLeft <= 3 && <p className="text-xs font-bold text-danger">Only {r.roomsLeft} left</p>}
                                     </div>
                                     <Button onClick={() => book(rt._id, r.ratePlan.code)}>Book now</Button>
@@ -349,9 +361,14 @@ export default function PropertyDetail() {
           {ratesLoading ? <Skeleton className="h-12 w-full" /> : cheapest ? (
             <div className="flex items-center gap-3">
               <div className="min-w-0 flex-1 leading-tight">
-                {cheapest.pricing.dealSavings > 0 && <p className="text-[11px] font-bold text-success">You save {money(cheapest.pricing.dealSavings)}</p>}
-                <p className="text-xl font-extrabold">{money(cheapest.pricing.totalAmount)}</p>
-                <p className="truncate text-xs text-muted">{plural(cheapest.nights, 'night')} · {plural(q.rooms, 'room')} · incl. taxes</p>
+                {cheapest.pricing.dealSavings > 0 && (
+                  <p className="text-[11px] font-bold text-success">
+                    <s className="mr-1 font-normal text-muted">{money(cheapest.pricing.preDealSubTotal || preTax(cheapest.pricing) + cheapest.pricing.dealSavings)}</s>
+                    You save {money(cheapest.pricing.dealSavings)}
+                  </p>
+                )}
+                <p className="text-xl font-extrabold">{money(preTax(cheapest.pricing))}</p>
+                <p className="truncate text-xs text-muted">{plural(cheapest.nights, 'night')} · {plural(q.rooms, 'room')} · + taxes &amp; fees</p>
               </div>
               <Button size="lg" onClick={() => jump('rooms')}>Select room</Button>
             </div>

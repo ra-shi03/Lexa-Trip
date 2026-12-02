@@ -49,6 +49,7 @@ r.post('/bookings/flight', notInMaintenance, requireFeature('flights'), validate
 r.get('/bookings', bk.myBookings);
 r.get('/bookings/:id', bk.bookingDetail);
 r.get('/bookings/:id/cancellation-preview', bk.cancellationPreview);
+r.patch('/bookings/:id/offer', notInMaintenance, validate(bk.schemas.changeOffer), bk.changeOffer);
 r.post('/bookings/:id/cancel', validate(bk.schemas.cancel), bk.cancel);
 
 // Payments

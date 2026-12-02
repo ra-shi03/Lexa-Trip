@@ -11,7 +11,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { dayRange, nightsBetween, round2, toDay } from '../utils/helpers.js';
 
 import { today } from '../utils/clock.js';
-const WEEKEND = [5, 6]; // Friday & Saturday nights
+const WEEKEND = [0, 6]; // Saturday & Sunday nights
 
 function ruleMatches(rule, date) {
   if (rule.startDate && date < toDay(rule.startDate)) return false;
@@ -31,7 +31,7 @@ function applyRule(price, rule) {
  * then a live vendor deal (if any) discounts that price — the night keeps `original` + `dealId`.
  * Pass `deals` when pricing many room types of one property, to avoid one query per room type.
  */
-export async function nightlyRates(roomType, from, to, availabilityNights, deals, preloadedRules) {
+export async function nightlyRates(roomType, from, to, availabilityNights, deals, preloadedRules, skipDeals = false) {
   const dates = dayRange(from, to);
   // `preloadedRules` (active rules, priority desc) lets list pages fetch all rules in one query
   const rules = preloadedRules
@@ -52,6 +52,7 @@ export async function nightlyRates(roomType, from, to, availabilityNights, deals
     if (rule) price = applyRule(price, rule);
     return { date, amount: round2(Math.max(0, price)) };
   });
+  if (skipDeals) return base;
   const live = deals ?? (await dealsFor(roomType.property, from, to));
   return applyDealsToNights(base, roomType._id, live);
 }
@@ -109,7 +110,7 @@ export const commissionAmount = (c, base) => round2(c.type === 'flat' ? c.rate :
  * Full hotel quote — used by the property page, checkout and booking creation.
  * Never trusts client prices: everything is recomputed server-side.
  */
-export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn, checkOut, rooms = 1, adults = 2, children = 0, couponCode, userId }) {
+export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn, checkOut, rooms = 1, adults = 2, children = 0, couponCode, applyDeal = true, userId }) {
   const settings = await getSettings();
   const nights = nightsBetween(checkIn, checkOut);
   if (!(nights >= 1)) throw ApiError.badRequest('Check-out must be after check-in');
@@ -130,36 +131,51 @@ export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn
 
   const avail = (await getAvailability([roomType], checkIn, checkOut))[String(roomType._id)];
   const deals = await dealsFor(propertyId, checkIn, checkOut);
-  const nightly = await nightlyRates(roomType, checkIn, checkOut, avail.nights, deals);
+  const nightlyNoDeal = await nightlyRates(roomType, checkIn, checkOut, avail.nights, deals, undefined, true);
+  const nightlyWithDeal = applyDealsToNights(nightlyNoDeal, roomType._id, deals);
 
-  const baseAmount = round2(nightly.reduce((s, n) => s + n.amount, 0) * rooms);
-  // Vendor deal: already inside baseAmount; reported separately so every screen can show "you save"
-  const dealSavings = round2(nightly.reduce((s, n) => s + (n.original ? n.original - n.amount : 0), 0) * rooms);
-  const usedDeal = dealSavings > 0 ? deals.find((d) => nightly.some((n) => String(n.dealId) === String(d._id))) : null;
+  const preDealBaseAmount = round2(nightlyNoDeal.reduce((s, n) => s + n.amount, 0) * rooms);
+  const potentialDealSavings = round2(nightlyWithDeal.reduce((s, n) => s + (n.original ? n.original - n.amount : 0), 0) * rooms);
+  const potentialDeal = potentialDealSavings > 0 ? deals.find((d) => nightlyWithDeal.some((n) => String(n.dealId) === String(d._id))) : null;
+  const dealNightsCount = potentialDealSavings > 0 ? nightlyWithDeal.filter((n) => n.original).length : 0;
+
   const extraAdults = Math.max(0, adults - rooms * roomType.baseOccupancy);
   const extraGuestAmount = round2((extraAdults * roomType.extraAdultCharge + children * roomType.extraChildCharge) * nights);
   const mealPlanAmount = round2(
-    nightly.reduce((s, n) => {
+    nightlyNoDeal.reduce((s, n) => {
       const av = avail.nights?.find((x) => +toDay(x.date) === +toDay(n.date));
       const override = av?.planPrices?.[ratePlan.code] ?? av?.planPrices?.[ratePlan.mealPlan];
       if (override !== null && override !== undefined) {
-        const preDealBase = n.original ?? n.amount;
-        return s + (Number(override) - preDealBase);
+        return s + (Number(override) - n.amount);
       }
       return s + (ratePlan.priceAdjustment || 0);
     }, 0) * rooms,
   );
-  const subTotal = round2(baseAmount + extraGuestAmount + mealPlanAmount);
+  const preDealSubTotal = round2(preDealBaseAmount + extraGuestAmount + mealPlanAmount);
 
+  // Only 1 offer can apply per booking — customer's choice (either 1 Coupon OR the Hotel Deal, never both).
+  const cleanCoupon = couponCode ? String(couponCode).trim().toUpperCase() : '';
   let discount = 0;
   let couponError;
-  if (couponCode) {
+  let couponApplied = false;
+  if (cleanCoupon) {
     try {
-      discount = (await validateCoupon(couponCode, { service: 'hotel', amount: subTotal, userId })).discount;
+      discount = (await validateCoupon(cleanCoupon, { service: 'hotel', amount: preDealSubTotal, userId })).discount;
+      if (discount > 0) couponApplied = true;
     } catch (e) {
       couponError = e.message;
     }
   }
+
+  const useDeal = !couponApplied && applyDeal !== false && potentialDealSavings > 0;
+  const nightly = useDeal ? nightlyWithDeal : nightlyNoDeal;
+  const baseAmount = useDeal ? round2(nightlyWithDeal.reduce((s, n) => s + n.amount, 0) * rooms) : preDealBaseAmount;
+  const dealSavings = useDeal ? potentialDealSavings : 0;
+  const usedDeal = useDeal ? potentialDeal : null;
+  const dealNights = useDeal ? dealNightsCount : 0;
+  const offerType = couponApplied ? 'coupon' : useDeal ? 'deal' : 'none';
+
+  const subTotal = round2(baseAmount + extraGuestAmount + mealPlanAmount);
   const taxable = round2(subTotal - discount);
   const perRoomNight = taxable / (rooms * nights);
   const taxRate = gstRateFor(perRoomNight, settings.tax);
@@ -214,11 +230,15 @@ export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn
       baseAmount,
       dealSavings,
       deal: usedDeal ? publicDeal(usedDeal) : undefined,
-      dealNights: dealSavings > 0 ? nightly.filter((n) => n.original).length : 0,
+      dealNights,
+      availableDeal: potentialDeal ? { ...publicDeal(potentialDeal), savings: potentialDealSavings, nights: dealNightsCount } : undefined,
+      preDealSubTotal,
+      subTotal,
+      offerType,
       extraGuestAmount,
       mealPlanAmount,
       discount,
-      couponCode: discount ? String(couponCode).toUpperCase() : undefined,
+      couponCode: discount ? cleanCoupon : undefined,
       couponError,
       taxRate,
       taxes,

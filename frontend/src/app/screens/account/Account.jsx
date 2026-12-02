@@ -197,7 +197,7 @@ const TYPE_ICON = { hotel: BedDouble, bus: Bus, flight: Plane };
 export function Trips() {
   const { feature } = useSettings();
   const [tab, setTab] = useState('upcoming');
-  const { data, loading, error, reload } = useApi(() => api.get('/me/bookings', { tab }), [tab]);
+  const { data, loading, error, reload } = useApi(() => api.get('/me/bookings', { tab }), [tab], { live: 'booking' });
   const TABS = [{ value: 'upcoming', label: 'Upcoming' }, { value: 'completed', label: 'Completed' }, { value: 'cancelled', label: 'Cancelled' }];
   return (
     <div>

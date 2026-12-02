@@ -73,6 +73,7 @@ r.get('/bookings', pm.bookings);
 r.get('/bookings/:bookingId', pm.booking);
 r.post('/bookings/:bookingId/action', pm.bookingAction);
 r.get('/earnings', v.earnings);
+r.post('/payouts/request', v.requestPayout);
 r.get('/reports', pm.reports);
 
 export default r;

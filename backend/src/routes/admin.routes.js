@@ -116,7 +116,6 @@ mountCrud(r, '/faqs', crudFactory(Faq, { searchFields: ['question'], filterField
 
 // ── Reviews, support ──
 r.get('/reviews', can('reviews'), sys.reviews);
-r.patch('/reviews/:id', can('reviews'), sys.moderateReview);
 r.get('/support', can('support'), sys.tickets);
 r.post('/support/:id', can('support'), sys.replyTicket);
 

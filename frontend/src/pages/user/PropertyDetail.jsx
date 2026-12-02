@@ -33,7 +33,8 @@ export default function PropertyDetail() {
   if (error) return <ErrorState error={error} onRetry={reload} />;
 
   const images = p.images || [];
-  const cheapest = rates?.filter((r) => r.available).sort((a, b) => a.pricing.totalAmount - b.pricing.totalAmount)[0];
+  const preTax = (pr) => pr?.subTotal ?? Math.round((pr?.totalAmount || 0) - (pr?.taxes || 0) - (pr?.fees || 0));
+  const cheapest = rates?.filter((r) => r.available).sort((a, b) => preTax(a.pricing) - preTax(b.pricing))[0];
   const saved = (user?.wishlist || []).map(String).includes(String(p._id));
 
   const book = (roomTypeId, ratePlanCode) => {
@@ -135,7 +136,16 @@ export default function PropertyDetail() {
                                 </div>
                                 {r.available ? (
                                   <div className="flex items-center gap-3">
-                                    <div className="text-right"><p className="text-lg font-extrabold">{money(r.pricing.totalAmount)}</p><p className="text-[11px] text-muted">total incl. taxes</p></div>
+                                    <div className="text-right">
+                                      {r.pricing.dealSavings > 0 && (
+                                        <p className="text-xs text-muted">
+                                          <s>{money(r.pricing.preDealSubTotal || preTax(r.pricing) + r.pricing.dealSavings)}</s>{' '}
+                                          <span className="font-bold text-success">Save {money(r.pricing.dealSavings)}</span>
+                                        </p>
+                                      )}
+                                      <p className="text-lg font-extrabold">{money(preTax(r.pricing))}</p>
+                                      <p className="text-[11px] text-muted">+ taxes &amp; fees</p>
+                                    </div>
                                     <Button size="sm" onClick={() => book(rt._id, r.ratePlan.code)}>Book now</Button>
                                   </div>
                                 ) : <span className="text-sm font-semibold text-danger">{r.reason || 'Unavailable'}</span>}
@@ -204,8 +214,14 @@ export default function PropertyDetail() {
               {cheapest ? (
                 <>
                   <p className="text-xs font-semibold text-muted">Best price for your dates</p>
-                  <p className="mt-1 text-3xl font-extrabold">{money(cheapest.pricing.totalAmount)}</p>
-                  <p className="text-xs text-muted">{plural(cheapest.nights, 'night')} · {plural(q.rooms, 'room')} · taxes included</p>
+                  {cheapest.pricing.dealSavings > 0 && (
+                    <p className="mt-1 text-xs font-bold text-success">
+                      <s className="mr-1.5 font-normal text-muted">{money(cheapest.pricing.preDealSubTotal || preTax(cheapest.pricing) + cheapest.pricing.dealSavings)}</s>
+                      Offer saved {money(cheapest.pricing.dealSavings)}
+                    </p>
+                  )}
+                  <p className="mt-1 text-3xl font-extrabold">{money(preTax(cheapest.pricing))}</p>
+                  <p className="text-xs text-muted">{plural(cheapest.nights, 'night')} · {plural(q.rooms, 'room')} · + taxes &amp; fees</p>
                   <Button block className="mt-4" onClick={() => document.getElementById('rooms')?.scrollIntoView({ behavior: 'smooth' })}>See rooms</Button>
                 </>
               ) : (
@@ -215,7 +231,7 @@ export default function PropertyDetail() {
                 {p.cancellationPolicy?.type === 'free' && <li className="flex gap-2"><Check size={16} className="flex-none text-success" />Free cancellation up to {p.cancellationPolicy.freeCancellationHours}h before check-in</li>}
                 <li className="flex gap-2"><Clock size={16} className="flex-none text-primary" />Check-in {p.checkInTime} · Check-out {p.checkOutTime}</li>
                 {p.maxGuests > 0 && <li className="flex gap-2"><Users size={16} className="flex-none text-primary" />Up to {plural(p.maxGuests, 'guest')} per property</li>}
-                <li className="flex gap-2"><Check size={16} className="flex-none text-success" />Secure payment · taxes shown upfront</li>
+                <li className="flex gap-2"><Check size={16} className="flex-none text-success" />Secure payment · GST added at checkout</li>
               </ul>
             </div>
           </aside>

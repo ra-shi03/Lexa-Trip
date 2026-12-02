@@ -3,6 +3,7 @@ import Vendor from '../models/Vendor.js';
 import ReconciliationRun from '../models/ReconciliationRun.js';
 import { Payment, Payout } from '../models/Finance.js';
 import { gatewayByName } from './payment/gateway.js';
+import { eligiblePayoutMatch } from './payout.service.js';
 import { confirmBooking } from './booking.service.js';
 import { round2 } from '../utils/helpers.js';
 import { ApiError } from '../utils/ApiError.js';
@@ -229,10 +230,13 @@ export async function overview() {
 export async function vendorBalances() {
   const [due, payouts] = await Promise.all([
     Booking.aggregate([
-      { $match: { type: 'hotel', payout: null, status: { $in: ['checked_out', 'completed', 'cancelled'] }, vendorPayoutAmount: { $ne: 0 } } },
+      { $match: eligiblePayoutMatch() },
       { $group: { _id: '$vendor', amount: { $sum: '$vendorPayoutAmount' }, bookings: { $sum: 1 } } },
     ]),
-    Payout.aggregate([{ $group: { _id: { vendor: '$vendor', paid: { $eq: ['$status', 'paid'] } }, amount: { $sum: '$netAmount' } } }]),
+    Payout.aggregate([
+      { $match: { status: { $ne: 'rejected' } } },
+      { $group: { _id: { vendor: '$vendor', paid: { $eq: ['$status', 'paid'] } }, amount: { $sum: '$netAmount' } } },
+    ]),
   ]);
   const rows = new Map();
   const row = (id) => rows.get(String(id)) || rows.set(String(id), { vendorId: String(id), due: 0, dueBookings: 0, pending: 0, paid: 0 }).get(String(id));

@@ -110,7 +110,7 @@ export async function planTrip(input) {
 }
 
 export async function summarizeReviews(propertyId) {
-  const reviews = await Review.find({ property: propertyId, status: 'approved' }).sort({ createdAt: -1 }).limit(40).lean();
+  const reviews = await Review.find({ property: propertyId, status: { $ne: 'rejected' } }).sort({ createdAt: -1 }).limit(40).lean();
   if (reviews.length < 3) return { summary: null, reason: 'Not enough reviews yet' };
   const avg = reviews.reduce((s, r) => s + r.rating, 0) / reviews.length;
   if (!(await aiOn('aiReviewSummary'))) {

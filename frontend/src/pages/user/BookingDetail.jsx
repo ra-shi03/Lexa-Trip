@@ -9,6 +9,7 @@ import { PaymentStep } from '../../components/travel/PaymentStep';
 import { Button, StatusBadge, PageLoader, ErrorState, ConfirmDialog, Img, Modal, Textarea, Badge } from '../../components/ui';
 import { useApi } from '../../hooks/useApi';
 import { api } from '../../lib/api';
+import { useSocket } from '../../lib/socket';
 import { useToast } from '../../context/ToastContext';
 import { useSettings } from '../../context/SettingsContext';
 import { dateFull, dateTime, time, duration, money, plural, titleCase } from '../../lib/format';
@@ -19,7 +20,8 @@ export default function BookingDetail() {
   const [sp] = useSearchParams();
   const toast = useToast();
   const { brand, feature } = useSettings();
-  const { data: b, loading, error, reload, setData } = useApi(() => api.get(`/me/bookings/${id}`), [id]);
+  const { data: b, loading, error, reload, setData } = useApi(() => api.get(`/me/bookings/${id}`), [id], { live: 'booking' });
+  useSocket('user', { 'booking:updated': (evt) => evt?.bookingId === id && reload() });
   const [cancelOpen, setCancelOpen] = useState(false);
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -112,7 +114,11 @@ export default function BookingDetail() {
               <div className="space-y-2 text-sm"><div className="flex justify-between"><span className="text-muted">Fare</span><span>{money(b.pricing.baseAmount, true)}</span></div>{b.pricing.discount > 0 && <div className="flex justify-between text-success"><span>Discount</span><span>− {money(b.pricing.discount, true)}</span></div>}<div className="flex justify-between"><span className="text-muted">Taxes</span><span>{money(b.pricing.taxes, true)}</span></div><div className="divider" /><div className="flex justify-between font-extrabold"><span>Total</span><span>{money(b.pricing.totalAmount, true)}</span></div></div>
             )}
             <p className="mt-3 text-xs text-muted">Payment: <StatusBadge status={b.paymentStatus} /></p>
-            {b.paymentMethod === 'at_property' && !['cancelled', 'failed', 'expired'].includes(b.status) && <p className="mt-2 rounded-brand bg-warning/10 px-3 py-2 text-sm font-bold">{b.paymentStatus === 'paid' ? 'Paid at the property' : `Pay ${money(b.pricing.totalAmount, true)} at the property`}</p>}
+            {b.paymentMethod === 'at_property' && !['cancelled', 'failed', 'expired'].includes(b.status) && (
+              <p className={`mt-2 rounded-brand px-3 py-2 text-sm font-bold ${b.paymentStatus === 'paid' ? 'bg-success/10 text-success' : 'bg-warning/10'}`}>
+                {b.paymentStatus === 'paid' ? 'Paid at the property' : `Pay ${money(b.pricing.totalAmount, true)} at the property`}
+              </p>
+            )}
             {b.cancellation?.refundAmount > 0 && <p className="mt-2 text-xs font-semibold text-success">Refund {money(b.cancellation.refundAmount, true)} · {titleCase(b.cancellation.refundStatus)}</p>}
           </div>
         </div>

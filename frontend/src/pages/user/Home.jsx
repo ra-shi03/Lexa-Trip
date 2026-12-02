@@ -60,7 +60,7 @@ export default function Home() {
             {hero.subheadline || 'Compare hotels, villas, resorts, buses and flights across India.'}
           </p>
           <div className="no-scrollbar animate-fade-up -mx-4 mt-5 flex gap-2 overflow-x-auto px-4 sm:mx-0 sm:flex-wrap sm:px-0" style={{ animationDelay: '.35s' }}>
-            {[[ShieldCheck, 'Secure payments'], [BadgePercent, 'Prices with taxes upfront'], [Headphones, 'Help on every booking']].map(([Icon, t]) => (
+            {[[ShieldCheck, 'Secure payments'], [BadgePercent, 'Best offers · GST at checkout'], [Headphones, 'Help on every booking']].map(([Icon, t]) => (
               <span key={t} className={`flex flex-none items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold sm:text-[13px] ${hasSlides ? 'glass text-white' : 'border border-line bg-card text-ink'}`}><Icon size={14} className="text-primary" />{t}</span>
             ))}
           </div>

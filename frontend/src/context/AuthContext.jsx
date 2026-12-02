@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { api, tokens, onUnauthorized, endSession, TOKEN_KEYS } from '../lib/api';
+import { api, tokens, onUnauthorized, endSession, refreshSession, isTokenExpired, TOKEN_KEYS } from '../lib/api';
 import { syncPush } from '../lib/push';
 
 /**
@@ -8,22 +8,41 @@ import { syncPush } from '../lib/push';
  */
 const Ctx = createContext(null);
 const ME = { user: '/auth/user/me', vendor: '/auth/vendor/me', admin: '/auth/admin/me' };
+const inflightLoad = {};
 
 export function AuthProvider({ children }) {
   const [state, setState] = useState({ user: null, vendor: null, admin: null });
   const [ready, setReady] = useState({ user: false, vendor: false, admin: false });
 
-  const loadRole = useCallback(async (role) => {
-    if (!tokens.get(role)) { setReady((r) => ({ ...r, [role]: true })); return; }
-    try {
-      const { data } = await api.get(ME[role]);
-      setState((s) => ({ ...s, [role]: data }));
-      syncPush(role);
-    } catch {
-      tokens.clear(role);
-    } finally {
-      setReady((r) => ({ ...r, [role]: true }));
-    }
+  const loadRole = useCallback((role) => {
+    if (inflightLoad[role]) return inflightLoad[role];
+    const run = async () => {
+      let t = tokens.get(role);
+      if (!t) { setReady((r) => ({ ...r, [role]: true })); return; }
+      try {
+        if (isTokenExpired(t)) {
+          try {
+            t = await refreshSession(role, t);
+          } catch (re) {
+            if (re?.response?.status === 401) {
+              tokens.clear(role);
+              setState((s) => ({ ...s, [role]: null }));
+              return;
+            }
+          }
+        }
+        const { data } = await api.get(ME[role], undefined, { _silentAuth: true });
+        setState((s) => ({ ...s, [role]: data }));
+        syncPush(role);
+      } catch {
+        tokens.clear(role);
+        setState((s) => ({ ...s, [role]: null }));
+      } finally {
+        setReady((r) => ({ ...r, [role]: true }));
+      }
+    };
+    inflightLoad[role] = run().finally(() => { delete inflightLoad[role]; });
+    return inflightLoad[role];
   }, []);
 
   useEffect(() => {

@@ -194,7 +194,7 @@ export function Profile() {
 const TYPE_ICON = { hotel: BedDouble, bus: Bus, flight: Plane };
 export function Trips() {
   const [tab, setTab] = useState('upcoming');
-  const { data, loading, error, reload } = useApi(() => api.get('/me/bookings', { tab }), [tab]);
+  const { data, loading, error, reload } = useApi(() => api.get('/me/bookings', { tab }), [tab], { live: 'booking' });
   return (
     <div>
       <h1 className="mb-4 text-xl font-extrabold">My trips</h1>

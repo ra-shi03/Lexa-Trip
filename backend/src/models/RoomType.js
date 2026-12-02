@@ -29,8 +29,14 @@ const roomTypeSchema = new mongoose.Schema(
     maxChildren: { type: Number, default: 1 },
     maxOccupancy: { type: Number, default: 3 },
     totalRooms: { type: Number, required: true, min: 0 },
-    basePrice: { type: Number, required: true, min: 0 }, // weekday price per night
-    weekendPrice: Number, // Fri/Sat nights; falls back to basePrice
+    basePrice: { type: Number, required: true, min: [1, 'Weekday price per night must be greater than ₹0'] }, // weekday price per night
+    weekendPrice: {
+      type: Number,
+      validate: {
+        validator: (v) => v === null || v === undefined || v >= 1,
+        message: 'Weekend price (Sat/Sun) must be greater than ₹0, or left empty to use weekday price',
+      },
+    }, // Sat/Sun nights; falls back to basePrice
     extraAdultCharge: { type: Number, default: 0 },
     extraChildCharge: { type: Number, default: 0 },
     ratePlans: [ratePlanSchema],

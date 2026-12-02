@@ -7,6 +7,7 @@ import { pushTicket } from '../../services/support.service.js';
 import { ok, created } from '../../utils/response.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { canReviewBooking } from '../../services/review.service.js';
+import { publish } from '../../services/live.service.js';
 
 export const schemas = {
   profile: z.object({
@@ -99,8 +100,25 @@ export async function createReview(req, res) {
   if (!b) throw ApiError.notFound('Booking not found');
   if (!canReviewBooking(b)) throw ApiError.badRequest('You can review only after your stay');
   if (await Review.exists({ booking: b._id, user: req.user._id })) throw ApiError.conflict('You have already reviewed this stay');
-  const review = await Review.create({ property: b.property, user: req.user._id, booking: b._id, rating: req.body.rating, title: req.body.title, comment: req.body.comment });
-  created(res, review, 'Thanks! Your review will appear after moderation.');
+  const review = await Review.create({
+    property: b.property,
+    user: req.user._id,
+    booking: b._id,
+    rating: req.body.rating,
+    title: req.body.title,
+    comment: req.body.comment,
+    status: 'approved',
+  });
+  const agg = await Review.aggregate([
+    { $match: { property: b.property, status: { $ne: 'rejected' } } },
+    { $group: { _id: null, avg: { $avg: '$rating' }, count: { $sum: 1 } } },
+  ]);
+  await Property.updateOne(
+    { _id: b.property },
+    { rating: { avg: Math.round((agg[0]?.avg || 0) * 10) / 10, count: agg[0]?.count || 0 } }
+  );
+  publish('content', { scope: 'reviews', propertyId: b.property });
+  created(res, review, 'Thanks! Your review and rating have been published.');
 }
 
 // ── Support ──

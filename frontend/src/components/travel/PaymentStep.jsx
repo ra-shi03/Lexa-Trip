@@ -39,6 +39,7 @@ export function PaymentStep({ booking, onPaid, onLeave }) {
   const methods = (payment?.methods || Object.keys(METHODS)).filter((m) => METHODS[m]);
   const [method, setMethod] = useState(methods[0] || 'upi');
   const [order, setOrder] = useState(null);
+  const [orderError, setOrderError] = useState('');
   const [busy, setBusy] = useState(false);
   const [left, setLeft] = useState(null);
   const toast = useToast();
@@ -46,9 +47,21 @@ export function PaymentStep({ booking, onPaid, onLeave }) {
   const [failed, setFailed] = useState(null); // message → "payment didn't go through" popup
   const [expiredSeen, setExpiredSeen] = useState(false);
 
+  const loadOrder = () => {
+    if (!online) return;
+    setOrderError('');
+    setOrder(null);
+    api.post('/me/payments/order', { bookingId: booking._id })
+      .then(({ data }) => setOrder(data))
+      .catch((e) => {
+        setOrderError(e.message || 'Could not initialize payment order');
+        if (!e.silent) toast.error(e);
+      });
+  };
+
   useEffect(() => {
-    if (online) api.post('/me/payments/order', { bookingId: booking._id }).then(({ data }) => setOrder(data)).catch((e) => toast.error(e));
-  }, [booking._id, online, toast]);
+    loadOrder();
+  }, [booking._id, booking.pricing?.totalAmount, online]);
 
   const holdUntil = order?.holdExpiresAt || booking.holdExpiresAt;
 
@@ -80,15 +93,21 @@ export function PaymentStep({ booking, onPaid, onLeave }) {
         else done(data);
       } else {
         await loadScript('https://checkout.razorpay.com/v1/checkout.js');
+        if (!window.Razorpay) throw new Error('Razorpay checkout could not load. Please check your internet connection.');
+        if (!order?.keyId || order.keyId === 'mock') throw new Error('Razorpay key is missing from server configuration.');
         const rzp = new window.Razorpay({
           key: order.keyId,
           order_id: order.orderId,
           amount: Math.round(order.amount * 100),
-          currency: order.currency,
+          currency: order.currency || 'INR',
           name: 'LexaTrip',
           description: `Booking ${order.bookingCode}`,
-          prefill: { name: order.prefill?.name, email: order.prefill?.email, contact: order.prefill?.phone },
-          method: { [method]: true },
+          prefill: {
+            name: order.prefill?.name || '',
+            email: order.prefill?.email || '',
+            contact: order.prefill?.phone || '',
+            method,
+          },
           theme: { color: getComputedStyle(document.documentElement).getPropertyValue('--lt-primary').trim() || '#F26B1D' },
           handler: async (resp) => {
             try {
@@ -154,7 +173,15 @@ export function PaymentStep({ booking, onPaid, onLeave }) {
       {order?.gateway === 'mock' && (
         <Alert tone="info" title="Sandbox payments">No real money is charged. Use the buttons below to simulate gateway outcomes. Switch PAYMENT_PROVIDER=razorpay in the backend to go live.</Alert>
       )}
-      <Button size="lg" block icon={Lock} loading={busy || !order} disabled={expired} onClick={() => pay('success')}>Pay {money(booking.pricing.totalAmount, true)}</Button>
+      {orderError && (
+        <Alert tone="danger" title="Could not connect to payment gateway">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{orderError}</span>
+            <Button size="xs" variant="outline" onClick={loadOrder}>Retry</Button>
+          </div>
+        </Alert>
+      )}
+      <Button size="lg" block icon={Lock} loading={busy || (!order && !orderError)} disabled={expired || !order} onClick={() => pay('success')}>Pay {money(booking.pricing.totalAmount, true)}</Button>
       {order?.gateway === 'mock' && (
         <div className="flex flex-wrap justify-center gap-2">
           <Button size="xs" variant="ghost" disabled={busy || expired} onClick={() => pay('failure')}>Simulate failure</Button>

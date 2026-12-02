@@ -10,7 +10,8 @@
     "seed": "node src/seed/seed.js",
     "seed:pages": "node src/seed/sitePages.js",
     "start:cluster": "CLUSTER_WORKERS=-1 NODE_ENV=production node server.js",
-    "indexes": "node src/seed/syncIndexes.js"
+    "indexes": "node src/seed/syncIndexes.js",
+    "fix:offers": "node src/scripts/enforceSingleOfferBookings.js"
   },
   "engines": {
     "node": ">=20"

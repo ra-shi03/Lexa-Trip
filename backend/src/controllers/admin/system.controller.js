@@ -146,19 +146,14 @@ export async function uploadAsset(req, res) {
 
 // ─── Reviews ───
 export async function reviews(req, res) {
-  const { filter, skip, limit, page, sort } = buildListQuery(req.query, { searchFields: ['comment', 'title'], filterFields: ['status', 'property'] });
+  const { filter, skip, limit, page, sort } = buildListQuery(req.query, { searchFields: ['comment', 'title'], filterFields: ['rating', 'property'] });
+  if (req.query.rating) filter.rating = Number(req.query.rating);
+  if (!req.query.status) filter.status = { $ne: 'rejected' };
   const [items, total] = await Promise.all([
     Review.find(filter).sort(sort).skip(skip).limit(limit).populate('user', 'name phone').populate('property', 'name').lean(),
     Review.countDocuments(filter),
   ]);
   ok(res, items, pageMeta(total, page, limit));
-}
-export async function moderateReview(req, res) {
-  const r = await Review.findByIdAndUpdate(req.params.id, { status: req.body.status }, { new: true });
-  if (!r) throw ApiError.notFound();
-  const agg = await Review.aggregate([{ $match: { property: r.property, status: 'approved' } }, { $group: { _id: null, avg: { $avg: '$rating' }, count: { $sum: 1 } } }]);
-  await Property.updateOne({ _id: r.property }, { rating: { avg: Math.round((agg[0]?.avg || 0) * 10) / 10, count: agg[0]?.count || 0 } });
-  ok(res, r, undefined, `Review ${req.body.status}`);
 }
 
 // ─── Support ───

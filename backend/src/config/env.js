@@ -64,7 +64,11 @@ export const env = {
   },
 
   payment: {
-    provider: process.env.PAYMENT_PROVIDER || 'mock',
+    provider: (process.env.PAYMENT_PROVIDER && process.env.PAYMENT_PROVIDER !== 'mock')
+      ? process.env.PAYMENT_PROVIDER
+      : (process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET)
+        ? 'razorpay'
+        : 'mock',
     razorpayKeyId: process.env.RAZORPAY_KEY_ID,
     razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET,
     razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET,

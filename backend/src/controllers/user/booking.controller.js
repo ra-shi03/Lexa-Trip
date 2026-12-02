@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import Booking from '../../models/Booking.js';
-import { createHotelBooking, createBusBooking, createFlightBooking, cancelBooking, computeHotelRefund } from '../../services/booking.service.js';
+import { createHotelBooking, createBusBooking, createFlightBooking, cancelBooking, computeHotelRefund, updatePendingBookingOffer } from '../../services/booking.service.js';
 import { ok, created } from '../../utils/response.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { pageMeta } from '../../utils/queryBuilder.js';
@@ -24,6 +24,7 @@ export const schemas = {
     adults: z.coerce.number().int().min(1),
     children: z.coerce.number().int().min(0).default(0),
     couponCode: z.string().trim().optional(),
+    applyDeal: z.boolean().optional(),
     primaryGuest: guest,
     specialRequests: z.string().max(500).optional(),
     idempotencyKey: z.string().max(64).optional(),
@@ -52,6 +53,7 @@ export const schemas = {
     couponCode: z.string().optional(),
   }),
   cancel: z.object({ reason: z.string().trim().min(3).max(300) }),
+  changeOffer: z.object({ couponCode: z.string().trim().optional(), applyDeal: z.boolean().optional() }),
 };
 
 const sourceOf = (req) => (req.get('x-client') === 'app' ? 'app' : 'web');
@@ -113,4 +115,9 @@ export async function cancel(req, res) {
   if (!b) throw ApiError.notFound();
   const out = await cancelBooking(b, { by: 'user', reason: req.body.reason });
   ok(res, out, undefined, 'Booking cancelled');
+}
+
+export async function changeOffer(req, res) {
+  const out = await updatePendingBookingOffer({ bookingId: req.params.id, userId: req.user._id, couponCode: req.body.couponCode, applyDeal: req.body.applyDeal });
+  ok(res, out, undefined, 'Booking offer updated');
 }

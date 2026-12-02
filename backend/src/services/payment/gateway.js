@@ -66,7 +66,12 @@ const razorpay = {
     return items.filter((r) => r.status !== 'failed').map((r) => ({ refundId: r.id, amount: r.amount / 100, status: r.status }));
   },
   async createOrder({ amount, currency = 'INR', receipt, notes }) {
-    const o = await this.call('/orders', { amount: Math.round(amount * 100), currency, receipt, notes });
+    const o = await this.call('/orders', {
+      amount: Math.max(100, Math.round(amount * 100)),
+      currency,
+      receipt: receipt ? String(receipt).slice(0, 40) : undefined,
+      notes,
+    });
     return { orderId: o.id, amount, currency, keyId: env.payment.razorpayKeyId };
   },
   async verifyPayment({ orderId, paymentId, signature }) {

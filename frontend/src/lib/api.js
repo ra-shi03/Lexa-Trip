@@ -40,9 +40,36 @@ function notify(kind, message) {
   window.dispatchEvent(new CustomEvent('lt:notice', { detail: { kind, message } }));
 }
 
-// ── Request: attach the right token (by audience) + a request id for log correlation ──
-http.interceptors.request.use((config) => {
-  const t = tokens.get(roleForUrl(config.url));
+// ── Request: attach the right token (by audience) + proactive refresh if expired + request id ──
+export function isTokenExpired(token, bufferSec = 15) {
+  if (!token || typeof token !== 'string') return true;
+  const parts = token.split('.');
+  if (parts.length !== 3) return true;
+  try {
+    const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+    const payload = JSON.parse(atob(b64));
+    if (!payload?.exp) return false;
+    return Date.now() >= payload.exp * 1000 - bufferSec * 1000;
+  } catch {
+    return true;
+  }
+}
+
+http.interceptors.request.use(async (config) => {
+  const role = roleForUrl(config.url);
+  let t = tokens.get(role);
+  if (t && !NO_REFRESH.test(config.url || '') && !config.__refreshed && isTokenExpired(t)) {
+    config.__refreshed = true;
+    try {
+      t = await refreshSession(role, t);
+    } catch (re) {
+      if (re?.response?.status === 401) {
+        tokens.clear(role);
+        listeners.forEach((fn) => fn(role));
+        t = null;
+      }
+    }
+  }
   if (t) config.headers.Authorization = `Bearer ${t}`;
   config.headers['X-Request-Id'] = (crypto.randomUUID?.() || String(Date.now()));
   return config;
@@ -130,7 +157,12 @@ http.interceptors.response.use(
       }
       // refresh token missing/expired/revoked → drop the session; <Protected> then redirects to the right login.
       // (a 401 WITHOUT a stored token is e.g. a wrong password — the page shows that message itself)
-      if (tokens.get(role) && !NO_REFRESH.test(cfg.url || '')) { announced = true; tokens.clear(role); listeners.forEach((fn) => fn(role)); notify('info', 'Your session has expired. Please sign in again.'); }
+      if (tokens.get(role) && !NO_REFRESH.test(cfg.url || '')) {
+        announced = true;
+        tokens.clear(role);
+        listeners.forEach((fn) => fn(role));
+        if (!cfg._silentAuth) notify('info', 'Your session has expired. Please sign in again.');
+      }
     } else if (status === 429) {
       const wait = Number(err.response?.headers?.['retry-after']);
       message = `${message}${wait ? ` (try again in ${wait >= 60 ? `${Math.ceil(wait / 60)} min` : `${wait}s`})` : ''}`;

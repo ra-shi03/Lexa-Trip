@@ -48,9 +48,9 @@ function parseDates(t) {
   else if (/today|tonight/.test(t)) checkIn = today;
   else if (/this weekend|weekend/.test(t)) {
     const day = today.getUTCDay();
-    const add = day === 5 || day === 6 ? 0 : (5 - day + 7) % 7; // Fri/Sat → tonight
+    const add = day === 6 || day === 0 ? 0 : (6 - day + 7) % 7; // Sat/Sun → tonight
     checkIn = addDays(today, add);
-    nights = nights || (day === 6 ? 1 : 2);
+    nights = nights || (day === 0 ? 1 : 2);
   } else if (/next week/.test(t)) checkIn = addDays(today, 7);
 
   const n = t.match(/(\d+)\s*(?:nights?|n\b)/) || t.match(/(\d+)\s*days?/);

@@ -19,8 +19,8 @@ export async function withReviewState(bookings, userId) {
   });
 }
 
-/** { 5: n, 4: n, … } of approved reviews, for the rating bars. */
+/** { 5: n, 4: n, … } of published reviews, for the rating bars. */
 export async function ratingBreakdown(propertyId) {
-  const rows = await Review.aggregate([{ $match: { property: propertyId, status: 'approved' } }, { $group: { _id: '$rating', n: { $sum: 1 } } }]);
+  const rows = await Review.aggregate([{ $match: { property: propertyId, status: { $ne: 'rejected' } } }, { $group: { _id: '$rating', n: { $sum: 1 } } }]);
   return Object.fromEntries([5, 4, 3, 2, 1].map((s) => [s, rows.find((r) => r._id === s)?.n || 0]));
 }

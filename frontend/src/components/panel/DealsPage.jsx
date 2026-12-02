@@ -23,10 +23,10 @@ function presetRange(key) {
   if (key === '3d') return [isoDate(t), isoDate(addDays(t, 2))];
   if (key === '5d') return [isoDate(t), isoDate(addDays(t, 4))];
   if (key === '7d') return [isoDate(t), isoDate(addDays(t, 6))];
-  if (key === 'weekend') { // Friday + Saturday nights (this week; today if it already is Fri/Sat)
+  if (key === 'weekend') { // Saturday + Sunday nights (this week; today if it already is Sat/Sun)
     const day = weekday(t);
-    const start = day === 5 || day === 6 ? t : addDays(t, (5 - day + 7) % 7);
-    return [isoDate(start), isoDate(addDays(start, weekday(start) === 6 ? 0 : 1))];
+    const start = day === 6 || day === 0 ? t : addDays(t, (6 - day + 7) % 7);
+    return [isoDate(start), isoDate(addDays(start, weekday(start) === 0 ? 0 : 1))];
   }
   return null;
 }

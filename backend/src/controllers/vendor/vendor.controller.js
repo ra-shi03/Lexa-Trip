@@ -2,14 +2,16 @@ import { VENDOR_EARNED } from '../../constants/enums.js';
 import { removePrivateFile, sendPrivateFile } from '../../services/privateStorage.service.js';
 import { onboarding, vendorView, publicDocuments, isProfileLocked } from '../../services/vendorOnboarding.service.js';
 import { notify } from '../../services/notification/notification.service.js';
+import { eligiblePayoutMatch, summarizeBookings } from '../../services/payout.service.js';
+import { publish } from '../../services/live.service.js';
 import Property from '../../models/Property.js';
 import Booking from '../../models/Booking.js';
 import { Payout } from '../../models/Finance.js';
 import { Notification } from '../../models/Misc.js';
 import { Inventory } from '../../models/Inventory.js';
-import { ok } from '../../utils/response.js';
+import { ok, created } from '../../utils/response.js';
 import { ApiError } from '../../utils/ApiError.js';
-import { toDay, addDays } from '../../utils/helpers.js';
+import { toDay, addDays, round2 } from '../../utils/helpers.js';
 
 import { today as platformToday } from '../../utils/clock.js';
 export async function dashboard(req, res) {
@@ -24,7 +26,7 @@ export async function dashboard(req, res) {
     Booking.countDocuments({ vendor, checkOut: today, status: 'checked_in' }),
     Booking.countDocuments({ vendor, status: 'pending_approval' }),
     Booking.aggregate([{ $match: { vendor, status: live, createdAt: { $gte: monthStart } } }, { $group: { _id: null, bookings: { $sum: 1 }, gross: { $sum: '$pricing.totalAmount' }, net: { $sum: VENDOR_EARNED }, commission: { $sum: '$commission.amount' } } }]),
-    Booking.find({ vendor, status: { $ne: 'pending_payment' } }).sort({ createdAt: -1 }).limit(8).select('bookingCode snapshot checkIn checkOut status pricing.totalAmount primaryGuest.name').lean(),
+    Booking.find({ vendor, status: { $ne: 'pending_payment' } }).sort({ createdAt: -1 }).limit(8).select('bookingCode snapshot checkIn checkOut status paymentMethod paymentStatus pricing.totalAmount vendorPayoutAmount primaryGuest.name').lean(),
     Inventory.aggregate([
       { $match: { property: { $in: (await Property.find({ vendor }).select('_id').lean()).map((p) => p._id) }, date: { $gte: today, $lt: addDays(today, 30) } } },
       { $group: { _id: null, total: { $sum: '$totalRooms' }, booked: { $sum: '$booked' } } },
@@ -66,13 +68,13 @@ export async function updateProfile(req, res) {
 }
 
 export async function updateBank(req, res) {
-  const { accountHolder, accountNumber, ifsc, bankName, upiId } = req.body;
+  const { accountHolder, accountNumber, ifsc, bankName, upiId, qrUrl } = req.body;
   if (ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(ifsc)) throw ApiError.badRequest('Invalid IFSC code');
   for (const [key, pattern, message] of BANK_FORMATS) {
     const value = req.body[key];
     if (value && value !== req.vendor.bank?.[key] && !pattern.test(value)) throw ApiError.badRequest(message);
   }
-  req.vendor.bank = { accountHolder, accountNumber, ifsc: ifsc?.toUpperCase(), bankName, upiId };
+  req.vendor.bank = { accountHolder, accountNumber, ifsc: ifsc?.toUpperCase(), bankName, upiId, qrUrl: qrUrl || req.vendor.bank?.qrUrl };
   await req.vendor.save();
   ok(res, req.vendor.bank, undefined, 'Bank details saved');
 }
@@ -120,18 +122,136 @@ export async function submitProfile(req, res) {
 
 export async function earnings(req, res) {
   const vendor = req.vendor._id;
-  const [totals, unpaid, payouts] = await Promise.all([
+  const [paidBookings, eligibleBookings, upcomingPaid, unpaidCashRows, payouts] = await Promise.all([
+    Booking.find({
+      vendor,
+      type: 'hotel',
+      paymentStatus: { $in: ['paid', 'partially_refunded'] },
+      status: { $in: ['confirmed', 'checked_in', 'checked_out', 'completed', 'cancelled'] },
+    })
+      .select('paymentMethod pricing.totalAmount pricing.taxes pricing.fees commission.amount vendorPayoutAmount')
+      .lean(),
+    Booking.find(eligiblePayoutMatch({ vendor }))
+      .select('paymentMethod pricing.totalAmount pricing.taxes pricing.fees commission.amount vendorPayoutAmount checkIn checkOut')
+      .lean(),
     Booking.aggregate([
-      { $match: { vendor, paymentStatus: { $in: ['paid', 'partially_refunded'] }, status: { $in: ['confirmed', 'checked_in', 'checked_out', 'completed', 'cancelled'] } } },
-      { $group: { _id: null, gross: { $sum: '$pricing.totalAmount' }, commission: { $sum: '$commission.amount' }, net: { $sum: VENDOR_EARNED } } },
+      { $match: { vendor, type: 'hotel', payout: null, status: 'confirmed', paymentStatus: 'paid' } },
+      { $group: { _id: null, count: { $sum: 1 }, amount: { $sum: '$vendorPayoutAmount' }, gross: { $sum: '$pricing.totalAmount' } } },
     ]),
     Booking.aggregate([
-      { $match: { vendor, payout: null, status: { $in: ['checked_out', 'completed'] } } },
-      { $group: { _id: null, amount: { $sum: '$vendorPayoutAmount' }, count: { $sum: 1 } } },
+      { $match: { vendor, type: 'hotel', paymentMethod: 'at_property', paymentStatus: 'pending', status: { $in: ['confirmed', 'checked_in'] } } },
+      { $group: { _id: null, count: { $sum: 1 }, gross: { $sum: '$pricing.totalAmount' }, adminShare: { $sum: { $multiply: ['$vendorPayoutAmount', -1] } } } },
     ]),
     Payout.find({ vendor }).sort({ createdAt: -1 }).limit(50).lean(),
   ]);
-  ok(res, { totals: totals[0] || { gross: 0, commission: 0, net: 0 }, pendingPayout: unpaid[0] || { amount: 0, count: 0 }, payouts });
+
+  const allTotals = summarizeBookings(paidBookings);
+  const settlement = summarizeBookings(eligibleBookings);
+  const up = upcomingPaid[0] || { count: 0, amount: 0, gross: 0 };
+  const cashPend = unpaidCashRows[0] || { count: 0, gross: 0, adminShare: 0 };
+
+  ok(res, {
+    totals: {
+      gross: allTotals.totalGross,
+      commission: allTotals.totalCommission,
+      taxAndFees: allTotals.totalTaxAndFees,
+      net: allTotals.totalVendorShare,
+      online: allTotals.online,
+      cash: allTotals.cash,
+    },
+    settlement: {
+      ...settlement,
+      bookingCount: eligibleBookings.length,
+    },
+    upcomingPreCheckIn: { count: up.count, amount: round2(up.amount), gross: round2(up.gross) },
+    unpaidCash: { count: cashPend.count, gross: round2(cashPend.gross), adminShare: round2(cashPend.adminShare) },
+    pendingPayout: { amount: settlement.netAmount, count: eligibleBookings.length },
+    payouts,
+    bank: req.vendor.bank || {},
+  });
+}
+
+/** Vendor submits a payout request with bank / UPI / optional QR details; settles eligible online minus cash admin share. */
+export async function requestPayout(req, res) {
+  const rawBank = req.body.bankDetails || {};
+  const b = {
+    accountHolder: String(rawBank.accountHolder ?? req.vendor.bank?.accountHolder ?? '').trim(),
+    accountNumber: String(rawBank.accountNumber ?? req.vendor.bank?.accountNumber ?? '').trim(),
+    ifsc: String(rawBank.ifsc ?? req.vendor.bank?.ifsc ?? '').trim().toUpperCase(),
+    bankName: String(rawBank.bankName ?? req.vendor.bank?.bankName ?? '').trim(),
+    upiId: String(rawBank.upiId ?? req.vendor.bank?.upiId ?? '').trim(),
+    qrUrl: String(rawBank.qrUrl ?? req.vendor.bank?.qrUrl ?? '').trim(),
+  };
+
+  const hasBank = Boolean(b.accountHolder && b.accountNumber && b.ifsc && b.bankName);
+  const hasUpi = Boolean(b.upiId || b.qrUrl);
+  if (!hasBank && !hasUpi) {
+    throw ApiError.badRequest('Provide complete bank account details or a UPI ID / QR code');
+  }
+  if (b.accountNumber && !/^\d{9,18}$/.test(b.accountNumber)) throw ApiError.badRequest('Account number must be 9 to 18 digits');
+  if (b.ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(b.ifsc)) throw ApiError.badRequest('Invalid IFSC code');
+  if (b.upiId && !/^[\w.-]{2,256}@[a-z][a-z0-9.-]{1,64}$/i.test(b.upiId)) throw ApiError.badRequest('Enter a valid UPI ID');
+
+  const eligible = await Booking.find(eligiblePayoutMatch({ vendor: req.vendor._id }))
+    .select('_id paymentMethod pricing.totalAmount pricing.taxes pricing.fees commission.amount vendorPayoutAmount checkIn checkOut')
+    .lean();
+  if (!eligible.length) throw ApiError.badRequest('No eligible checked-in or completed bookings available to request');
+
+  const s = summarizeBookings(eligible);
+  if (s.netAmount <= 0) {
+    throw ApiError.badRequest(
+      `Net payout is ₹${s.netAmount}. Cash-booking admin share (₹${s.cash.adminShare}) exceeds online receivable (₹${s.online.vendorShare}).`,
+    );
+  }
+
+  const dates = eligible.flatMap((x) => [x.checkIn, x.checkOut].filter(Boolean).map((d) => new Date(d).getTime()));
+  const periodStart = dates.length ? new Date(Math.min(...dates)) : new Date();
+  const periodEnd = dates.length ? new Date(Math.max(...dates)) : new Date();
+  const ids = eligible.map((x) => x._id);
+
+  const payout = await Payout.create({
+    vendor: req.vendor._id,
+    periodStart,
+    periodEnd,
+    bookings: ids,
+    grossAmount: s.totalGross,
+    commissionAmount: s.totalCommission,
+    taxAndFeeAmount: s.totalTaxAndFees,
+    netAmount: s.netAmount,
+    onlineGross: s.online.gross,
+    onlineVendorShare: s.online.vendorShare,
+    onlineAdminShare: s.online.adminShare,
+    cashGross: s.cash.gross,
+    cashVendorShare: s.cash.vendorShare,
+    cashAdminDeduction: s.cash.adminShare,
+    requestedByVendor: true,
+    bankDetails: b,
+    status: 'pending',
+    note: req.body.note ? String(req.body.note).trim().slice(0, 300) : undefined,
+  });
+
+  const claimed = await Booking.updateMany({ _id: { $in: ids }, payout: null }, { $set: { payout: payout._id } });
+  if (claimed.modifiedCount !== ids.length) {
+    await Booking.updateMany({ payout: payout._id }, { $set: { payout: null } });
+    await Payout.deleteOne({ _id: payout._id });
+    throw ApiError.conflict('Bookings changed while creating payout request — please try again');
+  }
+
+  // Persist QR/UPI onto vendor bank profile if not yet saved (so next request pre-fills it)
+  if (b.qrUrl && !req.vendor.bank?.qrUrl) {
+    req.vendor.bank = { ...(req.vendor.bank?.toObject?.() || req.vendor.bank || {}), qrUrl: b.qrUrl };
+    await req.vendor.save().catch(() => {});
+  }
+
+  await notify({
+    recipientType: 'admin',
+    title: 'New payout request',
+    body: `${req.vendor.businessName || req.vendor.name} requested ₹${s.netAmount.toLocaleString('en-IN')}`,
+    type: 'payout_requested',
+    data: { payoutId: payout._id, vendorId: req.vendor._id },
+  });
+  publish('payouts');
+  created(res, payout, 'Payout request submitted');
 }
 
 export async function notifications(req, res) {

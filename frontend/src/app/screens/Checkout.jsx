@@ -39,7 +39,9 @@ export default function Checkout() {
   const [error, setError] = useState(null);
   const [quoting, setQuoting] = useState(false);
   const [applied, setApplied] = useState(() => (feature('coupons') ? rememberedOffer() : ''));
+  const [applyDeal, setApplyDeal] = useState(() => !(feature('coupons') && rememberedOffer()));
   const [couponError, setCouponError] = useState('');
+  const [editOfferOpen, setEditOfferOpen] = useState(false);
 
   const [guest, setGuest] = useState({ name: user?.name || '', email: user?.email || '', phone: cleanPhone(user?.phone) });
   const [requests, setRequests] = useState('');
@@ -99,7 +101,7 @@ export default function Checkout() {
   useEffect(() => {
     let active = true;
     setQuoting(true);
-    api.post('/public/quote', { ...input, couponCode: applied || undefined })
+    api.post('/public/quote', { ...input, couponCode: applied || undefined, applyDeal })
       .then(({ data }) => {
         if (!active) return;
         setQuote(data);
@@ -115,7 +117,7 @@ export default function Checkout() {
       .catch((e) => { if (active) setError(e); })
       .finally(() => { if (active) setQuoting(false); });
     return () => { active = false; };
-  }, [input, applied, toast]);
+  }, [input, applied, applyDeal, toast]);
 
   const rules = {
     name: (v) => (v.trim().length < 2 ? 'Enter the guest’s full name' : !/^[A-Za-z][A-Za-z .'-]*$/.test(v.trim()) ? 'Use letters only, as on the ID' : ''),
@@ -155,16 +157,50 @@ export default function Checkout() {
     else toast.info('Special requests limit (300 characters) reached');
   };
 
+  const updatePendingOffer = async (nextCoupon, nextDeal) => {
+    setQuoting(true);
+    setCouponError('');
+    try {
+      const { data } = await api.patch(`/me/bookings/${booking._id}/offer`, {
+        couponCode: nextCoupon || undefined,
+        applyDeal: nextDeal,
+      });
+      setBooking(data);
+      setApplied(data.pricing?.couponCode || '');
+      setApplyDeal(Boolean(data.pricing?.dealSavings > 0));
+      setQuote((q) => (q ? { ...q, pricing: { ...q.pricing, ...data.pricing } } : q));
+      if (!nextCoupon) forgetOffer();
+      setEditOfferOpen(false);
+    } catch (e) {
+      setCouponError(e.message);
+      toast.error(e);
+    } finally {
+      setQuoting(false);
+    }
+  };
+
   const applyCoupon = (code) => {
     setCouponError('');
+    if (booking?._id) return updatePendingOffer(code, false);
     if (code === applied) return;
+    setApplyDeal(false);
     setApplied(code);
+  };
+
+  const selectDeal = () => {
+    setCouponError('');
+    forgetOffer();
+    if (booking?._id) return updatePendingOffer('', true);
+    setApplied('');
+    setApplyDeal(true);
   };
 
   const removeCoupon = () => {
     setCouponError('');
-    setApplied('');
     forgetOffer();
+    if (booking?._id) return updatePendingOffer('', false);
+    setApplied('');
+    setApplyDeal(false);
   };
 
   const proceed = async () => {
@@ -174,6 +210,7 @@ export default function Checkout() {
       const { data } = await api.post('/me/bookings/hotel', {
         ...input,
         couponCode: applied || undefined,
+        applyDeal,
         primaryGuest: { ...guest, name: guest.name.trim(), email: guest.email.trim().toLowerCase() },
         specialRequests: requests,
         idempotencyKey: idemKey,
@@ -255,6 +292,7 @@ export default function Checkout() {
           <Badge tone="primary">{quote.ratePlan.name}</Badge>
           {quote.ratePlan.refundable ? <Badge tone="success">Free cancellation</Badge> : <Badge tone="warning">Non-refundable</Badge>}
           {pricing.dealSavings > 0 && <Badge tone="success"><Sparkles size={11} />Deal saved {money(pricing.dealSavings)}</Badge>}
+          {pricing.discount > 0 && <Badge tone="success"><Sparkles size={11} />{pricing.couponCode || 'Coupon'} saved {money(pricing.discount)}</Badge>}
           {pricing.extraGuestAmount > 0 && <Badge tone="primary">Extra guest +{money(pricing.extraGuestAmount)}</Badge>}
         </div>
 
@@ -378,13 +416,16 @@ export default function Checkout() {
           {feature('coupons') && (
             <CheckoutCoupons
               service="hotel"
-              subTotal={subTotal}
+              subTotal={pricing.preDealSubTotal || subTotal}
               totalAmount={total}
               applied={applied}
               discount={pricing.discount || 0}
+              availableDeal={pricing.availableDeal}
+              dealActive={Boolean(pricing.dealSavings > 0 && !pricing.discount)}
               busy={quoting}
               error={couponError}
               onApply={applyCoupon}
+              onSelectDeal={selectDeal}
               onRemove={removeCoupon}
               onClearError={() => setCouponError('')}
             />
@@ -456,7 +497,44 @@ export default function Checkout() {
       ) : (
         <section className="card card-pad">
           <h2 className="mb-1 text-xl font-extrabold">Payment</h2>
-          <p className="mb-5 text-[15px] text-muted">Booking ref <b className="text-ink">{booking.bookingCode}</b> · rooms are held while you pay.</p>
+          <p className="mb-4 text-[15px] text-muted">Booking ref <b className="text-ink">{booking.bookingCode}</b> · rooms are held while you pay.</p>
+          {feature('coupons') && booking.status === 'pending_payment' && (
+            <div className="mb-4">
+              <div className="flex items-center justify-between gap-3 rounded-brand border border-line bg-surface/60 px-3.5 py-2.5 text-xs">
+                <span>
+                  {booking.pricing?.discount > 0 ? (
+                    <>Offer: <b className="text-success">{booking.pricing.couponCode} (− {money(booking.pricing.discount)})</b></>
+                  ) : booking.pricing?.dealSavings > 0 ? (
+                    <>Offer: <b className="text-success">Hotel deal (− {money(booking.pricing.dealSavings)})</b></>
+                  ) : (
+                    <span className="text-muted">No offer applied (1 offer max per booking)</span>
+                  )}
+                </span>
+                <button type="button" onClick={() => setEditOfferOpen((v) => !v)} className="font-bold text-primary hover:underline">
+                  {editOfferOpen ? 'Done' : 'Change offer'}
+                </button>
+              </div>
+              {editOfferOpen && (
+                <div className="mt-3">
+                  <CheckoutCoupons
+                    service="hotel"
+                    subTotal={pricing.preDealSubTotal || subTotal}
+                    totalAmount={booking.pricing?.totalAmount || total}
+                    applied={booking.pricing?.couponCode || ''}
+                    discount={booking.pricing?.discount || 0}
+                    availableDeal={pricing.availableDeal}
+                    dealActive={Boolean(booking.pricing?.dealSavings > 0 && !booking.pricing?.discount)}
+                    busy={quoting}
+                    error={couponError}
+                    onApply={applyCoupon}
+                    onSelectDeal={selectDeal}
+                    onRemove={removeCoupon}
+                    onClearError={() => setCouponError('')}
+                  />
+                </div>
+              )}
+            </div>
+          )}
           <PaymentStep booking={booking} onPaid={() => { allowLeaveRef.current = true; }} onLeave={() => { allowLeaveRef.current = true; }} />
           <button
             type="button"

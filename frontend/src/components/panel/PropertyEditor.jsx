@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { Save, Send, Plus, Trash2, Pencil, ArrowLeft, Plug, RefreshCw, CheckCircle2, Circle, CalendarDays } from 'lucide-react';
+import { Save, Send, Plus, Trash2, Pencil, ArrowLeft, Plug, RefreshCw, CheckCircle2, Circle, CalendarDays, IndianRupee, AlertTriangle } from 'lucide-react';
 import { ChangeList } from './ChangeList';
 import { ImageUploader } from './ImageUploader';
 import { PROPERTY_PHOTO_HINT, ROOM_PHOTO_HINT } from '../../lib/imageSizes';
@@ -225,13 +225,22 @@ function RoomsManager({ locked, onChanged, apiBase, propertyId, amenities = [], 
   const toast = useToast();
   const save = async () => {
     if (!edit.name?.trim()) return toast.error('Enter room name');
-    if (edit.basePrice === '' || Number(edit.basePrice) < 0) return toast.error('Enter a valid weekday price');
+    const base = Number(edit.basePrice);
+    if (edit.basePrice === '' || !(base > 0)) return toast.error('Weekday price / night must be greater than ₹0');
+    const hasWeekend = edit.weekendPrice !== '' && edit.weekendPrice !== null && edit.weekendPrice !== undefined;
+    const weekend = hasWeekend ? Number(edit.weekendPrice) : base;
+    if (hasWeekend && !(weekend > 0)) return toast.error('Weekend price (Sat/Sun) cannot be ₹0 — enter a positive price or leave blank');
+    if (edit.isActive !== false && !(Number(edit.totalRooms) >= 1)) return toast.error('Total rooms (inventory) must be at least 1 for an active room');
+    if (Number(edit.maxAdults) < Number(edit.baseOccupancy)) return toast.error('Max adults cannot be less than Adults included in price');
+    if (Number(edit.maxOccupancy) < Number(edit.maxAdults)) return toast.error('Max occupancy must be at least equal to Max adults');
     const badPlan = (edit.ratePlans || []).find((rp) => !rp.name?.trim() || !rp.code?.trim());
     if (badPlan) return toast.error('Each rate plan needs a plan name and code');
+    const zeroPlan = (edit.ratePlans || []).find((rp) => base + Number(rp.priceAdjustment || 0) <= 0 || weekend + Number(rp.priceAdjustment || 0) <= 0);
+    if (zeroPlan) return toast.error(`Rate plan “${zeroPlan.name || zeroPlan.code}” makes the nightly price ₹0 or less`);
     try {
-      const body = { ...edit, amenities: (edit.amenities || []).map((a) => a._id || a) };
-      if (edit._id) await api.put(`${apiBase}/properties/${propertyId}/rooms/${edit._id}`, body); else await api.post(`${apiBase}/properties/${propertyId}/rooms`, body);
-      toast.success('Room saved'); setEdit(null); reload(); onChanged?.();
+      const body = { ...edit, basePrice: base, weekendPrice: hasWeekend ? weekend : null, amenities: (edit.amenities || []).map((a) => a._id || a) };
+      const res = edit._id ? await api.put(`${apiBase}/properties/${propertyId}/rooms/${edit._id}`, body) : await api.post(`${apiBase}/properties/${propertyId}/rooms`, body);
+      toast.success(res.message || 'Room saved'); setEdit(null); reload(); onChanged?.();
     } catch (e) { toast.error(e); }
   };
   const setR = (k, v) => setEdit((s) => ({ ...s, [k]: v }));
@@ -262,50 +271,134 @@ function RoomsManager({ locked, onChanged, apiBase, propertyId, amenities = [], 
         ]}
       />
       <Modal open={Boolean(edit)} onClose={() => setEdit(null)} title={edit?._id ? 'Edit room type' : 'Add room type'} size="lg" footer={<Button onClick={save}>Save room</Button>}>
-        {edit && (
-          <div className="space-y-5">
-            <div className="grid gap-4 sm:grid-cols-3">
-              <Input label="Room name" required className="sm:col-span-2" value={edit.name} onChange={(e) => setR('name', e.target.value)} />
-              <Input label="Total rooms (inventory)" type="number" min={0} value={edit.totalRooms} onChange={(e) => setR('totalRooms', Number(e.target.value))} />
-              <Input label="Weekday price / night" type="number" value={edit.basePrice} onChange={(e) => setR('basePrice', Number(e.target.value))} />
-              <Input label="Weekend price (Fri/Sat)" type="number" value={edit.weekendPrice || ''} onChange={(e) => setR('weekendPrice', e.target.value ? Number(e.target.value) : undefined)} />
-              <Input label="Bed type" value={edit.bedType} onChange={(e) => setR('bedType', e.target.value)} />
-              <Input label="Adults included in price" type="number" value={edit.baseOccupancy} onChange={(e) => setR('baseOccupancy', Number(e.target.value))} />
-              <Input label="Max adults" type="number" value={edit.maxAdults} onChange={(e) => setR('maxAdults', Number(e.target.value))} />
-              <Input label="Max children" type="number" value={edit.maxChildren} onChange={(e) => setR('maxChildren', Number(e.target.value))} />
-              <Input label="Max occupancy" type="number" value={edit.maxOccupancy} onChange={(e) => setR('maxOccupancy', Number(e.target.value))} />
-              <Input label="Extra adult / night" type="number" value={edit.extraAdultCharge} onChange={(e) => setR('extraAdultCharge', Number(e.target.value))} />
-              <Input label="Extra child / night" type="number" value={edit.extraChildCharge} onChange={(e) => setR('extraChildCharge', Number(e.target.value))} />
-              <Input label="Size (sq ft)" type="number" value={edit.sizeSqft || ''} onChange={(e) => setR('sizeSqft', Number(e.target.value))} />
-              <Input label="View" value={edit.view || ''} onChange={(e) => setR('view', e.target.value)} />
-              <Textarea label="Description" rows={2} className="sm:col-span-3" value={edit.description} onChange={(e) => setR('description', e.target.value)} />
-            </div>
-            <div>
-              <div className="mb-2 flex items-center justify-between"><p className="font-bold">Rate plans (meal plan · refundability)</p><Button size="xs" variant="soft" icon={Plus} onClick={addPlan}>Add plan</Button></div>
-              <div className="space-y-2">
-                {edit.ratePlans.map((r, i) => (
-                  <div key={i} className="grid items-end gap-2 rounded-brand border border-line p-3 sm:grid-cols-[1.6fr_1fr_1fr_1fr_auto_auto]">
-                    <Input size="sm" label="Plan name" value={r.name} onChange={(e) => setPlan(i, 'name', e.target.value)} />
-                    <Input size="sm" label="Code" value={r.code} onChange={(e) => setPlan(i, 'code', e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))} />
-                    <Select size="sm" label="Meals" value={r.mealPlan} onChange={(e) => setPlan(i, 'mealPlan', e.target.value)} options={[{ value: 'EP', label: 'Room only' }, { value: 'CP', label: 'Breakfast' }, { value: 'MAP', label: 'Half board' }, { value: 'AP', label: 'Full board' }]} />
-                    <Input size="sm" label="± per night" type="number" value={r.priceAdjustment} onChange={(e) => setPlan(i, 'priceAdjustment', Number(e.target.value))} />
-                    <Checkbox label="Refundable" checked={r.refundable} onChange={(v) => setPlan(i, 'refundable', v)} className="pb-2" />
-                    <Button size="xs" variant="ghost" icon={Trash2} className="mb-1 text-danger" onClick={() => setR('ratePlans', edit.ratePlans.filter((_, j) => j !== i))} />
+        {edit && (() => {
+          const baseNum = Number(edit.basePrice) || 0;
+          const hasWeekend = edit.weekendPrice !== '' && edit.weekendPrice !== null && edit.weekendPrice !== undefined;
+          const weekendNum = hasWeekend ? Number(edit.weekendPrice) : baseNum;
+          const baseInvalid = edit.basePrice === '' || !(baseNum > 0);
+          const weekendInvalid = hasWeekend && !(Number(edit.weekendPrice) > 0);
+          return (
+            <div className="space-y-5">
+              {/* Section 1: Basic Room Details */}
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Input label="Room name" required className="sm:col-span-2" value={edit.name} onChange={(e) => setR('name', e.target.value)} placeholder="e.g. Deluxe Room, Superior Room" />
+                <Input label="Total rooms (inventory)" type="number" min={edit.isActive !== false ? 1 : 0} value={edit.totalRooms} onChange={(e) => setR('totalRooms', Math.max(0, Number(e.target.value)))} />
+                <Input label="Bed type" value={edit.bedType} onChange={(e) => setR('bedType', e.target.value)} placeholder="e.g. King Bed" />
+                <Input label="Size (sq ft)" type="number" min={0} value={edit.sizeSqft || ''} onChange={(e) => setR('sizeSqft', e.target.value ? Number(e.target.value) : '')} />
+                <Input label="View" value={edit.view || ''} onChange={(e) => setR('view', e.target.value)} placeholder="e.g. Pool, City, Garden" />
+                <Textarea label="Description" rows={2} className="sm:col-span-3" value={edit.description} onChange={(e) => setR('description', e.target.value)} />
+              </div>
+
+              {/* Section 2: Nightly Pricing & Occupancy */}
+              <div className="rounded-xl border border-black/10 bg-cream/40 p-4">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <p className="flex items-center gap-1.5 font-bold text-navy"><IndianRupee size={16} className="text-primary" /> Nightly pricing &amp; extra guests</p>
+                  <span className="text-xs font-medium text-muted">Room prices must be greater than ₹0</span>
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Input
+                    label="Weekday price / night (Mon–Fri)"
+                    required
+                    type="number"
+                    min={1}
+                    value={edit.basePrice ?? ''}
+                    error={edit.basePrice === 0 ? 'Cannot be ₹0' : undefined}
+                    hint="Base rate for 1 room per night (must be > ₹0)"
+                    onChange={(e) => setR('basePrice', e.target.value === '' ? '' : Number(e.target.value))}
+                  />
+                  <Input
+                    label="Weekend price (Sat/Sun)"
+                    type="number"
+                    min={1}
+                    placeholder={baseNum > 0 ? `Same as weekday (₹${baseNum.toLocaleString('en-IN')})` : 'Optional'}
+                    value={edit.weekendPrice ?? ''}
+                    error={weekendInvalid ? 'Cannot be ₹0 (leave empty to use weekday price)' : undefined}
+                    hint="Saturday & Sunday nights; leave empty to use weekday price"
+                    onChange={(e) => setR('weekendPrice', e.target.value !== '' ? Number(e.target.value) : null)}
+                  />
+                </div>
+                {(baseInvalid || weekendInvalid) && (
+                  <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-danger">
+                    <AlertTriangle size={14} /> Nightly room price cannot be ₹0.
+                  </p>
+                )}
+
+                <div className="mt-4 grid gap-4 border-t border-black/10 pt-4 sm:grid-cols-3">
+                  <Input label="Adults included in price" type="number" min={1} value={edit.baseOccupancy} onChange={(e) => setR('baseOccupancy', Math.max(1, Number(e.target.value)))} />
+                  <Input label="Max adults / room" type="number" min={1} value={edit.maxAdults} onChange={(e) => setR('maxAdults', Math.max(1, Number(e.target.value)))} />
+                  <Input label="Max children / room" type="number" min={0} value={edit.maxChildren} onChange={(e) => setR('maxChildren', Math.max(0, Number(e.target.value)))} />
+                  <Input label="Max total guests / room" type="number" min={1} value={edit.maxOccupancy} onChange={(e) => setR('maxOccupancy', Math.max(1, Number(e.target.value)))} />
+                  <Input label="Extra adult / night" type="number" min={0} value={edit.extraAdultCharge} onChange={(e) => setR('extraAdultCharge', Math.max(0, Number(e.target.value)))} hint="Charged above included adults" />
+                  <Input label="Extra child / night" type="number" min={0} value={edit.extraChildCharge} onChange={(e) => setR('extraChildCharge', Math.max(0, Number(e.target.value)))} hint="0 = children stay free" />
+                </div>
+                <p className="mt-2.5 text-xs text-muted">
+                  Summary: Base price covers up to <b>{edit.baseOccupancy || 2}</b> adult(s). Max <b>{edit.maxOccupancy || 3}</b> guests/room ({edit.maxAdults || 2} adults, {edit.maxChildren || 0} children).
+                </p>
+              </div>
+
+              {/* Section 3: Rate plans with live guest price preview & accidental double-price guard */}
+              <div>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-bold">Rate plans (meal add-on · refundability)</p>
+                    <p className="text-xs text-muted">Enter <b>only the extra meal add-on per night</b> on top of the room price (<b>₹0 for Room only</b>, e.g. +₹500 for Breakfast). Do not enter the full room price here.</p>
                   </div>
-                ))}
+                  <Button size="xs" variant="soft" icon={Plus} onClick={addPlan}>Add plan</Button>
+                </div>
+                <div className="space-y-2.5">
+                  {edit.ratePlans.map((r, i) => {
+                    const adj = Number(r.priceAdjustment || 0);
+                    const effWeekday = baseNum + adj;
+                    const effWeekend = weekendNum + adj;
+                    const looksLikeFullPrice = baseNum > 0 && adj >= baseNum;
+                    const epWithExtra = r.mealPlan === 'EP' && adj > 0;
+                    const zeroEffective = baseNum > 0 && (effWeekday <= 0 || effWeekend <= 0);
+                    return (
+                      <div key={i} className="rounded-brand border border-line bg-card p-3">
+                        <div className="grid items-end gap-2 sm:grid-cols-[1.5fr_0.9fr_1fr_1.1fr_auto_auto]">
+                          <Input size="sm" label="Plan name" value={r.name} onChange={(e) => setPlan(i, 'name', e.target.value)} />
+                          <Input size="sm" label="Code" value={r.code} onChange={(e) => setPlan(i, 'code', e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))} />
+                          <Select size="sm" label="Meals" value={r.mealPlan} onChange={(e) => setPlan(i, 'mealPlan', e.target.value)} options={[{ value: 'EP', label: 'Room only' }, { value: 'CP', label: 'Breakfast' }, { value: 'MAP', label: 'Half board' }, { value: 'AP', label: 'Full board' }]} />
+                          <Input size="sm" label="Meal add-on / night" type="number" value={r.priceAdjustment ?? 0} onChange={(e) => setPlan(i, 'priceAdjustment', e.target.value === '' ? 0 : Number(e.target.value))} />
+                          <Checkbox label="Refundable" checked={r.refundable} onChange={(v) => setPlan(i, 'refundable', v)} className="pb-2" />
+                          <Button size="xs" variant="ghost" icon={Trash2} className="mb-1 text-danger" onClick={() => setR('ratePlans', edit.ratePlans.filter((_, j) => j !== i))} />
+                        </div>
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-line/60 pt-2 text-xs">
+                          <span className={zeroEffective ? 'font-bold text-danger' : 'text-muted'}>
+                            Guest pays (before tax): <b className={zeroEffective ? 'text-danger' : 'text-ink'}>{money(effWeekday)}/night</b>
+                            {hasWeekend && weekendNum !== baseNum && <> · Sat/Sun: <b className="text-ink">{money(effWeekend)}/night</b></>}
+                          </span>
+                          {(looksLikeFullPrice || epWithExtra) && (
+                            <span className="inline-flex items-center gap-2 font-semibold text-warning">
+                              <AlertTriangle size={13} />
+                              {epWithExtra ? 'Room only (EP) usually has ₹0 add-on' : 'Add-on looks like full room price — did you mean ₹0?'}
+                              <button type="button" onClick={() => setPlan(i, 'priceAdjustment', 0)} className="rounded bg-warning/15 px-2 py-0.5 text-[11px] font-bold text-ink hover:bg-warning/25">
+                                Set ₹0
+                              </button>
+                            </span>
+                          )}
+                          {zeroEffective && (
+                            <span className="font-bold text-danger">Nightly price cannot be ₹0 or less</span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
-            <div>
-              <p className="mb-2 font-bold">Room features <span className="text-xs font-normal text-muted">shown on the guest's stay page under this room</span></p>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
-                {amenities.map((a) => { const ids = (edit.amenities || []).map((x) => x._id || x); return <Checkbox key={a._id} label={a.name} checked={ids.includes(a._id)} onChange={(on) => setR('amenities', on ? [...ids, a._id] : ids.filter((x) => x !== a._id))} />; })}
+
+              <div>
+                <p className="mb-2 font-bold">Room features <span className="text-xs font-normal text-muted">shown on the guest's stay page under this room</span></p>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
+                  {amenities.map((a) => { const ids = (edit.amenities || []).map((x) => x._id || x); return <Checkbox key={a._id} label={a.name} checked={ids.includes(a._id)} onChange={(on) => setR('amenities', on ? [...ids, a._id] : ids.filter((x) => x !== a._id))} />; })}
+                </div>
+                {requestBox && <div className="mt-3">{requestBox}</div>}
               </div>
-              {requestBox && <div className="mt-3">{requestBox}</div>}
+              <ImageUploader hint={ROOM_PHOTO_HINT} value={edit.images || []} onChange={(v) => setR('images', v)} uploadUrl={`${apiBase}/uploads/images`} max={10} />
+              <Toggle label="Room type active" checked={edit.isActive} onChange={(v) => setR('isActive', v)} />
             </div>
-            <ImageUploader hint={ROOM_PHOTO_HINT} value={edit.images || []} onChange={(v) => setR('images', v)} uploadUrl={`${apiBase}/uploads/images`} max={10} />
-            <Toggle label="Room type active" checked={edit.isActive} onChange={(v) => setR('isActive', v)} />
-          </div>
-        )}
+          );
+        })()}
       </Modal>
       <ConfirmDialog open={Boolean(del)} onClose={() => setDel(null)} title={`Delete ${del?.name}?`} message="Inventory for this room will be removed. Rooms with upcoming bookings cannot be deleted." onConfirm={async () => { try { await api.del(`${apiBase}/properties/${propertyId}/rooms/${del._id}`); setDel(null); reload(); onChanged?.(); } catch (e) { toast.error(e); } }} />
     </div>

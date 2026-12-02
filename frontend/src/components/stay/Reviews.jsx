@@ -91,9 +91,9 @@ export function ReviewSheet({ booking, onClose, onDone, onLater }) {
   );
 }
 
-/** The guest's own review of a booking, with its moderation state. */
+/** The guest's own published review of a booking. */
 export function MyReview({ review }) {
-  const note = { pending: 'Waiting for approval', approved: 'Published', rejected: 'Not published' }[review.status];
+  const note = review.status === 'rejected' ? 'Not published' : 'Published';
   return (
     <div className="card card-pad mt-4">
       <div className="flex items-center justify-between gap-3"><p className="font-bold">Your review</p><span className="text-xs font-semibold text-muted">{note}</span></div>

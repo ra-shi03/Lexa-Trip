@@ -56,7 +56,7 @@ export function InventoryGrid({ apiBase, propertyId }) {
   const { data, loading, error, reload } = useApi(
     () => api.get(`${apiBase}/properties/${propertyId}/inventory`, { from, days }),
     [propertyId, from],
-    { enabled: Boolean(propertyId) },
+    { enabled: Boolean(propertyId), live: 'inventory' },
   );
   const toast = useToast();
 

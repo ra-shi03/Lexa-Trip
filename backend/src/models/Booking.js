@@ -49,12 +49,13 @@ const bookingSchema = new mongoose.Schema(
       currency: { type: String, default: 'INR' },
       nightly: [{ date: Date, amount: Number, original: Number }],
       baseAmount: Number,
-      dealSavings: Number, // vendor deal discount already inside baseAmount
+      dealSavings: Number, // vendor deal discount already inside baseAmount (mutually exclusive with coupon)
       dealTitle: String,
       extraGuestAmount: Number,
       mealPlanAmount: Number,
       discount: Number,
       couponCode: String,
+      offerType: { type: String, enum: ['deal', 'coupon', 'none'] },
       taxes: Number,
       fees: Number,
       totalAmount: { type: Number, required: true },

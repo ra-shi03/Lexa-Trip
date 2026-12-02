@@ -4,7 +4,7 @@ import { ApiError } from '../utils/ApiError.js';
 import { dayRange, toDay, isoDay, addDays, round2 } from '../utils/helpers.js';
 import { channelManager } from './channelManager/index.js';
 
-const WEEKEND = [5, 6]; // Friday & Saturday nights
+const WEEKEND = [0, 6]; // Saturday & Sunday nights
 
 export function ruleMatches(rule, date) {
   if (rule.startDate && date < toDay(rule.startDate)) return false;
@@ -149,7 +149,12 @@ export async function bulkUpdate({ propertyId, roomTypeIds, from, to, daysOfWeek
   const $set = { source: actorType === 'channel' ? 'channel' : actorType };
   const $unset = {};
   for (const k of ['totalRooms', 'blocked', 'price', 'closed', 'minStay', 'maxStay', 'cta', 'ctd']) {
-    if (set[k] !== undefined) $set[k] = set[k];
+    if (set[k] !== undefined) {
+      if (k === 'price' && set[k] !== null && !(Number(set[k]) >= 1)) {
+        throw ApiError.badRequest('Nightly price override must be greater than ₹0 (leave empty to reset)');
+      }
+      $set[k] = set[k];
+    }
   }
   if (clearPlanPrices) {
     $unset.planPrices = '';
@@ -159,7 +164,8 @@ export async function bulkUpdate({ propertyId, roomTypeIds, from, to, daysOfWeek
         throw ApiError.badRequest(`Invalid rate plan code: ${code}`);
       }
       if (val === null || val === '') $unset[`planPrices.${code}`] = '';
-      else if (Number.isFinite(Number(val)) && Number(val) >= 0) $set[`planPrices.${code}`] = round2(Number(val));
+      else if (Number.isFinite(Number(val)) && Number(val) >= 1) $set[`planPrices.${code}`] = round2(Number(val));
+      else throw ApiError.badRequest(`Rate plan price for ${code} must be greater than ₹0`);
     }
   }
   const updateOp = Object.keys($unset).length ? { $set, $unset } : { $set };

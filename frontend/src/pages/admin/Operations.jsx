@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react';
 import { useParams } from 'react-router';
-import { Check, X, Send, Download, Plus, Receipt, Percent, RotateCcw } from 'lucide-react';
+import { Check, X, Send, Download, Plus, Receipt, Percent, RotateCcw, Wallet, QrCode } from 'lucide-react';
 import { PropertyEditor } from '../../components/panel/PropertyEditor';
 import { InventoryPage } from '../../components/panel/InventoryGrid';
 import { DealsPage } from '../../components/panel/DealsPage';
 import { BookingsPanel } from '../../components/panel/BookingsPanel';
 import { ReportsView } from '../../components/panel/ReportsView';
 import { BarsChart, TrendChart } from '../../components/panel/Charts';
-import { DataTable, PageHeader, StatusBadge, Tabs, Button, Drawer, Select, Badge, Modal, Input, ConfirmDialog, StatCard } from '../../components/ui';
+import { DataTable, PageHeader, StatusBadge, Tabs, Button, Drawer, Select, Badge, Modal, Input, Textarea, ConfirmDialog, StatCard, Img } from '../../components/ui';
 import { useApi } from '../../hooks/useApi';
 import { api } from '../../lib/api';
 import { useSocket } from '../../lib/socket';
@@ -27,20 +27,26 @@ export function AdminPropertyEdit() {
 }
 
 export function ReviewsPage() {
-  const [status, setStatus] = useState('pending');
+  const [rating, setRating] = useState('');
   const [page, setPage] = useState(1);
-  const { data, meta, loading, reload } = useApi(() => api.get('/admin/reviews', { status: status || undefined, page }), [status, page]);
-  const moderate = async (r, s) => { await api.patch(`/admin/reviews/${r._id}`, { status: s }); reload(); };
+  const { data, meta, loading } = useApi(() => api.get('/admin/reviews', { rating: rating || undefined, page }), [rating, page], { live: 'content' });
   return (
     <div>
-      <PageHeader title="Reviews" subtitle="Approved reviews update the property rating automatically" />
-      <Tabs pill className="mb-4 w-fit" value={status} onChange={(v) => { setStatus(v); setPage(1); }} tabs={[{ value: 'pending', label: 'Pending' }, { value: 'approved', label: 'Approved' }, { value: 'rejected', label: 'Rejected' }, { value: '', label: 'All' }]} />
+      <PageHeader title="Reviews" subtitle="Guest reviews and ratings published naturally after completed stays" />
+      <Tabs pill className="mb-4 w-fit" value={rating} onChange={(v) => { setRating(v); setPage(1); }} tabs={[
+        { value: '', label: 'All' },
+        { value: '5', label: '5★' },
+        { value: '4', label: '4★' },
+        { value: '3', label: '3★' },
+        { value: '2', label: '2★' },
+        { value: '1', label: '1★' },
+      ]} />
       <DataTable rows={data} meta={meta} onPage={setPage} loading={loading} columns={[
-        { key: 'p', label: 'Property', render: (r) => r.property?.name }, { key: 'u', label: 'Guest', render: (r) => r.user?.name },
+        { key: 'p', label: 'Property', render: (r) => r.property?.name },
+        { key: 'u', label: 'Guest', render: (r) => r.user?.name },
         { key: 'rating', label: 'Rating', render: (r) => <Badge tone="navy">{r.rating}/5</Badge> },
         { key: 'comment', label: 'Review', render: (r) => <div className="max-w-md"><p className="font-semibold">{r.title}</p><p className="text-xs text-muted line-clamp-2">{r.comment}</p></div> },
-        { key: 'status', label: 'Status', render: (r) => <StatusBadge status={r.status} /> },
-        { key: 'a', label: '', align: 'right', render: (r) => <div className="flex justify-end gap-1">{r.status !== 'approved' && <Button size="xs" icon={Check} onClick={() => moderate(r, 'approved')}>Approve</Button>}{r.status !== 'rejected' && <Button size="xs" variant="ghost" icon={X} className="text-danger" onClick={() => moderate(r, 'rejected')} />}</div> },
+        { key: 'date', label: 'Submitted', render: (r) => <span className="text-xs text-muted">{dateTime(r.createdAt)}</span> },
       ]} />
     </div>
   );
@@ -140,27 +146,273 @@ export function RefundsPage() {
 }
 
 export function PayoutsPage() {
-  const { data, loading, reload } = useApi(() => api.get('/admin/finance/payouts'), []);
+  const [status, setStatus] = useState('');
+  const { data, meta, loading, reload } = useApi(() => api.get('/admin/finance/payouts', { status: status || undefined }), [status], { live: 'payouts' });
   const [gen, setGen] = useState(null);
   const [pay, setPay] = useState(null);
+  const [reject, setReject] = useState(null);
+  const [qrModal, setQrModal] = useState(null);
+  const [busy, setBusy] = useState(false);
   const toast = useToast();
-  const generate = async () => { try { const r = await api.post('/admin/finance/payouts/generate', gen); toast.success(r.message); setGen(null); reload(); } catch (e) { toast.error(e); } };
-  const update = async () => { try { await api.put(`/admin/finance/payouts/${pay._id}`, pay); toast.success('Payout updated'); setPay(null); reload(); } catch (e) { toast.error(e); } };
+
+  const wallet = meta?.wallet || { adminWalletTotal: 0, online: {}, cash: {}, pendingRequests: {}, totalPaidToVendors: 0 };
+  const bankOf = (p) => (p?.bankDetails?.accountNumber || p?.bankDetails?.upiId || p?.bankDetails?.qrUrl ? p.bankDetails : p?.vendor?.bank) || {};
+
+  const generate = async () => {
+    setBusy(true);
+    try { const r = await api.post('/admin/finance/payouts/generate', gen); toast.success(r.message); setGen(null); reload(); }
+    catch (e) { toast.error(e); } finally { setBusy(false); }
+  };
+  const update = async () => {
+    setBusy(true);
+    try { await api.put(`/admin/finance/payouts/${pay._id}`, { status: pay.status, reference: pay.reference, note: pay.note }); toast.success('Payout updated'); setPay(null); reload(); }
+    catch (e) { toast.error(e); } finally { setBusy(false); }
+  };
+  const submitReject = async () => {
+    if (!reject.rejectionReason.trim()) return toast.error('Please enter a rejection reason');
+    setBusy(true);
+    try { await api.put(`/admin/finance/payouts/${reject._id}`, { status: 'rejected', rejectionReason: reject.rejectionReason.trim() }); toast.success('Payout rejected'); setReject(null); reload(); }
+    catch (e) { toast.error(e); } finally { setBusy(false); }
+  };
+
   return (
     <div>
-      <PageHeader title="Vendor payouts" subtitle="Settle net earnings (after commission) for completed stays" actions={<Button icon={Plus} onClick={() => setGen({ from: isoDate(addDays(new Date(), -30)), to: isoDate(new Date()) })}>Generate payouts</Button>} />
-      <DataTable rows={data} loading={loading} columns={[
-        { key: 'v', label: 'Vendor', render: (p) => <div><p className="font-semibold">{p.vendor?.businessName}</p><p className="text-xs text-muted">{p.vendor?.bank?.bankName} {p.vendor?.bank?.accountNumber ? `••${p.vendor.bank.accountNumber.slice(-4)}` : '— no bank details'}</p></div> },
-        { key: 'period', label: 'Period', render: (p) => `${dateLabel(p.periodStart)} – ${dateLabel(p.periodEnd)}` }, { key: 'n', label: 'Bookings', render: (p) => p.bookings?.length },
-        { key: 'g', label: 'Gross', render: (p) => money(p.grossAmount) }, { key: 'c', label: 'Commission', render: (p) => money(p.commissionAmount) }, { key: 'net', label: 'Net payout', render: (p) => (p.netAmount < 0 ? <b className="text-danger">Vendor owes {money(-p.netAmount)}</b> : <b>{money(p.netAmount)}</b>) },
-        { key: 'status', label: 'Status', render: (p) => <StatusBadge status={p.status} /> },
-        { key: 'a', label: '', align: 'right', render: (p) => p.status !== 'paid' && <Button size="xs" variant="outline" onClick={() => setPay({ ...p, status: 'paid', reference: '' })}>Mark paid</Button> },
-      ]} />
-      <Modal open={Boolean(gen)} onClose={() => setGen(null)} title="Generate payouts" size="sm" footer={<Button onClick={generate}>Generate</Button>}>
-        {gen && <div className="grid gap-4"><p className="text-sm text-muted">Creates one payout per vendor for checked-out/completed (and penalty-bearing cancelled) stays with check-out in this period, not yet paid.</p><Input label="Check-out from" type="date" value={gen.from} onChange={(e) => setGen({ ...gen, from: e.target.value })} /><Input label="Check-out to" type="date" value={gen.to} onChange={(e) => setGen({ ...gen, to: e.target.value })} /></div>}
+      <PageHeader
+        title="Admin wallet & vendor payouts"
+        subtitle="Track online & cash admin shares, inspect vendor bank/QR requests, deduct cash admin dues, and settle payouts"
+        actions={<Button icon={Plus} onClick={() => setGen({ from: isoDate(addDays(new Date(), -30)), to: isoDate(new Date()) })}>Generate payouts</Button>}
+      />
+
+      {/* Admin Wallet Parent-Child Summary */}
+      <div className="card card-pad mb-6 border-2 border-navy/10">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-black/10 pb-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted">Admin Wallet (Commission + Taxes & Fees)</p>
+            <div className="mt-1 flex flex-wrap items-baseline gap-3">
+              <span className="font-display text-3xl font-extrabold text-navy">{money(wallet.adminWalletTotal)}</span>
+              <Badge tone="success">Settled in wallet</Badge>
+              {(wallet.cash?.pendingFromVendors || 0) > 0 && (
+                <Badge tone="warning">+ {money(wallet.cash.pendingFromVendors)} cash due from vendors</Badge>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-muted">
+              Realized online admin share + cash booking admin shares collected via vendor payout deductions.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-4 text-sm">
+            <div className="rounded-xl bg-cream/60 px-3.5 py-2">
+              <p className="text-[11px] font-semibold uppercase text-muted">Pending requests</p>
+              <p className="font-bold text-navy">{money(wallet.pendingRequests?.amount)} <span className="text-xs font-normal text-muted">({wallet.pendingRequests?.count || 0})</span></p>
+            </div>
+            <div className="rounded-xl bg-cream/60 px-3.5 py-2">
+              <p className="text-[11px] font-semibold uppercase text-muted">Paid to vendors</p>
+              <p className="font-bold text-emerald-700">{money(wallet.totalPaidToVendors)}</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-bold text-navy">Online Bookings (Admin collects full & pays vendor)</p>
+              <Badge tone="success">{wallet.online?.count || 0} bookings</Badge>
+            </div>
+            <div className="mt-3 space-y-1 text-sm">
+              <div className="flex justify-between"><span className="text-muted">Gross online bookings</span><span className="font-semibold">{money(wallet.online?.gross)}</span></div>
+              <div className="flex justify-between"><span className="text-muted">Commission + GST/Fees kept in Admin Wallet</span><span className="font-bold text-emerald-700">{money(wallet.online?.adminShare)}</span></div>
+              <p className="text-[11px] text-muted">Commission {money(wallet.online?.commission)} · Taxes & Fees {money(wallet.online?.taxAndFees)}</p>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-bold text-navy">Cash Bookings (Vendor collects & admin deducts share)</p>
+              <Badge tone="warning">{wallet.cash?.count || 0} paid cash bookings</Badge>
+            </div>
+            <div className="mt-3 space-y-1 text-sm">
+              <div className="flex justify-between"><span className="text-muted">Gross cash collected by vendors</span><span className="font-semibold">{money(wallet.cash?.gross)}</span></div>
+              <div className="flex justify-between"><span className="text-muted">Total cash admin share (Comm {money(wallet.cash?.commission)} + Tax {money(wallet.cash?.taxAndFees)})</span><span className="font-bold text-navy">{money(wallet.cash?.adminShareTotal)}</span></div>
+              <p className="text-[11px] text-muted">Settled via payout cut: <b>{money(wallet.cash?.settledViaPayouts)}</b> · Pending deduction: <b>{money(wallet.cash?.pendingFromVendors)}</b></p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <Tabs
+        className="mb-4"
+        value={status}
+        onChange={setStatus}
+        tabs={[
+          { value: '', label: 'All payouts' },
+          { value: 'pending', label: `Pending (${wallet.pendingRequests?.count || 0})` },
+          { value: 'processing', label: 'Processing' },
+          { value: 'paid', label: 'Paid' },
+          { value: 'rejected', label: 'Rejected' },
+          { value: 'on_hold', label: 'On hold' },
+        ]}
+      />
+
+      <DataTable
+        rows={data}
+        loading={loading}
+        columns={[
+          {
+            key: 'v', label: 'Vendor & Bank / QR', render: (p) => {
+              const bk = bankOf(p);
+              return (
+                <div>
+                  <div className="flex items-center gap-1.5">
+                    <p className="font-semibold">{p.vendor?.businessName}</p>
+                    {p.requestedByVendor && <Badge tone="primary">Vendor request</Badge>}
+                  </div>
+                  <p className="text-xs text-muted">{bk.bankName || '—'} {bk.accountNumber ? `••${bk.accountNumber.slice(-4)}` : '— no bank details'}</p>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs">
+                    {bk.upiId && <span className="text-muted">UPI: {bk.upiId}</span>}
+                    {bk.qrUrl && (
+                      <button type="button" onClick={() => setQrModal({ url: bk.qrUrl, vendorName: p.vendor?.businessName, upiId: bk.upiId })} className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
+                        <QrCode className="h-3 w-3" /> View QR
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            },
+          },
+          { key: 'period', label: 'Period', render: (p) => <div><p>{dateLabel(p.periodStart)} – {dateLabel(p.periodEnd)}</p><p className="text-xs text-muted">{p.bookings?.length || 0} bookings</p></div> },
+          { key: 'on', label: 'Online share', render: (p) => <span className="font-medium text-emerald-700">+ {money(p.onlineVendorShare || 0)}</span> },
+          { key: 'ca', label: 'Cash admin cut', render: (p) => <span className="font-medium text-danger">- {money(p.cashAdminDeduction || 0)}</span> },
+          { key: 'net', label: 'Net payout', render: (p) => (p.netAmount < 0 ? <b className="text-danger">Vendor owes {money(-p.netAmount)}</b> : <b>{money(p.netAmount)}</b>) },
+          {
+            key: 'status', label: 'Status', render: (p) => (
+              <div>
+                <StatusBadge status={p.status} />
+                {p.status === 'rejected' && p.rejectionReason && <p className="mt-1 max-w-[200px] text-xs text-danger">{p.rejectionReason}</p>}
+                {p.reference && <p className="mt-0.5 font-mono text-[11px] text-muted">{p.reference}</p>}
+              </div>
+            ),
+          },
+          {
+            key: 'a', label: '', align: 'right', render: (p) => (
+              <div className="flex justify-end gap-1.5">
+                {p.status !== 'paid' && p.status !== 'rejected' ? (
+                  <>
+                    <Button size="xs" onClick={() => setPay({ ...p, status: 'paid', reference: p.reference || '' })}>Pay</Button>
+                    <Button size="xs" variant="danger" onClick={() => setReject({ _id: p._id, vendorName: p.vendor?.businessName, netAmount: p.netAmount, rejectionReason: '' })}>Reject</Button>
+                  </>
+                ) : (
+                  <Button size="xs" variant="outline" onClick={() => setPay({ ...p })}>Details</Button>
+                )}
+              </div>
+            ),
+          },
+        ]}
+      />
+
+      <Modal open={Boolean(gen)} onClose={() => setGen(null)} title="Generate payouts" size="sm" footer={<Button onClick={generate} loading={busy}>Generate</Button>}>
+        {gen && <div className="grid gap-4"><p className="text-sm text-muted">Creates one payout per vendor for completed stays with check-out in this period, not yet paid (automatically netting online shares against cash admin dues).</p><Input label="Check-out from" type="date" value={gen.from} onChange={(e) => setGen({ ...gen, from: e.target.value })} /><Input label="Check-out to" type="date" value={gen.to} onChange={(e) => setGen({ ...gen, to: e.target.value })} /></div>}
       </Modal>
-      <Modal open={Boolean(pay)} onClose={() => setPay(null)} title="Update payout" size="sm" footer={<Button onClick={update}>Save</Button>}>
-        {pay && <div className="grid gap-4"><Select label="Status" value={pay.status} onChange={(e) => setPay({ ...pay, status: e.target.value })} options={['pending', 'processing', 'paid', 'on_hold'].map((v) => ({ value: v, label: titleCase(v) }))} /><Input label="UTR / bank reference" value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} /><Input label="Note" value={pay.note || ''} onChange={(e) => setPay({ ...pay, note: e.target.value })} /></div>}
+
+      <Modal
+        open={Boolean(pay)}
+        onClose={() => setPay(null)}
+        title={pay?.status === 'rejected' ? 'Payout request details' : `Settle payout · ${pay?.vendor?.businessName || ''}`}
+        size="md"
+        footer={
+          pay && pay.status !== 'rejected' ? (
+            <>
+              <Button variant="ghost" onClick={() => setPay(null)}>Close</Button>
+              <Button onClick={update} loading={busy} icon={Wallet}>Save payout update</Button>
+            </>
+          ) : (
+            <Button variant="ghost" onClick={() => setPay(null)}>Close</Button>
+          )
+        }
+      >
+        {pay && (() => {
+          const bk = bankOf(pay);
+          return (
+            <div className="grid gap-4">
+              <div className="rounded-xl border bg-cream/50 p-3.5 text-sm">
+                <div className="flex justify-between"><span className="text-muted">Online bookings vendor share</span><span className="font-semibold text-emerald-700">+ {money(pay.onlineVendorShare || 0)}</span></div>
+                <div className="mt-1 flex justify-between"><span className="text-muted">Cash bookings admin share deducted</span><span className="font-semibold text-danger">- {money(pay.cashAdminDeduction || 0)}</span></div>
+                <div className="mt-2 flex justify-between border-t border-black/10 pt-2 text-base font-extrabold text-navy">
+                  <span>{pay.netAmount < 0 ? 'Vendor owes admin' : 'Net payout amount'}</span>
+                  <span>{money(Math.abs(pay.netAmount))}</span>
+                </div>
+              </div>
+
+              <div className="grid gap-3 rounded-xl border p-3.5 sm:grid-cols-2">
+                <div className="space-y-1 text-xs">
+                  <p className="font-bold uppercase tracking-wide text-muted">Bank & UPI details</p>
+                  <p><b>Holder:</b> {bk.accountHolder || '—'}</p>
+                  <p><b>Bank:</b> {bk.bankName || '—'}</p>
+                  <p><b>Account:</b> <span className="font-mono">{bk.accountNumber || '—'}</span></p>
+                  <p><b>IFSC:</b> <span className="font-mono">{bk.ifsc || '—'}</span></p>
+                  <p><b>UPI ID:</b> <span className="font-mono">{bk.upiId || '—'}</span></p>
+                </div>
+                <div className="flex flex-col items-center justify-center rounded-lg border border-dashed bg-cream/30 p-2">
+                  {bk.qrUrl ? (
+                    <>
+                      <Img src={bk.qrUrl} alt="Vendor QR" className="h-32 w-32 rounded object-contain" />
+                      <span className="mt-1 text-[11px] text-muted">Scan to pay via UPI</span>
+                    </>
+                  ) : (
+                    <span className="text-xs text-muted">No QR code uploaded</span>
+                  )}
+                </div>
+              </div>
+
+              {pay.status === 'rejected' ? (
+                <div className="rounded-xl border border-danger/30 bg-danger/5 p-3 text-sm text-danger">
+                  <b>Rejection reason:</b> {pay.rejectionReason || '—'}
+                </div>
+              ) : (
+                <>
+                  <Select label="Status" value={pay.status} onChange={(e) => setPay({ ...pay, status: e.target.value })} options={['pending', 'processing', 'paid', 'on_hold'].map((v) => ({ value: v, label: titleCase(v) }))} />
+                  <Input label="UTR / bank reference" value={pay.reference || ''} onChange={(e) => setPay({ ...pay, reference: e.target.value })} placeholder="e.g., UTR32984723984" />
+                  <Input label="Note" value={pay.note || ''} onChange={(e) => setPay({ ...pay, note: e.target.value })} />
+                </>
+              )}
+            </div>
+          );
+        })()}
+      </Modal>
+
+      <Modal
+        open={Boolean(reject)}
+        onClose={() => setReject(null)}
+        title={`Reject payout request · ${reject?.vendorName || ''}`}
+        size="sm"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setReject(null)}>Cancel</Button>
+            <Button variant="danger" onClick={submitReject} loading={busy}>Reject payout</Button>
+          </>
+        }
+      >
+        {reject && (
+          <div className="grid gap-3">
+            <p className="text-sm text-muted">
+              Rejecting this <b>{money(Math.abs(reject.netAmount || 0))}</b> payout request will notify the vendor with your reason and release the underlying bookings so they can update details and request again.
+            </p>
+            <Textarea
+              label="Rejection reason *"
+              rows={3}
+              value={reject.rejectionReason}
+              onChange={(e) => setReject({ ...reject, rejectionReason: e.target.value })}
+              placeholder="e.g., Bank account / IFSC mismatch, or QR unreadable"
+            />
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={Boolean(qrModal)} onClose={() => setQrModal(null)} title={`Payment QR · ${qrModal?.vendorName || ''}`} size="sm">
+        {qrModal && (
+          <div className="flex flex-col items-center gap-2 p-2">
+            <Img src={qrModal.url} alt="Vendor QR" className="max-h-80 rounded-xl border object-contain" />
+            {qrModal.upiId && <p className="font-mono text-xs text-muted">UPI: {qrModal.upiId}</p>}
+          </div>
+        )}
       </Modal>
     </div>
   );

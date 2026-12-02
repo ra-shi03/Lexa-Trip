@@ -4,7 +4,7 @@ import RoomType from '../models/RoomType.js';
 import Vendor from '../models/Vendor.js';
 import { Coupon } from '../models/Catalog.js';
 import { Payment } from '../models/Finance.js';
-import { quoteHotel, resolveCommission, commissionAmount, validateCoupon } from './pricing.service.js';
+import { quoteHotel, resolveCommission, commissionAmount, validateCoupon, gstRateFor } from './pricing.service.js';
 import { reserve, release } from './inventory.service.js';
 import { getSettings } from './settings.service.js';
 import { gatewayByName } from './payment/gateway.js';
@@ -71,6 +71,97 @@ export async function createHotelBooking({ user, input, source = 'web' }) {
     await release(quote.roomType._id, quote.checkIn, quote.checkOut, quote.rooms, 'booking_failed');
     throw e;
   }
+}
+
+/**
+ * Updates the customer's chosen single offer (deal, coupon, or none) on an incomplete
+ * (pending_payment) hotel booking before payment or cash-at-property confirmation.
+ */
+export async function updatePendingBookingOffer({ bookingId, userId, couponCode, applyDeal = true }) {
+  const b = await Booking.findOne({ _id: bookingId, user: userId });
+  if (!b) throw ApiError.notFound('Booking not found');
+  if (b.type !== 'hotel') throw ApiError.badRequest('Only hotel bookings support deal/coupon switching');
+  if (b.status !== 'pending_payment' || b.paymentStatus !== 'pending' || b.paymentMethod === 'at_property') {
+    throw ApiError.conflict(`Cannot change offer when booking is ${b.status.replace('_', ' ')}`);
+  }
+  if (b.holdExpiresAt && b.holdExpiresAt < new Date()) throw ApiError.conflict('Hold expired — please start a new booking');
+
+  const quote = await quoteHotel({
+    propertyId: b.property,
+    roomTypeId: b.roomType,
+    ratePlanCode: b.ratePlan?.code,
+    checkIn: b.checkIn,
+    checkOut: b.checkOut,
+    rooms: b.rooms,
+    adults: b.guests?.adults || 2,
+    children: b.guests?.children || 0,
+    couponCode,
+    applyDeal,
+    userId,
+  });
+  if (couponCode && quote.pricing.couponError) throw ApiError.badRequest(quote.pricing.couponError);
+
+  const commission = await resolveCommission({ service: 'hotel', vendorId: quote.property.vendor, categoryId: quote.property.category });
+  const commissionBase = round2(quote.pricing.totalAmount - quote.pricing.taxes - quote.pricing.fees);
+  const commAmt = commissionAmount(commission, commissionBase);
+
+  b.pricing = { ...quote.pricing, dealTitle: quote.pricing.deal?.title };
+  b.commission = { ...commission, amount: commAmt };
+  b.vendorPayoutAmount = round2(commissionBase - commAmt);
+  await b.save();
+
+  await Payment.updateMany({ booking: b._id, status: 'created' }, { status: 'failed', failureReason: 'Offer updated by guest' });
+  return b;
+}
+
+/**
+ * Guard for legacy incomplete (pending_payment) bookings that stacked both a hotel deal and a coupon:
+ * keeps the customer-chosen coupon (discount) and drops the stacked deal before payment/confirmation.
+ */
+export async function enforceSingleOfferOnPending(booking) {
+  if (!booking || booking.type !== 'hotel' || booking.status !== 'pending_payment') return booking;
+  const deal = Number(booking.pricing?.dealSavings || 0);
+  const coupon = Number(booking.pricing?.discount || 0);
+  if (deal > 0 && coupon > 0) {
+    try {
+      return await updatePendingBookingOffer({
+        bookingId: booking._id,
+        userId: booking.user,
+        couponCode: booking.pricing?.couponCode || undefined,
+        applyDeal: !booking.pricing?.couponCode,
+      });
+    } catch {
+      // Fallback deterministic normalization if the property/deal/coupon window expired while held
+      const settings = await getSettings();
+      const restoredBase = round2((booking.pricing.baseAmount || 0) + deal);
+      const subTotal = round2(restoredBase + (booking.pricing.extraGuestAmount || 0) + (booking.pricing.mealPlanAmount || 0));
+      const taxable = round2(subTotal - coupon);
+      const perNight = taxable / Math.max(1, (booking.rooms || 1) * (booking.nights || 1));
+      const taxRate = gstRateFor(perNight, settings.tax);
+      const taxes = settings.tax.pricesIncludeTax ? 0 : round2((taxable * taxRate) / 100);
+      const fees = round2(booking.pricing.fees ?? (settings.booking.convenienceFee || 0));
+      const totalAmount = round2(taxable + taxes + fees);
+      booking.pricing.nightly = (booking.pricing.nightly || []).map((n) => ({
+        date: n.date,
+        amount: n.original ?? n.amount,
+      }));
+      booking.pricing.baseAmount = restoredBase;
+      booking.pricing.dealSavings = 0;
+      booking.pricing.dealTitle = undefined;
+      booking.pricing.offerType = coupon > 0 ? 'coupon' : 'none';
+      booking.pricing.taxRate = taxRate;
+      booking.pricing.taxes = taxes;
+      booking.pricing.totalAmount = totalAmount;
+      const commBase = round2(totalAmount - taxes - fees);
+      const commRate = booking.commission || { type: 'percent', rate: 15 };
+      const commAmt = commissionAmount(commRate, commBase);
+      booking.commission = { ...commRate, amount: commAmt };
+      booking.vendorPayoutAmount = booking.paymentMethod === 'at_property' ? -round2(commAmt + taxes + fees) : round2(commBase - commAmt);
+      await booking.save();
+      await Payment.updateMany({ booking: booking._id, status: 'created' }, { status: 'failed', failureReason: 'Single-offer rule applied' });
+    }
+  }
+  return booking;
 }
 
 // ─────────────────────────────── BUS ───────────────────────────────

@@ -2,7 +2,7 @@ import { useSettings } from '../../context/SettingsContext';
 import { PartnerTermsLink } from '../../components/panel/PartnerTermsLink';
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
-import { LayoutDashboard, Building2, CalendarDays, CalendarCheck, Wallet, BarChart3, User, Plus, Clock, LogIn, LogOut as LogOutIcon, Percent, Receipt, Bell } from 'lucide-react';
+import { LayoutDashboard, Building2, CalendarDays, CalendarCheck, Wallet, BarChart3, User, Plus, Clock, LogIn, LogOut as LogOutIcon, Percent, Receipt, Bell, Upload, QrCode, CheckCircle2, AlertCircle, X } from 'lucide-react';
 import { PanelLayout } from '../../components/layout/PanelLayout';
 import { Logo } from '../../components/layout/Logo';
 import { PropertyEditor } from '../../components/panel/PropertyEditor';
@@ -15,9 +15,10 @@ import { InventoryPage } from '../../components/panel/InventoryGrid';
 import { DealsPage } from '../../components/panel/DealsPage';
 import { BookingsPanel } from '../../components/panel/BookingsPanel';
 import { ReportsView } from '../../components/panel/ReportsView';
-import { Button, Input, Select, PageHeader, StatCard, DataTable, StatusBadge, Badge, Alert, PageLoader, Img, Tabs, EmptyState } from '../../components/ui';
+import { Button, Input, Select, Textarea, Modal, PageHeader, StatCard, DataTable, StatusBadge, Badge, Alert, PageLoader, Img, Tabs, EmptyState } from '../../components/ui';
 import { useApi } from '../../hooks/useApi';
 import { api } from '../../lib/api';
+import { compressForUpload } from '../../lib/compressImage';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { money, dateLabel, dateTime, titleCase, timeAgo } from '../../lib/format';
@@ -164,28 +165,269 @@ export const VendorDeals = () => <DealsPage apiBase="/vendor" />;
 export const VendorBookings = () => <div><PageHeader title="Bookings" subtitle="Upcoming, in-house, completed and cancelled reservations" /><BookingsPanel apiBase="/vendor" showRevenue /></div>;
 export const VendorReports = () => <ReportsView endpoint="/vendor/reports" />;
 
+function BankQrField({ qrUrl, onChange, disabled }) {
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const handleFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBusy(true);
+    try {
+      const fd = new FormData();
+      const [compressed] = await compressForUpload([file]);
+      fd.append('images', compressed || file);
+      const { data } = await api.upload('/vendor/uploads/images', fd);
+      const url = data?.[0]?.url;
+      if (!url) throw new Error('Image upload did not return a URL');
+      onChange(url);
+      toast.success('Payment QR uploaded');
+    } catch (err) { toast.error(err); }
+    finally { setBusy(false); e.target.value = ''; }
+  };
+  return (
+    <div className="sm:col-span-2">
+      <label className="mb-1.5 block text-xs font-semibold text-muted">Payment QR code (optional — UPI / PhonePe / GPay)</label>
+      <div className="flex flex-wrap items-center gap-4 rounded-xl border border-dashed border-black/15 bg-cream/40 p-3">
+        {qrUrl ? (
+          <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-lg border bg-white p-1">
+            <Img src={qrUrl} alt="Payment QR" className="h-full w-full object-contain" />
+            {!disabled && (
+              <button type="button" onClick={() => onChange('')} className="absolute right-1 top-1 rounded-full bg-navy/80 p-0.5 text-white hover:bg-danger" title="Remove QR">
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        ) : (
+          <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg border bg-white text-muted">
+            <QrCode className="h-8 w-8 opacity-40" />
+          </div>
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="text-xs text-muted">Upload your UPI QR image so admin can scan and transfer your payout quickly (optional).</p>
+          {!disabled && (
+            <label className="mt-2 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border bg-white px-3 py-1.5 text-xs font-semibold hover:bg-cream">
+              <Upload className="h-3.5 w-3.5" /> {busy ? 'Uploading…' : qrUrl ? 'Replace QR' : 'Upload QR image'}
+              <input type="file" accept="image/*" className="hidden" disabled={busy} onChange={handleFile} />
+            </label>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ───────────── Earnings ─────────────
 export function VendorEarnings() {
-  const { data, loading } = useApi(() => api.get('/vendor/earnings'), []);
+  const { data, loading, reload } = useApi(() => api.get('/vendor/earnings'), [], { live: 'payouts' });
+  const toast = useToast();
+  const [reqOpen, setReqOpen] = useState(false);
+  const [qrPreview, setQrPreview] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [bankForm, setBankForm] = useState(null);
+  const [note, setNote] = useState('');
+
   if (loading) return <PageLoader />;
+
+  const s = data.settlement || { online: {}, cash: {}, netAmount: 0, totalVendorShare: 0, totalGross: 0, bookingCount: 0 };
+  const online = s.online || {};
+  const cash = s.cash || {};
+  const activePending = (data.payouts || []).find((p) => ['pending', 'processing'].includes(p.status));
+  const latestRejected = data.payouts?.[0]?.status === 'rejected' ? data.payouts[0] : null;
+  const canRequest = s.netAmount > 0 && !activePending;
+
+  const openRequestModal = () => {
+    setBankForm({
+      accountHolder: data.bank?.accountHolder || '',
+      accountNumber: data.bank?.accountNumber || '',
+      ifsc: data.bank?.ifsc || '',
+      bankName: data.bank?.bankName || '',
+      upiId: data.bank?.upiId || '',
+      qrUrl: data.bank?.qrUrl || '',
+    });
+    setNote('');
+    setReqOpen(true);
+  };
+
+  const submitRequest = async () => {
+    setBusy(true);
+    try {
+      const res = await api.post('/vendor/payouts/request', { bankDetails: bankForm, note });
+      toast.success(res.message || 'Payout request submitted');
+      setReqOpen(false);
+      reload();
+    } catch (e) { toast.error(e); }
+    finally { setBusy(false); }
+  };
+
   return (
     <div>
-      <PageHeader title="Earnings & payouts" subtitle="Gross bookings, platform commission and your net payouts" />
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard label="Gross bookings" value={money(data.totals.gross)} icon={Receipt} />
-        <StatCard label="Commission" value={money(data.totals.commission)} icon={Percent} tone="warning" />
-        <StatCard label="Net earnings" value={money(data.totals.net)} icon={Wallet} tone="success" />
-        <StatCard label={data.pendingPayout.amount < 0 ? 'You owe LexaTrip' : 'Pending payout'} value={money(Math.abs(data.pendingPayout.amount))} icon={Clock} tone="navy" sub={`${data.pendingPayout.count} completed stays`} />
+      <PageHeader
+        title="Earnings & payouts"
+        subtitle="Track your online receivables, cash booking admin deductions, and request bank/UPI payouts"
+        actions={
+          <Button icon={Wallet} onClick={openRequestModal} disabled={!canRequest}>
+            {activePending ? 'Request in progress' : 'Request payout'}
+          </Button>
+        }
+      />
+
+      {latestRejected && (
+        <Alert tone="danger" className="mb-5" title="Latest payout request was rejected">
+          {latestRejected.rejectionReason || 'Please verify your bank / UPI details and submit a new payout request.'} Bookings from that request have been released back to your settlement balance.
+        </Alert>
+      )}
+
+      {activePending && (
+        <Alert tone="info" className="mb-5" title={`Payout request ${titleCase(activePending.status)}`}>
+          You have an active payout request of <b>{money(activePending.netAmount)}</b> covering {activePending.bookings?.length || 0} completed stays. Admin updates will appear here automatically.
+        </Alert>
+      )}
+
+      {/* Parent-Child Settlement Card: Parent = Total / Net Settlement, Children = Online vs Cash Breakdown */}
+      <div className="card card-pad mb-6 border-2 border-navy/10">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-black/10 pb-4">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted">Net unsettled settlement balance</p>
+            <div className="mt-1 flex flex-wrap items-baseline gap-3">
+              <span className={`font-display text-3xl font-extrabold ${s.netAmount < 0 ? 'text-danger' : 'text-navy'}`}>
+                {s.netAmount < 0 ? `You owe admin ${money(-s.netAmount)}` : money(s.netAmount)}
+              </span>
+              <Badge tone={s.netAmount > 0 ? 'success' : s.netAmount < 0 ? 'warning' : 'neutral'}>
+                {s.bookingCount || 0} settled completed stays
+              </Badge>
+            </div>
+            <p className="mt-1 text-xs text-muted">
+              Total booking value <b>{money(s.totalGross)}</b> · Your total share <b>{money(s.totalVendorShare)}</b> (Online {money(online.vendorShare)} + Cash {money(cash.vendorShare)})
+            </p>
+          </div>
+          <div className="flex flex-col items-end gap-1.5">
+            <Button size="sm" icon={Wallet} onClick={openRequestModal} disabled={!canRequest}>
+              {s.netAmount > 0 ? `Request ${money(s.netAmount)} payout` : 'Nothing to payout'}
+            </Button>
+            {s.netAmount < 0 && <p className="text-[11px] text-muted">Cash admin share exceeds online share; future online bookings will offset this.</p>}
+          </div>
+        </div>
+
+        {/* Child Cards: Online Bookings vs Cash Bookings */}
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-bold text-navy">Online Bookings (Admin pays you)</p>
+              <Badge tone="success">{online.count || 0} stays</Badge>
+            </div>
+            <p className="mt-1 text-xs text-muted">Customer paid online via platform checkout</p>
+            <div className="mt-3 space-y-1.5 text-sm">
+              <div className="flex justify-between"><span className="text-muted">Gross booking amount</span><span className="font-semibold">{money(online.gross)}</span></div>
+              <div className="flex justify-between"><span className="text-muted">Admin commission + taxes/fees</span><span className="font-semibold text-warning">- {money(online.adminShare)}</span></div>
+              <div className="flex justify-between border-t border-emerald-200/80 pt-1.5 text-base font-extrabold text-emerald-700">
+                <span>Your receivable share</span>
+                <span>+ {money(online.vendorShare)}</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-sm font-bold text-navy">Cash Bookings (Collected at property)</p>
+              <Badge tone="warning">{cash.count || 0} stays</Badge>
+            </div>
+            <p className="mt-1 text-xs text-muted">Cash paid to you by guests · Admin share auto-deducted from payout</p>
+            <div className="mt-3 space-y-1.5 text-sm">
+              <div className="flex justify-between"><span className="text-muted">Cash collected by you</span><span className="font-semibold">{money(cash.gross)}</span></div>
+              <div className="flex justify-between"><span className="text-muted">Your share (already in your hand)</span><span className="font-semibold text-emerald-700">{money(cash.vendorShare)}</span></div>
+              <div className="flex justify-between border-t border-amber-200/80 pt-1.5 text-base font-extrabold text-danger">
+                <span>Admin share (cut from payout)</span>
+                <span>- {money(cash.adminShare)}</span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
-      <DataTable rows={data.payouts} empty={<EmptyState icon={Wallet} title="No payouts yet" text="Payouts are generated for completed stays each cycle." />} columns={[
-        { key: 'p', label: 'Period', render: (p) => `${dateLabel(p.periodStart)} – ${dateLabel(p.periodEnd)}` },
-        { key: 'b', label: 'Bookings', render: (p) => p.bookings?.length },
-        { key: 'g', label: 'Gross', render: (p) => money(p.grossAmount) },
-        { key: 'c', label: 'Commission', render: (p) => money(p.commissionAmount) },
-        { key: 'n', label: 'Net', render: (p) => <b>{p.netAmount < 0 ? `You owe ${money(-p.netAmount)}` : money(p.netAmount)}</b> },
-        { key: 'status', label: 'Status', render: (p) => <StatusBadge status={p.status} /> },
-        { key: 'r', label: 'Reference', render: (p) => p.reference || '—' },
-      ]} />
+
+      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard label="All-time gross" value={money(data.totals.gross)} icon={Receipt} sub={`Online ${money(data.totals.online?.gross)} · Cash ${money(data.totals.cash?.gross)}`} />
+        <StatCard label="Your total share" value={money(data.totals.net)} icon={Wallet} tone="success" sub={`After ${money(data.totals.commission)} comm & ${money(data.totals.taxAndFees)} tax/fees`} />
+        <StatCard label="Upcoming check-ins" value={money(data.upcomingPreCheckIn?.amount)} icon={Clock} tone="navy" sub={`${data.upcomingPreCheckIn?.count || 0} confirmed stays before check-in`} />
+        <StatCard label="Unpaid cash stays" value={money(data.unpaidCash?.gross)} icon={Percent} tone="warning" sub={`${data.unpaidCash?.count || 0} bookings awaiting cash at check-in`} />
+      </div>
+
+      <DataTable
+        rows={data.payouts}
+        empty={<EmptyState icon={Wallet} title="No payout requests yet" text="Once completed stays accumulate an unsettled balance, click Request payout above." />}
+        columns={[
+          { key: 'p', label: 'Period & Type', render: (p) => <div><p className="font-semibold">{dateLabel(p.periodStart)} – {dateLabel(p.periodEnd)}</p><div className="mt-0.5 flex items-center gap-1.5">{p.requestedByVendor && <Badge tone="primary">Requested</Badge>}<span className="text-xs text-muted">{p.bookings?.length || 0} bookings</span></div></div> },
+          { key: 'on', label: 'Online share', render: (p) => <span className="font-semibold text-emerald-700">+ {money(p.onlineVendorShare || 0)}</span> },
+          { key: 'ca', label: 'Cash admin cut', render: (p) => <span className="font-semibold text-danger">- {money(p.cashAdminDeduction || 0)}</span> },
+          { key: 'n', label: 'Net payout', render: (p) => <b>{p.netAmount < 0 ? `You owe ${money(-p.netAmount)}` : money(p.netAmount)}</b> },
+          {
+            key: 'bank', label: 'Bank / QR', render: (p) => (
+              <div className="text-xs">
+                <p className="font-medium">{p.bankDetails?.bankName || data.bank?.bankName || '—'} {p.bankDetails?.accountNumber ? `••${p.bankDetails.accountNumber.slice(-4)}` : ''}</p>
+                {p.bankDetails?.upiId && <p className="text-muted">UPI: {p.bankDetails.upiId}</p>}
+                {p.bankDetails?.qrUrl && (
+                  <button type="button" onClick={() => setQrPreview(p.bankDetails.qrUrl)} className="mt-0.5 inline-flex items-center gap-1 font-semibold text-primary hover:underline">
+                    <QrCode className="h-3 w-3" /> View QR
+                  </button>
+                )}
+              </div>
+            ),
+          },
+          {
+            key: 'status', label: 'Status', render: (p) => (
+              <div>
+                <StatusBadge status={p.status} />
+                {p.status === 'rejected' && p.rejectionReason && <p className="mt-1 max-w-[220px] text-xs font-medium text-danger">Reason: {p.rejectionReason}</p>}
+                {p.status === 'paid' && p.paidAt && <p className="mt-1 text-[11px] text-muted">Paid {dateLabel(p.paidAt)}</p>}
+              </div>
+            ),
+          },
+          { key: 'r', label: 'UTR / Note', render: (p) => <div className="text-xs"><p className="font-mono">{p.reference || '—'}</p>{p.note && <p className="text-muted">{p.note}</p>}</div> },
+        ]}
+      />
+
+      {/* Request Payout Modal */}
+      <Modal
+        open={reqOpen}
+        onClose={() => setReqOpen(false)}
+        title="Request payout from Admin"
+        size="md"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setReqOpen(false)}>Cancel</Button>
+            <Button onClick={submitRequest} loading={busy} icon={CheckCircle2}>Submit payout request ({money(s.netAmount)})</Button>
+          </>
+        }
+      >
+        {bankForm && (
+          <div className="grid gap-4">
+            <div className="rounded-xl border bg-cream/50 p-3.5 text-sm">
+              <div className="flex justify-between"><span className="text-muted">Online bookings share ({online.count || 0})</span><span className="font-semibold text-emerald-700">+ {money(online.vendorShare)}</span></div>
+              <div className="mt-1 flex justify-between"><span className="text-muted">Less cash bookings admin share ({cash.count || 0})</span><span className="font-semibold text-danger">- {money(cash.adminShare)}</span></div>
+              <div className="mt-2 flex justify-between border-t border-black/10 pt-2 text-base font-extrabold text-navy">
+                <span>Net payout to receive</span>
+                <span>{money(s.netAmount)}</span>
+              </div>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Input label="Account holder" value={bankForm.accountHolder} onChange={(e) => setBankForm({ ...bankForm, accountHolder: e.target.value })} />
+              <FormatInput type="accountNumber" label="Account number" value={bankForm.accountNumber} onChange={(accountNumber) => setBankForm({ ...bankForm, accountNumber })} />
+              <FormatInput type="ifsc" label="IFSC code" value={bankForm.ifsc} onChange={(ifsc) => setBankForm({ ...bankForm, ifsc })} />
+              <Input label="Bank name" value={bankForm.bankName} onChange={(e) => setBankForm({ ...bankForm, bankName: e.target.value })} />
+              <div className="sm:col-span-2">
+                <FormatInput type="upiId" label="UPI ID (optional)" value={bankForm.upiId} onChange={(upiId) => setBankForm({ ...bankForm, upiId })} />
+              </div>
+              <BankQrField qrUrl={bankForm.qrUrl} onChange={(qrUrl) => setBankForm({ ...bankForm, qrUrl })} />
+              <div className="sm:col-span-2">
+                <Textarea label="Note for admin (optional)" rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g., Please prefer UPI / NEFT transfer" />
+              </div>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      <Modal open={Boolean(qrPreview)} onClose={() => setQrPreview(null)} title="Submitted Payment QR" size="sm">
+        {qrPreview && <div className="flex justify-center p-2"><Img src={qrPreview} alt="Payment QR" className="max-h-80 rounded-xl border object-contain" /></div>}
+      </Modal>
     </div>
   );
 }
@@ -232,6 +474,7 @@ export function VendorProfile() {
           <FormatInput type="ifsc" label="IFSC *" value={bank.ifsc} onChange={(ifsc) => setBank({ ...bank, ifsc })} />
           <Input label="Bank name *" value={bank.bankName || ''} onChange={(e) => setBank({ ...bank, bankName: e.target.value })} />
           <FormatInput type="upiId" label="UPI ID (optional)" value={bank.upiId} onChange={(upiId) => setBank({ ...bank, upiId })} />
+          <BankQrField qrUrl={bank.qrUrl || ''} onChange={(qrUrl) => setBank({ ...bank, qrUrl })} disabled={locked} />
           {!locked && <div className="sm:col-span-2"><Button onClick={saveBank}>Save bank details</Button></div>}
         </fieldset>
       )}

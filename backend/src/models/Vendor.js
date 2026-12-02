@@ -33,6 +33,7 @@ const vendorSchema = new mongoose.Schema(
       ifsc: String,
       bankName: String,
       upiId: String,
+      qrUrl: String,
     },
     status: { type: String, enum: VENDOR_STATUS, default: 'pending', index: true },
     statusNote: String,

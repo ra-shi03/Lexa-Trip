@@ -110,8 +110,10 @@ export async function searchProperties(params) {
         const a = availability[String(rt._id)];
         if (a.minAvailable < Number(rooms)) continue;
         const nightly = await nightlyRates(rt, ci, co, a.nights, stayDeals, rules);
-        const avg = nightly.reduce((s, n) => s + n.amount, 0) / nightly.length;
-        const avgOriginal = nightly.reduce((s, n) => s + (n.original ?? n.amount), 0) / nightly.length;
+        const activePlans = (rt.ratePlans || []).filter((rp) => rp.isActive !== false);
+        const minAdj = activePlans.length ? Math.min(...activePlans.map((rp) => Number(rp.priceAdjustment || 0))) : 0;
+        const avg = Math.max(1, nightly.reduce((s, n) => s + n.amount, 0) / nightly.length + minAdj);
+        const avgOriginal = Math.max(1, nightly.reduce((s, n) => s + (n.original ?? n.amount), 0) / nightly.length + minAdj);
         if (!best || avg < best.avg) best = { avg, avgOriginal, roomType: rt.name, left: a.minAvailable, refundable: rt.ratePlans?.some((r) => r.refundable), breakfast: rt.ratePlans?.some((r) => r.mealPlan !== 'EP') };
       }
       return {

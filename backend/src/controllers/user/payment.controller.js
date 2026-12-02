@@ -3,24 +3,32 @@ import crypto from 'node:crypto';
 import Booking from '../../models/Booking.js';
 import { Payment } from '../../models/Finance.js';
 import { gateway, gatewayByName } from '../../services/payment/gateway.js';
-import { confirmBooking, failBooking, payAtProperty } from '../../services/booking.service.js';
+import { confirmBooking, failBooking, payAtProperty, enforceSingleOfferOnPending } from '../../services/booking.service.js';
 import { ok } from '../../utils/response.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { env } from '../../config/env.js';
 
 /** Step 1 — create a gateway order for a held booking */
 export async function createOrder(req, res) {
-  const booking = await Booking.findOne({ _id: req.body.bookingId, user: req.user._id });
+  let booking = await Booking.findOne({ _id: req.body.bookingId, user: req.user._id });
   if (!booking) throw ApiError.notFound('Booking not found');
   if (booking.status !== 'pending_payment') throw ApiError.conflict(`This booking is ${booking.status.replace('_', ' ')}`);
   if (booking.holdExpiresAt && booking.holdExpiresAt < new Date()) throw ApiError.conflict('Payment window expired — please book again');
 
   if (booking.type === 'hotel' && (await getSettings()).features.onlinePayment === false) throw ApiError.forbidden('Online payment is not available for stays right now');
 
-  // Re-use an open order (prevents duplicate charges on retries / double taps)
+  booking = await enforceSingleOfferOnPending(booking);
+
+  // Re-use an open order only if gateway and amount still match
+  const gw = gateway();
   let payment = await Payment.findOne({ booking: booking._id, status: 'created' });
+  if (payment && (payment.gateway !== gw.name || Math.abs(payment.amount - booking.pricing.totalAmount) > 0.01)) {
+    payment.status = 'failed';
+    payment.failureReason = 'Order superseded by updated gateway or amount';
+    await payment.save();
+    payment = null;
+  }
   if (!payment) {
-    const gw = gateway();
     const order = await gw.createOrder({ amount: booking.pricing.totalAmount, currency: booking.pricing.currency, receipt: booking.bookingCode, notes: { bookingId: String(booking._id) } });
     payment = await Payment.create({ booking: booking._id, user: req.user._id, gateway: gw.name, gatewayOrderId: order.orderId, amount: booking.pricing.totalAmount, currency: booking.pricing.currency });
   }
@@ -38,8 +46,9 @@ export async function createOrder(req, res) {
 
 /** The other way to settle a stay: confirm now, pay the property */
 export async function atProperty(req, res) {
-  const booking = await Booking.findOne({ _id: req.body.bookingId, user: req.user._id });
+  let booking = await Booking.findOne({ _id: req.body.bookingId, user: req.user._id });
   if (!booking) throw ApiError.notFound('Booking not found');
+  booking = await enforceSingleOfferOnPending(booking);
   ok(res, await payAtProperty(booking), undefined, 'Booking confirmed — pay at the property');
 }
 

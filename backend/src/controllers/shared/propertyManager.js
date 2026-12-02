@@ -20,6 +20,7 @@ import Deal from '../../models/Deal.js';
 import { Category } from '../../models/Catalog.js';
 import { prepareDeal, dealRows, dealStatus, DEAL_LIMITS } from '../../services/deal.service.js';
 import { publish } from '../../services/live.service.js';
+import { emitTo, ROOMS } from '../../services/socket.service.js';
 import { bookingFilters, propertyFilters, propertyFilterOptions } from '../../services/listFilters.service.js';
 import { editorOptions, keepApproved, createRequest, vendorRequests, adminRequests, decideRequest } from '../../services/catalogRequest.service.js';
 
@@ -30,6 +31,23 @@ import { today, daysFromToday, dayStart, platformTimezone } from '../../utils/cl
  */
 // not awaited: a slow or failing channel manager must never block saving here
 const syncPrices = (propertyId) => { channelManager.pushProperty(propertyId).catch((e) => console.warn('[channel] price sync failed:', e.message)); };
+
+function assertValidRoomPrices(body = {}) {
+  const base = Number(body.basePrice);
+  if (!(base >= 1)) throw ApiError.badRequest('Weekday price / night must be greater than ₹0');
+  if (body.weekendPrice !== undefined && body.weekendPrice !== null && body.weekendPrice !== '') {
+    if (!(Number(body.weekendPrice) >= 1)) {
+      throw ApiError.badRequest('Weekend price (Sat/Sun) cannot be ₹0 — enter a positive amount or leave blank');
+    }
+  }
+  const wknd = body.weekendPrice ? Number(body.weekendPrice) : base;
+  for (const rp of body.ratePlans || []) {
+    const adj = Number(rp.priceAdjustment || 0);
+    if (base + adj < 1 || wknd + adj < 1) {
+      throw ApiError.badRequest(`Rate plan “${rp.name || rp.code}” brings the nightly price to ₹0 or below`);
+    }
+  }
+}
 
 export function propertyManager(mode) {
   const isVendor = mode === 'vendor';
@@ -188,6 +206,8 @@ export function propertyManager(mode) {
         await review.applyChange(p, change);
         await refreshMinPrice(p._id);
         syncPrices(p._id);
+        publish('inventory');
+        publish('property');
       } else if (action === 'reject') {
         change.set({ status: 'rejected', note });
         await change.save();
@@ -210,16 +230,20 @@ export function propertyManager(mode) {
     },
     async createRoom(req, res) {
       const p = await ownProperty(req);
+      assertValidRoomPrices(req.body);
       if (await needsReview(p)) return created(res, await review.stageRoomCreate(p, req.body), STAGED);
       const rt = await RoomType.create({ ...req.body, property: req.params.id });
       await refreshMinPrice(req.params.id);
+      publish('inventory');
+      publish('property');
       created(res, rt);
     },
     async updateRoom(req, res) {
       const p = await ownProperty(req);
-      if (await needsReview(p)) return ok(res, await review.stageRoomUpdate(p, req.params.roomId, req.body), undefined, STAGED);
       const rt = await RoomType.findOne({ _id: req.params.roomId, property: req.params.id });
       if (!rt) throw ApiError.notFound();
+      assertValidRoomPrices({ ...rt.toObject(), ...req.body });
+      if (await needsReview(p)) return ok(res, await review.stageRoomUpdate(p, req.params.roomId, req.body), undefined, STAGED);
       const totalChanged = req.body.totalRooms !== undefined && Number(req.body.totalRooms) !== rt.totalRooms;
       rt.set(req.body);
       await rt.save();
@@ -228,6 +252,8 @@ export function propertyManager(mode) {
       }
       await refreshMinPrice(req.params.id);
       syncPrices(req.params.id);
+      publish('inventory');
+      publish('property');
       ok(res, rt, undefined, 'Room saved');
     },
     async removeRoom(req, res) {
@@ -241,6 +267,8 @@ export function propertyManager(mode) {
       await RoomType.deleteOne({ _id: req.params.roomId, property: req.params.id });
       await Inventory.deleteMany({ roomType: req.params.roomId });
       await refreshMinPrice(req.params.id);
+      publish('inventory');
+      publish('property');
       ok(res, null, undefined, 'Room deleted');
     },
 
@@ -423,19 +451,42 @@ export function propertyManager(mode) {
       if (!b) throw ApiError.notFound();
       ok(res, b);
     },
-    /** action: approve | reject | check_in | check_out | no_show | cancel */
+    /** action: approve | reject | check_in | mark_paid | check_out | no_show | cancel */
     async bookingAction(req, res) {
       const b = await Booking.findOne({ _id: req.params.bookingId, ...scope(req) });
       if (!b) throw ApiError.notFound();
-      const { action, note } = req.body;
+      const { action, note, collectCash } = req.body;
       const by = actor(req);
       const need = (states) => {
         if (!states.includes(b.status)) throw ApiError.conflict(`Cannot ${action.replace('_', ' ')} a booking that is ${b.status.replace('_', ' ')}`);
       };
+      const broadcast = () => {
+        publish('booking');
+        publish('payouts');
+        if (b.user) emitTo(ROOMS.user(String(b.user)), 'booking:updated', { bookingId: String(b._id), status: b.status, paymentStatus: b.paymentStatus });
+      };
+
       switch (action) {
         case 'approve': need(['pending_approval']); b.pushStatus('confirmed', by, note); break;
-        case 'reject': need(['pending_approval']); await cancelBooking(b, { by, reason: note || 'Declined by property', forceFullRefund: true }); return ok(res, b, undefined, 'Booking declined & refunded');
-        case 'check_in': need(['confirmed']); b.pushStatus('checked_in', by, note); break;
+        case 'reject':
+          need(['pending_approval']);
+          await cancelBooking(b, { by, reason: note || 'Declined by property', forceFullRefund: true });
+          broadcast();
+          return ok(res, b, undefined, 'Booking declined & refunded');
+        case 'check_in': {
+          need(['confirmed']);
+          const paidNow = Boolean(collectCash) && b.paymentMethod === 'at_property' && b.paymentStatus !== 'paid';
+          b.pushStatus('checked_in', by, paidNow ? (note || `Checked in & cash collected (₹${Number(b.pricing?.totalAmount || 0).toLocaleString('en-IN')})`) : note);
+          if (paidNow) b.paymentStatus = 'paid';
+          break;
+        }
+        case 'mark_paid':
+          if (b.paymentMethod !== 'at_property') throw ApiError.badRequest('Only pay-at-property bookings can be marked as cash paid');
+          if (['cancelled', 'failed', 'expired', 'pending_payment'].includes(b.status)) throw ApiError.conflict(`Cannot mark payment on a ${b.status.replace('_', ' ')} booking`);
+          if (b.paymentStatus === 'paid') throw ApiError.conflict('Booking is already marked as paid');
+          b.paymentStatus = 'paid';
+          b.statusHistory.push({ status: b.status, at: new Date(), by, note: note || `Cash collected at property (₹${Number(b.pricing?.totalAmount || 0).toLocaleString('en-IN')})` });
+          break;
         case 'check_out':
           need(['checked_in']);
           b.pushStatus('checked_out', by, note);
@@ -447,14 +498,24 @@ export function propertyManager(mode) {
           // pay-at-property no-show: nothing was collected, so nothing is owed either way
           if (b.paymentMethod === 'at_property') { b.vendorPayoutAmount = 0; if (b.commission) b.commission.amount = 0; }
           break;
-        case 'cancel': await cancelBooking(b, { by, reason: note || `Cancelled by ${by}`, forceFullRefund: by === 'vendor' }); return ok(res, b, undefined, 'Booking cancelled');
+        case 'cancel':
+          await cancelBooking(b, { by, reason: note || `Cancelled by ${by}`, forceFullRefund: by === 'vendor' });
+          broadcast();
+          return ok(res, b, undefined, 'Booking cancelled');
         default: throw ApiError.badRequest('Unknown action');
       }
       await b.save();
-      if (['approve', 'check_in', 'check_out'].includes(action)) {
-        await notify({ recipientType: 'user', recipient: b.user, title: `Booking ${b.status.replace('_', ' ')} · ${b.bookingCode}`, body: b.snapshot?.propertyName, type: `booking_${b.status}`, data: { bookingId: b._id } });
+      if (['approve', 'check_in', 'check_out', 'mark_paid'].includes(action)) {
+        const title = action === 'mark_paid'
+          ? `Payment received · ${b.bookingCode}`
+          : `Booking ${b.status.replace('_', ' ')} · ${b.bookingCode}`;
+        const body = action === 'mark_paid'
+          ? `Your cash payment of ₹${Number(b.pricing?.totalAmount || 0).toLocaleString('en-IN')} at ${b.snapshot?.propertyName} is confirmed.`
+          : b.snapshot?.propertyName;
+        await notify({ recipientType: 'user', recipient: b.user, title, body, type: action === 'mark_paid' ? 'booking_paid' : `booking_${b.status}`, data: { bookingId: b._id } });
       }
-      ok(res, b, undefined, 'Booking updated');
+      broadcast();
+      ok(res, b, undefined, action === 'mark_paid' ? 'Marked as paid' : 'Booking updated');
     },
 
     // ─── Reports ───

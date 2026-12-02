@@ -146,7 +146,7 @@ export async function propertyDetail(req, res) {
   if (!property) throw ApiError.notFound('Property not found');
   const [rooms, reviews, similar] = await Promise.all([
     RoomType.find({ property: property._id, isActive: true }).populate('amenities', 'name icon').lean(),
-    Review.find({ property: property._id, status: 'approved' }).sort({ createdAt: -1 }).limit(10).populate('user', 'name').lean(),
+    Review.find({ property: property._id, status: { $ne: 'rejected' } }).sort({ createdAt: -1 }).limit(10).populate('user', 'name').lean(),
     Property.find({ _id: { $ne: property._id }, 'address.city': property.address.city?._id, status: 'approved', isVisible: true }).limit(4).select('name slug images minPrice rating starRating').lean(),
   ]);
   const deal = publicDeal((await liveDealsByProperty([property._id]))[String(property._id)]);
@@ -209,7 +209,7 @@ export async function faqs(req, res) {
 }
 
 export async function propertyReviews(req, res) {
-  ok(res, await Review.find({ property: req.params.id, status: 'approved' }).select('rating title comment createdAt user').sort({ createdAt: -1 }).limit(100).populate('user', 'name').lean());
+  ok(res, await Review.find({ property: req.params.id, status: { $ne: 'rejected' } }).select('rating title comment createdAt user').sort({ createdAt: -1 }).limit(100).populate('user', 'name').lean());
 }
 
 export async function airports(req, res) {

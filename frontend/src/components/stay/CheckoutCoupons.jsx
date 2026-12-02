@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Tag, Check, TicketPercent, Sparkles, Clock, ChevronRight, AlertCircle, X, ArrowRight } from 'lucide-react';
+import { Tag, Check, TicketPercent, Sparkles, Clock, ChevronRight, AlertCircle, X, ArrowRight, Flame } from 'lucide-react';
 import { Button, Modal, Popup, SuccessBurst, Skeleton } from '../ui';
 import { useApi } from '../../hooks/useApi';
 import { api } from '../../lib/api';
@@ -40,9 +40,12 @@ export function CheckoutCoupons({
   totalAmount = 0,
   applied = '',
   discount = 0,
+  availableDeal = null,
+  dealActive = false,
   busy = false,
   error = '',
   onApply,
+  onSelectDeal,
   onRemove,
   onClearError,
 }) {
@@ -69,8 +72,13 @@ export function CheckoutCoupons({
       .sort((a, b) => Number(b.eligible) - Number(a.eligible) || (b.eligible ? b.savings - a.savings : a.shortfall - b.shortfall));
   }, [offers, service, subTotal]);
 
-  const bestId = useMemo(() => coupons.find((c) => c.eligible && c.savings > 0)?._id, [coupons]);
+  const dealSavings = availableDeal?.savings || 0;
+  const bestCoupon = useMemo(() => coupons.find((c) => c.eligible && c.savings > 0), [coupons]);
+  const dealIsBest = dealSavings > 0 && (!bestCoupon || dealSavings >= bestCoupon.savings);
+  const bestId = !dealIsBest ? bestCoupon?._id : undefined;
   const appliedOffer = useMemo(() => coupons.find((c) => c.code === applied), [coupons, applied]);
+  const hasCoupon = Boolean(applied && discount > 0);
+  const hasDeal = Boolean(dealActive && dealSavings > 0 && !hasCoupon);
   const inlineCoupons = coupons.slice(0, 2);
 
   useEffect(() => {
@@ -112,9 +120,15 @@ export function CheckoutCoupons({
     submitCode(c);
   };
 
+  const pickDeal = () => {
+    onClearError?.();
+    setSheetOpen(false);
+    onSelectDeal?.();
+  };
+
   return (
     <section className="card card-pad">
-      <div className="mb-3 flex items-center justify-between gap-2">
+      <div className="mb-1 flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-lg font-extrabold">
           <TicketPercent size={19} className="text-primary" />
           Offers &amp; coupons
@@ -125,14 +139,15 @@ export function CheckoutCoupons({
             onClick={() => setSheetOpen(true)}
             className="inline-flex items-center gap-0.5 text-xs font-bold text-primary hover:underline"
           >
-            View all ({coupons.length})
+            View all ({coupons.length + (dealSavings > 0 ? 1 : 0)})
             <ChevronRight size={14} />
           </button>
         )}
       </div>
+      <p className="mb-3 text-xs text-muted">Only 1 offer can apply per booking — choose the hotel deal or a coupon below.</p>
 
-      {applied && discount > 0 ? (
-        <div className="animate-fade-up rounded-brand-lg border border-dashed border-success/50 bg-success/10 p-3.5">
+      {hasCoupon && (
+        <div className="animate-fade-up mb-3.5 rounded-brand-lg border border-dashed border-success/50 bg-success/10 p-3.5">
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 items-start gap-2.5">
               <span className="pop-in mt-0.5 grid h-7 w-7 flex-none place-items-center rounded-full bg-success text-white">
@@ -149,14 +164,14 @@ export function CheckoutCoupons({
                 </div>
                 <p className="mt-1 truncate text-xs font-medium text-ink/75">
                   {appliedOffer?.title ? `${appliedOffer.title} · ` : ''}
-                  {totalAmount > 0 ? `Payable ${money(totalAmount)}` : 'Discount applied'}
+                  {totalAmount > 0 ? `Payable ${money(totalAmount)}` : 'Coupon applied'}
                 </p>
               </div>
             </div>
             <div className="flex flex-none items-center gap-3 text-xs font-bold">
-              {coupons.length > 1 && (
+              {(coupons.length > 1 || dealSavings > 0) && (
                 <button type="button" onClick={() => setSheetOpen(true)} className="text-primary hover:underline">
-                  Change
+                  Switch
                 </button>
               )}
               <button type="button" onClick={onRemove} className="text-danger hover:underline">
@@ -165,97 +180,136 @@ export function CheckoutCoupons({
             </div>
           </div>
         </div>
-      ) : (
-        <>
-          <form
-            className="flex gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              submitCode(code);
-            }}
-          >
-            <div className="relative min-w-0 flex-1">
-              <Tag size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
-              <input
-                className={cx(
-                  'input h-12 !pl-10 !pr-9 text-sm font-bold uppercase tracking-wider',
-                  error && 'animate-shake !border-danger !ring-2 !ring-danger/15',
-                )}
-                aria-label="Coupon code"
-                placeholder="Enter coupon code"
-                value={code}
-                onChange={(e) => {
-                  setCode(e.target.value.toUpperCase().replace(/\s/g, ''));
-                  if (error) onClearError?.();
-                }}
-              />
-              {code && (
-                <button
-                  type="button"
-                  aria-label="Clear code"
-                  onClick={() => { setCode(''); onClearError?.(); }}
-                  className="absolute right-2.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-muted hover:bg-surface hover:text-ink"
-                >
-                  <X size={14} />
-                </button>
-              )}
-            </div>
-            <Button
-              type="submit"
-              variant="secondary"
-              size="lg"
-              className="h-12 px-5"
-              loading={busy && pending === code}
-              disabled={!code || busy}
-            >
-              Apply
-            </Button>
-          </form>
-
-          {error && (
-            <p role="alert" className="animate-shake mt-2 flex items-center gap-1.5 text-xs font-semibold text-danger">
-              <AlertCircle size={14} className="flex-none" />
-              {error}
-            </p>
-          )}
-
-          {loading ? (
-            <div className="mt-3 space-y-2.5" aria-hidden="true">
-              <Skeleton className="h-20 w-full rounded-brand-lg" />
-              <Skeleton className="h-20 w-full rounded-brand-lg" />
-            </div>
-          ) : inlineCoupons.length > 0 ? (
-            <div className="mt-3.5 space-y-2.5">
-              <p className="text-xs font-bold uppercase tracking-wide text-muted">Available for your stay</p>
-              {inlineCoupons.map((o) => (
-                <CouponTicket
-                  key={o._id}
-                  offer={o}
-                  isBest={o._id === bestId}
-                  busy={busy && pending === o.code}
-                  disabled={busy}
-                  onApply={() => submitCode(o.code)}
-                />
-              ))}
-              {coupons.length > 2 && (
-                <button
-                  type="button"
-                  onClick={() => setSheetOpen(true)}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-brand border border-line bg-surface/60 py-2.5 text-xs font-bold text-primary transition hover:border-primary/40 hover:bg-primary-soft/40"
-                >
-                  See all {coupons.length} available coupons
-                  <ChevronRight size={14} />
-                </button>
-              )}
-            </div>
-          ) : (
-            <p className="mt-2.5 text-xs text-muted">Have a promo code? Enter it above to unlock instant savings.</p>
-          )}
-        </>
       )}
 
-      {/* All coupons bottom sheet */}
-      <Modal open={sheetOpen} onClose={() => setSheetOpen(false)} title="Apply a coupon" size="sm">
+      {hasDeal && (
+        <div className="animate-fade-up mb-3.5 rounded-brand-lg border border-dashed border-success/50 bg-success/10 p-3.5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 items-start gap-2.5">
+              <span className="pop-in mt-0.5 grid h-7 w-7 flex-none place-items-center rounded-full bg-success text-white">
+                <Flame size={15} />
+              </span>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-md bg-card px-2 py-0.5 text-xs font-extrabold tracking-wider text-success shadow-xs ring-1 ring-success/20">
+                    HOTEL DEAL
+                  </span>
+                  <span className="text-[15px] font-extrabold text-success">
+                    You save {money(dealSavings)}!
+                  </span>
+                </div>
+                <p className="mt-1 truncate text-xs font-medium text-ink/75">
+                  {availableDeal.title || availableDeal.label} · Choose a coupon below if you prefer to switch
+                </p>
+              </div>
+            </div>
+            <button type="button" onClick={onRemove} className="flex-none text-xs font-bold text-danger hover:underline">
+              Remove
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!hasCoupon && (
+        <form
+          className="flex gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submitCode(code);
+          }}
+        >
+          <div className="relative min-w-0 flex-1">
+            <Tag size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-muted" />
+            <input
+              className={cx(
+                'input h-12 !pl-10 !pr-9 text-sm font-bold uppercase tracking-wider',
+                error && 'animate-shake !border-danger !ring-2 !ring-danger/15',
+              )}
+              aria-label="Coupon code"
+              placeholder={hasDeal ? 'Enter coupon to replace deal' : 'Enter coupon code'}
+              value={code}
+              onChange={(e) => {
+                setCode(e.target.value.toUpperCase().replace(/\s/g, ''));
+                if (error) onClearError?.();
+              }}
+            />
+            {code && (
+              <button
+                type="button"
+                aria-label="Clear code"
+                onClick={() => { setCode(''); onClearError?.(); }}
+                className="absolute right-2.5 top-1/2 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full text-muted hover:bg-surface hover:text-ink"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+          <Button
+            type="submit"
+            variant="secondary"
+            size="lg"
+            className="h-12 px-5"
+            loading={busy && pending === code}
+            disabled={!code || busy}
+          >
+            {hasDeal ? 'Switch' : 'Apply'}
+          </Button>
+        </form>
+      )}
+
+      {error && (
+        <p role="alert" className="animate-shake mt-2 flex items-center gap-1.5 text-xs font-semibold text-danger">
+          <AlertCircle size={14} className="flex-none" />
+          {error}
+        </p>
+      )}
+
+      {loading ? (
+        <div className="mt-3 space-y-2.5" aria-hidden="true">
+          <Skeleton className="h-20 w-full rounded-brand-lg" />
+          <Skeleton className="h-20 w-full rounded-brand-lg" />
+        </div>
+      ) : (dealSavings > 0 || inlineCoupons.length > 0) ? (
+        <div className="mt-3.5 space-y-2.5">
+          <p className="text-xs font-bold uppercase tracking-wide text-muted">
+            {hasCoupon || hasDeal ? 'Switch offer (1 per booking)' : 'Available for your stay'}
+          </p>
+          {dealSavings > 0 && !hasDeal && (
+            <DealTicket
+              deal={availableDeal}
+              isBest={dealIsBest}
+              disabled={busy}
+              onApply={pickDeal}
+            />
+          )}
+          {inlineCoupons.filter((o) => !(hasCoupon && o.code === applied)).map((o) => (
+            <CouponTicket
+              key={o._id}
+              offer={o}
+              isBest={o._id === bestId}
+              busy={busy && pending === o.code}
+              disabled={busy}
+              switchLabel={hasDeal || hasCoupon ? 'Switch' : 'Apply'}
+              onApply={() => submitCode(o.code)}
+            />
+          ))}
+          {coupons.length > 2 && (
+            <button
+              type="button"
+              onClick={() => setSheetOpen(true)}
+              className="flex w-full items-center justify-center gap-1.5 rounded-brand border border-line bg-surface/60 py-2.5 text-xs font-bold text-primary transition hover:border-primary/40 hover:bg-primary-soft/40"
+            >
+              See all {coupons.length} available coupons
+              <ChevronRight size={14} />
+            </button>
+          )}
+        </div>
+      ) : !hasCoupon ? (
+        <p className="mt-2.5 text-xs text-muted">Have a promo code? Enter it above to unlock instant savings.</p>
+      ) : null}
+
+      {/* All offers & coupons sheet */}
+      <Modal open={sheetOpen} onClose={() => setSheetOpen(false)} title="Choose 1 offer for this booking" size="sm">
         <div className="space-y-4">
           <form
             className="flex gap-2"
@@ -279,6 +333,17 @@ export function CheckoutCoupons({
             </Button>
           </form>
 
+          {dealSavings > 0 && (
+            <DealTicket
+              deal={availableDeal}
+              isBest={dealIsBest}
+              isApplied={hasDeal}
+              disabled={busy}
+              onApply={pickDeal}
+              onRemove={() => { onRemove(); setSheetOpen(false); }}
+            />
+          )}
+
           {coupons.length > 0 ? (
             <div className="space-y-3">
               {coupons.map((o) => (
@@ -290,13 +355,14 @@ export function CheckoutCoupons({
                   busy={busy && pending === o.code}
                   disabled={busy}
                   detailed
+                  switchLabel={hasDeal || hasCoupon ? 'Switch' : 'Apply'}
                   onApply={() => applyFromSheet(o.code)}
                   onRemove={() => { onRemove(); setSheetOpen(false); }}
                 />
               ))}
             </div>
           ) : (
-            <p className="py-6 text-center text-sm text-muted">No public coupons available right now.</p>
+            !dealSavings && <p className="py-6 text-center text-sm text-muted">No public coupons available right now.</p>
           )}
         </div>
       </Modal>
@@ -357,7 +423,69 @@ function CouponAppliedPopup({ data, onClose }) {
   );
 }
 
-function CouponTicket({ offer, isBest, isApplied, busy, disabled, detailed, onApply, onRemove }) {
+function DealTicket({ deal, isBest, isApplied, disabled, onApply, onRemove }) {
+  if (!deal) return null;
+  return (
+    <div
+      className={cx(
+        'relative rounded-brand-lg border border-dashed p-3.5 transition',
+        isApplied
+          ? 'border-success bg-success/5'
+          : isBest
+            ? 'border-primary/60 bg-primary-soft/35'
+            : 'border-line bg-surface/50 hover:border-primary/40',
+      )}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 rounded-md bg-primary px-2 py-0.5 text-[11px] font-extrabold tracking-wide text-white">
+              <Flame size={11} /> {deal.label}
+            </span>
+            <span className="rounded-md border border-line bg-card px-2 py-0.5 text-xs font-extrabold tracking-wider text-ink">
+              HOTEL DEAL
+            </span>
+            {isBest && !isApplied && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-success/15 px-2 py-0.5 text-[11px] font-bold text-success">
+                <Sparkles size={11} />
+                Best value
+              </span>
+            )}
+          </div>
+          <p className="mt-2 text-sm font-bold leading-snug text-ink">{deal.title || 'Property deal of the day'}</p>
+          <p className="mt-0.5 text-xs text-muted">Instant room discount provided by the hotel (cannot combine with coupons).</p>
+        </div>
+        {isApplied ? (
+          <button
+            type="button"
+            onClick={onRemove}
+            className="flex-none rounded-brand bg-card px-3 py-1.5 text-xs font-bold text-danger shadow-xs ring-1 ring-line"
+          >
+            Remove
+          </button>
+        ) : (
+          <Button
+            type="button"
+            size="sm"
+            variant={isBest ? 'primary' : 'soft'}
+            disabled={disabled}
+            onClick={onApply}
+            className="flex-none"
+          >
+            Apply deal
+          </Button>
+        )}
+      </div>
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+        <span className="rounded-full bg-success/15 px-2 py-0.5 font-bold text-success">
+          Save {money(deal.savings)} on room charges
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function CouponTicket({ offer, isBest, isApplied, busy, disabled, detailed, switchLabel = 'Apply', onApply, onRemove }) {
   const flat = offer.discountType === 'flat';
   const headline = flat ? `${money(offer.value)} OFF` : `${offer.value}% OFF`;
 
@@ -415,7 +543,7 @@ function CouponTicket({ offer, isBest, isApplied, busy, disabled, detailed, onAp
             onClick={onApply}
             className="flex-none"
           >
-            Apply
+            {switchLabel}
           </Button>
         )}
       </div>
