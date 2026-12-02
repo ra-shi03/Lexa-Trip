@@ -11,6 +11,7 @@ import { api } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { useSettings } from '../../context/SettingsContext';
 import { useToast } from '../../context/ToastContext';
+import { PolicyPoints } from '../../components/stay/PolicyPoints';
 import { money, plural, dateLabel, cx, timeAgo } from '../../lib/format';
 
 export default function PropertyDetail() {
@@ -153,10 +154,10 @@ export default function PropertyDetail() {
               <h2 className="mb-4 text-xl font-extrabold">Policies</h2>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="card card-pad"><p className="flex items-center gap-2 font-bold"><Clock size={17} className="text-primary" />Check-in / out</p><p className="mt-2 text-sm text-muted">Check-in from {p.checkInTime} · Check-out until {p.checkOutTime}</p></div>
-                <div className="card card-pad"><p className="flex items-center gap-2 font-bold"><ShieldCheck size={17} className="text-primary" />Cancellation</p><p className="mt-2 text-sm text-muted">{p.cancellationPolicy?.text || (p.cancellationPolicy?.type === 'non_refundable' ? 'Non-refundable' : `Free cancellation up to ${p.cancellationPolicy?.freeCancellationHours}h before check-in`)}</p></div>
+                <div className="card card-pad sm:col-span-2"><p className="flex items-center gap-2 font-bold"><ShieldCheck size={17} className="text-primary" />Cancellation</p><p className={`mt-2 inline-flex rounded-full px-3 py-1 text-[13px] font-bold ${p.cancellationPolicy?.type === 'non_refundable' ? 'bg-danger/10 text-danger' : 'bg-success/10 text-success'}`}>{p.cancellationPolicy?.type === 'non_refundable' ? 'Non-refundable' : `Free cancellation up to ${p.cancellationPolicy?.freeCancellationHours}h before check-in`}</p>{p.cancellationPolicy?.text && <PolicyPoints text={p.cancellationPolicy.text} className="mt-4" />}</div>
                 {p.houseRules?.length > 0 && <div className="card card-pad sm:col-span-2"><p className="font-bold">House rules</p><ul className="mt-2 grid gap-1.5 text-sm text-muted sm:grid-cols-2">{p.houseRules.map((r) => <li key={r} className="flex gap-2"><Check size={15} className="mt-0.5 flex-none text-success" />{r}</li>)}</ul></div>}
-                {p.childPolicy && <div className="card card-pad"><p className="font-bold">Children</p><p className="mt-2 text-sm text-muted">{p.childPolicy}</p></div>}
-                {p.petPolicy && <div className="card card-pad"><p className="font-bold">Pets</p><p className="mt-2 text-sm text-muted">{p.petPolicy}</p></div>}
+                {p.childPolicy && <div className="card card-pad"><p className="mb-3 font-bold">Children</p><PolicyPoints text={p.childPolicy} /></div>}
+                {p.petPolicy && <div className="card card-pad"><p className="mb-3 font-bold">Pets</p><PolicyPoints text={p.petPolicy} /></div>}
                 {p.contact?.phone && <div className="card card-pad"><p className="font-bold">Property contact</p><p className="mt-2 text-sm text-muted"><a href={`tel:${p.contact.phone}`} className="font-semibold text-primary">{p.contact.phone}</a></p></div>}
               </div>
             </section>

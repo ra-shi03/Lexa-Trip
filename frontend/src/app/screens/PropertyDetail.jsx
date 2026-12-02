@@ -1,7 +1,7 @@
 import { stateLabel } from '../../lib/place';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
-import { MapPin, Clock, Check, X, Users, Maximize, BedDouble, Sparkles, Heart, Share2, ShieldCheck, Flame, Timer } from 'lucide-react';
+import { MapPin, Clock, Check, X, Users, Maximize, BedDouble, Sparkles, Heart, Share2, ShieldCheck, Flame, Timer, Images, RotateCcw, Baby, PawPrint, Phone, LogIn, LogOut, CalendarDays, Pencil } from 'lucide-react';
 import { Container } from '../Container';
 import { StaySearchForm, useStayQuery } from '@/components/search/SearchForms';
 import { DynIcon, PropertyCard } from '@/components/stay/StayComponents';
@@ -15,6 +15,7 @@ import { PropertyDetailSkeleton } from '../Skeletons';
 import { money, plural, dateLabel, cx, isoDate, addDays } from '@/lib/format';
 import { ReviewsList } from '@/components/stay/Reviews';
 import { dealLabel, dealEnds, dealWindow } from '@/lib/deals';
+import { PolicyPoints } from '@/components/stay/PolicyPoints';
 
 // Same four options the vendor picks per rate plan ("Meals"), worded for guests
 const MEALS = [
@@ -25,6 +26,25 @@ const MEALS = [
 ];
 const mealText = (k) => MEALS.find((m) => m[0] === k)?.[2] || 'No meals';
 
+const SECTIONS = [['overview', 'Overview'], ['rooms', 'Rooms'], ['policies', 'Policies'], ['reviews', 'Reviews']];
+const SCROLL_MT = 'scroll-mt-[calc(7.5rem+var(--safe-top))]'; // app header + section tabs
+
+/** Which section is on screen (drives the sticky tabs and hides the price bar while rooms are visible) */
+function useActiveSection(ids, ready) {
+  const [active, setActive] = useState(ids[0]);
+  useEffect(() => {
+    if (!ready || !('IntersectionObserver' in window)) return undefined;
+    const io = new IntersectionObserver((entries) => {
+      const hit = entries.filter((e) => e.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+      if (hit) setActive(hit.target.id);
+    }, { rootMargin: '-130px 0px -55% 0px' });
+    ids.forEach((id) => { const el = document.getElementById(id); if (el) io.observe(el); });
+    return () => io.disconnect();
+  }, [ids.join(), ready]); // eslint-disable-line react-hooks/exhaustive-deps
+  return [active, setActive];
+}
+const jump = (id) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
 export default function PropertyDetail() {
   const { slug } = useParams();
   const [sp] = useSearchParams();
@@ -34,11 +54,14 @@ export default function PropertyDetail() {
   const { user, update } = useAuth();
   const { feature } = useSettings();
   const [gallery, setGallery] = useState(false);
+  const [editTrip, setEditTrip] = useState(false);
   const [meal, setMeal] = useState('');
   const { data, loading, error, reload } = useApi(() => api.get(`/public/properties/${slug}`), [slug], { live: 'content' });
   const p = data?.property;
   const rateKey = `${p?._id}-${sp.toString()}`;
   const { data: rates, loading: ratesLoading } = useApi(() => api.get(`/public/properties/${p._id}/rates`, { checkIn: q.checkIn, checkOut: q.checkOut, rooms: q.rooms, adults: q.adults, children: q.children }), [rateKey], { enabled: Boolean(p?._id) });
+  const sections = SECTIONS.filter(([id]) => id !== 'reviews' || feature('reviews'));
+  const [active, setActive] = useActiveSection(sections.map(([id]) => id), Boolean(data));
   const { data: summary } = useApi(() => api.get(`/public/ai/review-summary/${p._id}`), [p?._id], { enabled: Boolean(p?._id) && feature('aiReviewSummary') && (p?.rating?.count || 0) >= 3 });
 
   if (loading) return <PropertyDetailSkeleton />;
@@ -73,18 +96,50 @@ export default function PropertyDetail() {
   };
 
   return (
-    <div className="pb-12">
+    <div className="pb-28">
       <title>{`${p.name}, ${p.address?.city?.name} | LexaTrip`}</title>
       <meta name="description" content={p.shortDescription || ''} />
-      <div className="border-b border-line py-4"><Container><StaySearchForm compact initial={{ city: p.address?.city?.name }} /></Container></div>
+      {/* your trip in one line; the full search form only when editing */}
+      <div className="border-b border-line py-3">
+        <Container>
+          {editTrip ? (
+            <div className="animate-fade-up"><StaySearchForm compact initial={{ city: p.address?.city?.name }} /><button type="button" onClick={() => setEditTrip(false)} className="mt-2 w-full text-center text-sm font-bold text-muted">Cancel</button></div>
+          ) : (
+            <button type="button" onClick={() => setEditTrip(true)} className="flex w-full items-center gap-3 rounded-full border border-line bg-card px-4 py-2.5 text-left shadow-card transition active:scale-[.99]">
+              <CalendarDays size={18} className="flex-none text-primary" />
+              <span className="min-w-0 flex-1 truncate text-sm font-bold">{dateLabel(q.checkIn)} – {dateLabel(q.checkOut)} <span className="font-medium text-muted">· {plural(q.adults + q.children, 'guest')} · {plural(q.rooms, 'room')}</span></span>
+              <span className="flex flex-none items-center gap-1 text-sm font-bold text-primary"><Pencil size={14} />Edit</span>
+            </button>
+          )}
+        </Container>
+      </div>
 
-      <Container className="pt-6">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
+      <Container className="pt-4">
+        {/* Gallery */}
+        <div className="grid h-[260px] grid-cols-4 grid-rows-2 gap-2 overflow-hidden rounded-[20px] sm:h-[420px]">
+          <button onClick={() => setGallery(true)} className="relative col-span-4 row-span-2 sm:col-span-2">
+            <Img src={images[0]?.url} alt={images[0]?.alt || p.name} className="h-full w-full" />
+            {images.length > 1 && <span className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-full bg-secondary/75 px-3 py-1.5 text-xs font-bold text-white backdrop-blur"><Images size={14} />{images.length} photos</span>}
+          </button>
+          {images.slice(1, 5).map((im, i) => (
+            <button key={im._id || i} onClick={() => setGallery(true)} className="relative hidden sm:block">
+              <Img src={im.url} alt={im.alt || p.name} className="h-full w-full" />
+              {i === 3 && images.length > 5 && <span className="absolute inset-0 grid place-items-center bg-secondary/60 font-bold text-white">+{images.length - 5} photos</span>}
+            </button>
+          ))}
+        </div>
+        <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
+          <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-sm text-muted"><Badge tone="primary">{p.category?.name}</Badge></div>
             <h1 className="mt-2 text-2xl font-extrabold sm:text-3xl">{p.name}</h1>
-            <p className="mt-1 flex items-center gap-1.5 text-sm text-muted"><MapPin size={15} />{[p.address?.line1, p.address?.area, p.address?.landmark && `Near ${p.address.landmark}`, p.address?.city?.name, stateLabel(p.address?.city?.state), p.address?.pincode].filter(Boolean).join(', ')}</p>
+            <p className="mt-1 flex items-start gap-1.5 text-sm text-muted"><MapPin size={15} className="mt-0.5 flex-none" /><span className="line-clamp-2">{[p.address?.line1, p.address?.area, p.address?.landmark && `Near ${p.address.landmark}`, p.address?.city?.name, stateLabel(p.address?.city?.state), p.address?.pincode].filter(Boolean).join(', ')}</span></p>
             <div className="mt-2"><RatingPill rating={p.rating} /></div>
+            {/* the price, right where the guest starts reading */}
+            <button type="button" onClick={() => jump('rooms')} className="mt-3 flex items-baseline gap-2 text-left">
+              {ratesLoading ? <Skeleton className="h-7 w-40" /> : cheapest ? (
+                <><span className="text-2xl font-extrabold">{money(cheapest.pricing.totalAmount)}</span><span className="text-[13px] text-muted">for {plural(cheapest.nights, 'night')} · incl. taxes</span></>
+              ) : <span className="text-sm font-semibold text-danger">Not available for these dates</span>}
+            </button>
           </div>
           <div className="flex gap-2">
             {feature('wishlist') && <Button variant="outline" size="sm" icon={Heart} onClick={toggleSave} className={saved ? 'text-primary' : ''}>{saved ? 'Saved' : 'Save'}</Button>}
@@ -114,20 +169,31 @@ export default function PropertyDetail() {
           );
         })()}
 
-        {/* Gallery */}
-        <div className="mt-5 grid h-[260px] grid-cols-4 grid-rows-2 gap-2 overflow-hidden rounded-[20px] sm:h-[420px]">
-          <button onClick={() => setGallery(true)} className="col-span-4 row-span-2 sm:col-span-2"><Img src={images[0]?.url} alt={images[0]?.alt || p.name} className="h-full w-full" /></button>
-          {images.slice(1, 5).map((im, i) => (
-            <button key={im._id || i} onClick={() => setGallery(true)} className="relative hidden sm:block">
-              <Img src={im.url} alt={im.alt || p.name} className="h-full w-full" />
-              {i === 3 && images.length > 5 && <span className="absolute inset-0 grid place-items-center bg-secondary/60 font-bold text-white">+{images.length - 5} photos</span>}
-            </button>
-          ))}
+
+        {/* at-a-glance */}
+        <div className="no-scrollbar -mx-4 mt-4 flex gap-2 overflow-x-auto px-4">
+          {p.cancellationPolicy?.type === 'non_refundable'
+            ? <span className="inline-flex flex-none items-center gap-1.5 rounded-full bg-surface px-3 py-1.5 text-xs font-bold"><X size={14} className="text-danger" />Non-refundable</span>
+            : <span className="inline-flex flex-none items-center gap-1.5 rounded-full bg-success/10 px-3 py-1.5 text-xs font-bold text-success"><Check size={14} />Free cancellation {p.cancellationPolicy?.freeCancellationHours ? `till ${p.cancellationPolicy.freeCancellationHours}h before` : ''}</span>}
+          <span className="inline-flex flex-none items-center gap-1.5 rounded-full bg-surface px-3 py-1.5 text-xs font-bold"><Clock size={14} className="text-primary" />In {p.checkInTime} · Out {p.checkOutTime}</span>
+          <span className="inline-flex flex-none items-center gap-1.5 rounded-full bg-surface px-3 py-1.5 text-xs font-bold"><ShieldCheck size={14} className="text-primary" />Secure payment</span>
         </div>
 
-        <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_360px]">
+        {/* section tabs */}
+        <nav aria-label="Sections" className="sticky below-header z-20 -mx-4 mt-5 border-b border-line bg-bg/95 px-4 backdrop-blur">
+          <div className="no-scrollbar flex gap-1 overflow-x-auto">
+            {sections.map(([id, label]) => (
+              <button key={id} type="button" onClick={() => { setActive(id); jump(id); }} aria-current={active === id ? 'true' : undefined}
+                className={cx('relative h-12 flex-none px-3 text-sm font-bold transition', active === id ? 'text-primary' : 'text-muted')}>
+                {label}<span className={cx('absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-primary transition-opacity', active === id ? 'opacity-100' : 'opacity-0')} />
+              </button>
+            ))}
+          </div>
+        </nav>
+
+        <div className="mt-6">
           <div className="min-w-0 space-y-10">
-            <section>
+            <section id="overview" className={SCROLL_MT}>
               <p className="text-lg text-ink">{p.shortDescription}</p>
               {p.description && <div className="prose-lt mt-3 text-[15px] text-muted" dangerouslySetInnerHTML={{ __html: p.description }} />}
               {p.tags?.length > 0 && <div className="mt-3 flex flex-wrap gap-2">{p.tags.map((t) => <span key={t} className="rounded-full bg-primary-soft px-3 py-1 text-xs font-semibold capitalize text-primary">{t}</span>)}</div>}
@@ -140,7 +206,7 @@ export default function PropertyDetail() {
               </div>
             </section>
 
-            <section id="rooms">
+            <section id="rooms" className={SCROLL_MT}>
               <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
                 <h2 className="text-xl font-extrabold">Choose your room</h2>
                 <p className="text-sm text-muted">{dateLabel(q.checkIn)} – {dateLabel(q.checkOut)} · {plural(q.adults + q.children, 'guest')} · {plural(q.rooms, 'room')}</p>
@@ -216,15 +282,26 @@ export default function PropertyDetail() {
               </div>
             </section>
 
-            <section>
+            <section id="policies" className={SCROLL_MT}>
               <h2 className="mb-4 text-xl font-extrabold">Policies</h2>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="card card-pad"><p className="flex items-center gap-2 font-bold"><Clock size={17} className="text-primary" />Check-in / out</p><p className="mt-2 text-sm text-muted">Check-in from {p.checkInTime} · Check-out until {p.checkOutTime}</p></div>
-                <div className="card card-pad"><p className="flex items-center gap-2 font-bold"><ShieldCheck size={17} className="text-primary" />Cancellation</p><p className="mt-2 text-sm text-muted">{p.cancellationPolicy?.text || (p.cancellationPolicy?.type === 'non_refundable' ? 'Non-refundable' : `Free cancellation up to ${p.cancellationPolicy?.freeCancellationHours}h before check-in`)}</p></div>
-                {p.houseRules?.length > 0 && <div className="card card-pad sm:col-span-2"><p className="font-bold">House rules</p><ul className="mt-2 grid gap-1.5 text-sm text-muted sm:grid-cols-2">{p.houseRules.map((r) => <li key={r} className="flex gap-2"><Check size={15} className="mt-0.5 flex-none text-success" />{r}</li>)}</ul></div>}
-                {p.childPolicy && <div className="card card-pad"><p className="font-bold">Children</p><p className="mt-2 text-sm text-muted">{p.childPolicy}</p></div>}
-                {p.petPolicy && <div className="card card-pad"><p className="font-bold">Pets</p><p className="mt-2 text-sm text-muted">{p.petPolicy}</p></div>}
-                {p.contact?.phone && <div className="card card-pad"><p className="font-bold">Property contact</p><p className="mt-2 text-sm text-muted"><a href={`tel:${p.contact.phone}`} className="font-semibold text-primary">{p.contact.phone}</a></p></div>}
+              <div className="space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <div className="card card-pad"><p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted"><LogIn size={14} className="text-primary" />Check-in</p><p className="mt-1 text-lg font-extrabold">from {p.checkInTime}</p></div>
+                  <div className="card card-pad"><p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted"><LogOut size={14} className="text-primary" />Check-out</p><p className="mt-1 text-lg font-extrabold">until {p.checkOutTime}</p></div>
+                </div>
+                <div className="card card-pad">
+                  <p className="flex items-center gap-2 font-bold"><RotateCcw size={17} className="text-primary" />Cancellation</p>
+                  <p className={cx('mt-2 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-bold', p.cancellationPolicy?.type === 'non_refundable' ? 'bg-danger/10 text-danger' : 'bg-success/10 text-success')}>
+                    {p.cancellationPolicy?.type === 'non_refundable' ? <><X size={14} />Non-refundable</> : <><CalendarDays size={14} />Free cancellation up to {p.cancellationPolicy?.freeCancellationHours}h before check-in</>}
+                  </p>
+                  {p.cancellationPolicy?.text && <PolicyPoints text={p.cancellationPolicy.text} icon={RotateCcw} className="mt-4" />}
+                </div>
+                {p.houseRules?.length > 0 && (
+                  <div className="card card-pad"><p className="font-bold">House rules</p><ul className="mt-3 flex flex-wrap gap-2">{p.houseRules.map((r) => <li key={r} className="inline-flex items-center gap-1.5 rounded-full bg-surface px-3 py-1.5 text-[13px] font-semibold"><Check size={14} className="text-success" />{r}</li>)}</ul></div>
+                )}
+                {p.childPolicy && <div className="card card-pad"><p className="mb-3 flex items-center gap-2 font-bold"><Baby size={17} className="text-primary" />Children</p><PolicyPoints text={p.childPolicy} icon={Baby} /></div>}
+                {p.petPolicy && <div className="card card-pad"><p className="mb-3 flex items-center gap-2 font-bold"><PawPrint size={17} className="text-primary" />Pets</p><PolicyPoints text={p.petPolicy} icon={PawPrint} /></div>}
+                {p.contact?.phone && <a href={`tel:${p.contact.phone}`} className="card card-pad flex items-center gap-3"><span className="grid h-10 w-10 place-items-center rounded-xl bg-primary-soft text-primary"><Phone size={18} /></span><span><span className="block font-bold">Call the property</span><span className="text-sm text-primary">{p.contact.phone}</span></span></a>}
               </div>
             </section>
 
@@ -236,7 +313,7 @@ export default function PropertyDetail() {
             )}
 
             {feature('reviews') && (
-              <section>
+              <section id="reviews" className={SCROLL_MT}>
                 <div className="mb-4 flex items-center justify-between"><h2 className="text-xl font-extrabold">Guest reviews</h2><RatingPill rating={p.rating} /></div>
                 {summary?.summary && (
                   <div className="mb-5 rounded-brand-lg border border-primary/25 bg-primary-soft/50 p-4">
@@ -255,27 +332,7 @@ export default function PropertyDetail() {
             )}
           </div>
 
-          {/* Sticky price box */}
-          <aside>
-            <div className="card card-pad sticky top-20 shadow-card">
-              {cheapest ? (
-                <>
-                  <p className="text-xs font-semibold text-muted">Best price for your dates</p>
-                  <p className="mt-1 text-3xl font-extrabold">{money(cheapest.pricing.totalAmount)}</p>
-                  <p className="text-xs text-muted">{plural(cheapest.nights, 'night')} · {plural(q.rooms, 'room')} · taxes included</p>
-                  <Button block className="mt-4" onClick={() => document.getElementById('rooms')?.scrollIntoView({ behavior: 'smooth' })}>See rooms</Button>
-                </>
-              ) : (
-                <p className="text-sm font-semibold text-muted">{ratesLoading ? 'Checking availability…' : 'Not available for these dates — try changing them above.'}</p>
-              )}
-              <ul className="mt-4 space-y-2 text-sm text-muted">
-                {p.cancellationPolicy?.type === 'free' && <li className="flex gap-2"><Check size={16} className="flex-none text-success" />Free cancellation up to {p.cancellationPolicy.freeCancellationHours}h before check-in</li>}
-                <li className="flex gap-2"><Clock size={16} className="flex-none text-primary" />Check-in {p.checkInTime} · Check-out {p.checkOutTime}</li>
-                {p.maxGuests > 0 && <li className="flex gap-2"><Users size={16} className="flex-none text-primary" />Up to {plural(p.maxGuests, 'guest')} per property</li>}
-                <li className="flex gap-2"><Check size={16} className="flex-none text-success" />Secure payment · taxes shown upfront</li>
-              </ul>
-            </div>
-          </aside>
+
         </div>
 
         {data.similar?.length > 0 && (
@@ -285,6 +342,27 @@ export default function PropertyDetail() {
           </section>
         )}
       </Container>
+
+      {/* always-visible price + CTA (hidden while the rooms list itself is on screen) */}
+      {active !== 'rooms' && (
+        <div className="animate-fade-up safe-bottom fixed bottom-0 left-1/2 z-40 w-full max-w-[480px] -translate-x-1/2 border-t border-line bg-bg/95 px-4 py-3 backdrop-blur">
+          {ratesLoading ? <Skeleton className="h-12 w-full" /> : cheapest ? (
+            <div className="flex items-center gap-3">
+              <div className="min-w-0 flex-1 leading-tight">
+                {cheapest.pricing.dealSavings > 0 && <p className="text-[11px] font-bold text-success">You save {money(cheapest.pricing.dealSavings)}</p>}
+                <p className="text-xl font-extrabold">{money(cheapest.pricing.totalAmount)}</p>
+                <p className="truncate text-xs text-muted">{plural(cheapest.nights, 'night')} · {plural(q.rooms, 'room')} · incl. taxes</p>
+              </div>
+              <Button size="lg" onClick={() => jump('rooms')}>Select room</Button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-3">
+              <p className="min-w-0 flex-1 text-sm font-semibold text-danger">Not available for these dates</p>
+              <Button size="lg" variant="outline" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>Change dates</Button>
+            </div>
+          )}
+        </div>
+      )}
 
       <Modal open={gallery} onClose={() => setGallery(false)} title={`${p.name} · photos`} size="xl">
         <div className="grid gap-3 sm:grid-cols-2">{images.map((im, i) => <Img key={im._id || i} src={im.url} alt={im.alt || p.name} className={cx('w-full rounded-brand', 'aspect-[4/3]')} />)}</div>

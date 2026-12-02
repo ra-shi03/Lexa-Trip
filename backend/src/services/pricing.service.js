@@ -166,12 +166,22 @@ export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn
 
   return {
     property: { _id: property._id, name: property.name, slug: property.slug, city: property.address?.city?.name, image: property.images?.[0]?.url, vendor: property.vendor, category: property.category, cancellationPolicy: property.cancellationPolicy, checkInTime: property.checkInTime, checkOutTime: property.checkOutTime },
-    roomType: { _id: roomType._id, name: roomType.name },
+    roomType: {
+      _id: roomType._id,
+      name: roomType.name,
+      baseOccupancy: roomType.baseOccupancy ?? 2,
+      maxAdults: roomType.maxAdults ?? 2,
+      maxChildren: roomType.maxChildren ?? 0,
+      maxOccupancy: roomType.maxOccupancy ?? 2,
+      extraAdultCharge: roomType.extraAdultCharge || 0,
+      extraChildCharge: roomType.extraChildCharge || 0,
+    },
     ratePlan: { code: ratePlan.code, name: ratePlan.name, mealPlan: ratePlan.mealPlan, refundable: ratePlan.refundable },
     checkIn: toDay(checkIn),
     checkOut: toDay(checkOut),
     nights,
     rooms,
+    maxRooms: settings.booking.maxRoomsPerBooking || 5,
     guests: { adults, children },
     available,
     reason,

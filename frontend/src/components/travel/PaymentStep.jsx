@@ -26,7 +26,7 @@ function loadScript(src) {
  * - mock gateway: sandbox buttons (success / failure / pending) for end-to-end testing
  * - razorpay: opens Razorpay Checkout, then verifies the signature server-side
  */
-export function PaymentStep({ booking, onPaid }) {
+export function PaymentStep({ booking, onPaid, onLeave }) {
   const { payment, features, booking: rules } = useSettings();
   // Admin → Toggle management. Buses and flights are ticketed by the provider, so they are always paid online.
   const stay = booking.type === 'hotel';
@@ -109,7 +109,10 @@ export function PaymentStep({ booking, onPaid }) {
   };
 
   const expired = left === 0;
-  const restart = () => navigate(booking.type === 'bus' ? '/bus' : booking.type === 'flight' ? '/flights' : '/search', { replace: true });
+  const restart = () => {
+    onLeave?.();
+    navigate(booking.type === 'bus' ? '/bus' : booking.type === 'flight' ? '/flights' : '/search', { replace: true });
+  };
   return (
     <div className="space-y-5">
       <PaymentFailedPopup open={Boolean(failed)} message={failed} onClose={() => setFailed(null)} onRetry={() => { setFailed(null); pay('success'); }} />

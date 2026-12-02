@@ -5,6 +5,7 @@ import { ChangeList } from './ChangeList';
 import { ImageUploader } from './ImageUploader';
 import { PROPERTY_PHOTO_HINT, ROOM_PHOTO_HINT } from '../../lib/imageSizes';
 import { RequestBox, OptionPicker } from './VendorRequests';
+import { PolicyPoints, policyPoints } from '../stay/PolicyPoints';
 import { Button, Input, Textarea, Select, Tabs, TagInput, Toggle, Checkbox, Modal, StatusBadge, PageLoader, DataTable, Badge, Alert, ConfirmDialog } from '../ui';
 import { api } from '../../lib/api';
 import { useApi } from '../../hooks/useApi';
@@ -173,7 +174,8 @@ export function PropertyEditor({ apiBase, id, listPath, admin }) {
           <Select label="Cancellation policy" value={p.cancellationPolicy.type} onChange={(e) => setIn('cancellationPolicy', 'type', e.target.value)} options={[{ value: 'free', label: 'Free cancellation, then first night charged' }, { value: 'partial', label: 'Free cancellation, then % penalty' }, { value: 'non_refundable', label: 'Non-refundable' }]} />
           <Input label="Free cancellation until (hours before check-in)" type="number" min={0} value={p.cancellationPolicy.freeCancellationHours} onChange={(e) => setIn('cancellationPolicy', 'freeCancellationHours', Number(e.target.value))} />
           {p.cancellationPolicy.type === 'partial' && <Input label="Penalty % after free window" type="number" min={0} max={100} value={p.cancellationPolicy.penaltyPercent} onChange={(e) => setIn('cancellationPolicy', 'penaltyPercent', Number(e.target.value))} />}
-          <Textarea label="Policy text shown to guests" rows={2} value={p.cancellationPolicy.text} onChange={(e) => setIn('cancellationPolicy', 'text', e.target.value)} className="md:col-span-2" />
+          <PolicyField className="md:col-span-2" label="Cancellation & stay rules shown to guests" value={p.cancellationPolicy.text} onChange={(v) => setIn('cancellationPolicy', 'text', v)}
+            placeholder={'Valid ID: Guests must carry a government photo ID.\nEarly check-in: Subject to availability.\nCancellation: Free up to 48 hours before check-in.'} />
           {admin
             ? <TagInput label="House rules" className="md:col-span-2" value={p.houseRules || []} onChange={(v) => set('houseRules', v)} placeholder="Type and press Enter" suggestions={options?.houseRules || []} />
             : (
@@ -184,8 +186,8 @@ export function PropertyEditor({ apiBase, id, listPath, admin }) {
                 </div>
               </div>
             )}
-          <Textarea label="Child policy" rows={2} value={p.childPolicy} onChange={(e) => set('childPolicy', e.target.value)} />
-          <Textarea label="Pet policy" rows={2} value={p.petPolicy} onChange={(e) => set('petPolicy', e.target.value)} />
+          <PolicyField label="Child policy" value={p.childPolicy} onChange={(v) => set('childPolicy', v)} placeholder={'Children under 5 stay free.\nExtra bed for kids: ₹500 per night.'} />
+          <PolicyField label="Pet policy" value={p.petPolicy} onChange={(v) => set('petPolicy', v)} placeholder={'Pets allowed on request.\nPet fee: ₹800 per stay.'} />
         </div>
       )}
 
@@ -407,5 +409,23 @@ function ApprovalNotice({ property: p, admin, onSubmit }) {
         </div>
       )}
     </Alert>
+  );
+}
+
+/** Policy textarea with the format hint and a live preview of the points guests will see */
+function PolicyField({ label, value, onChange, placeholder, className }) {
+  const [preview, setPreview] = useState(false);
+  const count = policyPoints(value).length;
+  return (
+    <div className={className}>
+      <Textarea label={label} rows={4} value={value || ''} onChange={(e) => onChange(e.target.value)} placeholder={placeholder}
+        hint="One point per line. Start a line with a short title and a colon (“Pets: …”) to show it as a heading." />
+      {count > 0 && (
+        <div className="mt-2">
+          <button type="button" onClick={() => setPreview((v) => !v)} className="text-xs font-bold text-primary">{preview ? 'Hide preview' : `Preview for guests · ${count} point${count > 1 ? 's' : ''}`}</button>
+          {preview && <div className="mt-2 rounded-brand border border-line bg-surface/50 p-3"><PolicyPoints text={value} max={20} /></div>}
+        </div>
+      )}
+    </div>
   );
 }
