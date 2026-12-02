@@ -60,6 +60,7 @@ r.delete('/properties/:id/pricing-rules/:ruleId', pm.removePricingRule);
 // Live operations
 r.get('/properties/:id/inventory', pm.inventory);
 r.put('/properties/:id/inventory', pm.updateInventory);
+r.post('/properties/:id/inventory/clone', pm.cloneInventory);
 r.get('/properties/:id/channel-manager', pm.channel);
 r.put('/properties/:id/channel-manager', pm.updateChannel);
 r.post('/properties/:id/channel-manager/test', pm.testChannel);

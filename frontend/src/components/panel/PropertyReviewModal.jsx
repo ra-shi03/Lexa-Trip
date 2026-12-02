@@ -1,4 +1,4 @@
-import { Check, X, Pencil, MapPin, ExternalLink } from 'lucide-react';
+import { Check, X, Pencil, MapPin, ExternalLink, CalendarDays } from 'lucide-react';
 import { Modal, Button, Badge, StatusBadge, Alert, PageLoader, ErrorState, Img } from '../ui';
 import { ChangeList } from './ChangeList';
 import { useApi } from '../../hooks/useApi';
@@ -74,6 +74,7 @@ export function PropertyReviewModal({ propertyId, onClose, onDecide, onDecideCha
   const footer = ready && (
     <>
       <Button variant="ghost" icon={Pencil} onClick={() => onEdit(p)}>Open editor</Button>
+      <Button variant="outline" icon={CalendarDays} to={`/admin/inventory?property=${p._id}`} onClick={onClose}>Inventory</Button>
       <span className="flex-1" />
       {p.status === 'pending' && <><Button variant="outline" icon={X} onClick={() => onDecide(p, 'reject')}>Reject</Button><Button icon={Check} disabled={vendorWaiting} onClick={() => onDecide(p, 'approve')}>Approve property</Button></>}
       {changes && <><Button variant="outline" icon={X} onClick={() => onDecideChanges(p, 'reject')}>Reject changes</Button><Button icon={Check} onClick={() => onDecideChanges(p, 'approve')}>Approve changes</Button></>}

@@ -14,8 +14,12 @@ const inventorySchema = new mongoose.Schema(
     booked: { type: Number, default: 0, min: 0 },
     blocked: { type: Number, default: 0, min: 0 },
     price: { type: Number, default: null }, // date-specific override (special-date pricing / channel manager)
+    planPrices: { type: mongoose.Schema.Types.Mixed, default: undefined }, // date-specific rate-plan overrides { [code]: number }
     closed: { type: Boolean, default: false }, // stop-sell
-    minStay: { type: Number, default: 1 },
+    minStay: { type: Number, default: 1 }, // Min LOS
+    maxStay: { type: Number, default: null }, // Max LOS
+    cta: { type: Boolean, default: false }, // Closed to Arrival
+    ctd: { type: Boolean, default: false }, // Closed to Departure
     source: { type: String, enum: ['system', 'vendor', 'admin', 'channel'], default: 'system' },
   },
   { timestamps: true },

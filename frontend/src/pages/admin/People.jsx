@@ -196,6 +196,7 @@ export function PropertiesPage() {
             {p.status === 'approved' && <Button size="xs" variant="ghost" onClick={() => run(p, p.isVisible ? 'hide' : 'show')}>{p.isVisible ? 'Hide' : 'Show'}</Button>}
             {['approved', 'pending'].includes(p.status) && <Button size="xs" variant="ghost" className="text-danger" onClick={() => setAct({ p, action: 'suspend' })}>Suspend</Button>}
             {['suspended', 'rejected'].includes(p.status) && <Button size="xs" variant="outline" onClick={() => run(p, 'approve')}>Restore</Button>}
+            <Button size="xs" variant="outline" to={`/admin/inventory?property=${p._id}`}>Inventory</Button>
           </div>
         ) },
       ]} />

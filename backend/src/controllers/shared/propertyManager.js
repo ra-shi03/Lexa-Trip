@@ -7,7 +7,7 @@ import RoomType from '../../models/RoomType.js';
 import Booking from '../../models/Booking.js';
 import { Inventory, PricingRule } from '../../models/Inventory.js';
 import { SyncLog } from '../../models/Misc.js';
-import { inventoryGrid, bulkUpdate } from '../../services/inventory.service.js';
+import { inventoryGrid, bulkUpdate, cloneInventory } from '../../services/inventory.service.js';
 import { channelManager } from '../../services/channelManager/index.js';
 import { cancelBooking } from '../../services/booking.service.js';
 import { notify } from '../../services/notification/notification.service.js';
@@ -346,9 +346,27 @@ export function propertyManager(mode) {
     async updateInventory(req, res) {
       await ownProperty(req);
       if (isVendor && req.vendor.permissions?.canManageInventory === false) throw ApiError.forbidden('Inventory edits are disabled for your account');
-      const { roomTypeIds, from, to, daysOfWeek, set } = req.body;
-      const out = await bulkUpdate({ propertyId: req.params.id, roomTypeIds, from, to, daysOfWeek, set: set || {}, actorType: actor(req), actor: (req.vendor || req.admin)._id });
+      const { roomTypeIds, from, to, daysOfWeek, set, planPrices, clearPlanPrices } = req.body;
+      const out = await bulkUpdate({ propertyId: req.params.id, roomTypeIds, from, to, daysOfWeek, set: set || {}, planPrices, clearPlanPrices, actorType: actor(req), actor: (req.vendor || req.admin)._id });
       ok(res, out, undefined, 'Inventory updated');
+    },
+    async cloneInventory(req, res) {
+      await ownProperty(req);
+      if (isVendor && req.vendor.permissions?.canManageInventory === false) throw ApiError.forbidden('Inventory edits are disabled for your account');
+      const { roomTypeIds, sourceFrom, sourceTo, targetFrom, targetTo, repeatWeeks, include } = req.body;
+      const out = await cloneInventory({
+        propertyId: req.params.id,
+        roomTypeIds,
+        sourceFrom,
+        sourceTo,
+        targetFrom,
+        targetTo,
+        repeatWeeks,
+        include,
+        actorType: actor(req),
+        actor: (req.vendor || req.admin)._id,
+      });
+      ok(res, out, undefined, 'Rates & inventory copied');
     },
 
     // ─── Channel manager ───
@@ -366,7 +384,16 @@ export function propertyManager(mode) {
       p.channelManager = { ...(p.channelManager?.toObject?.() || {}), enabled: Boolean(enabled), provider, hotelCode };
       await p.save();
       for (const m of roomMappings) {
-        await RoomType.updateOne({ _id: m.roomTypeId, property: p._id }, { channelRoomId: m.channelRoomId });
+        const rt = await RoomType.findOne({ _id: m.roomTypeId, property: p._id });
+        if (!rt) continue;
+        rt.channelRoomId = m.channelRoomId || '';
+        if (Array.isArray(m.ratePlans)) {
+          const byCode = new Map(m.ratePlans.map((rp) => [rp.code, rp.channelRatePlanId || '']));
+          rt.ratePlans.forEach((rp) => {
+            if (byCode.has(rp.code)) rp.channelRatePlanId = byCode.get(rp.code);
+          });
+        }
+        await rt.save();
       }
       ok(res, p.channelManager, undefined, 'Channel manager settings saved');
     },

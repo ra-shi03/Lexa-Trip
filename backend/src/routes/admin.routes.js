@@ -40,11 +40,11 @@ r.put('/vendors/:id/documents/:docId', can('vendors'), people.verifyVendorDocume
 r.put('/vendors/:id/commission', can('commission'), people.setVendorCommission);
 
 // ── Properties (all vendors) ──
-r.get('/properties', can('properties'), pm.list);
+r.get('/properties', can('properties', 'inventory'), pm.list);
 r.post('/properties', can('properties'), pm.create);
 r.get('/properties/filters', can('properties'), pm.filterOptions); // before /properties/:id
 r.post('/uploads/images', can('properties', 'content', 'appearance', 'catalog'), uploadLimiter, imageUpload.array('images', 20), pm.uploadImages);
-r.get('/properties/:id', can('properties'), pm.get);
+r.get('/properties/:id', can('properties', 'inventory'), pm.get);
 r.put('/properties/:id', can('properties'), pm.update);
 r.delete('/properties/:id', can('properties'), pm.remove);
 r.post('/properties/:id/action', can('properties'), people.propertyAction);
@@ -69,6 +69,7 @@ r.put('/deals/:dealId', can('inventory'), pm.updateDeal);
 r.delete('/deals/:dealId', can('inventory'), pm.removeDeal);
 r.get('/properties/:id/inventory', can('inventory'), pm.inventory);
 r.put('/properties/:id/inventory', can('inventory'), pm.updateInventory);
+r.post('/properties/:id/inventory/clone', can('inventory'), pm.cloneInventory);
 r.get('/properties/:id/channel-manager', can('inventory'), pm.channel);
 r.put('/properties/:id/channel-manager', can('inventory'), pm.updateChannel);
 r.post('/properties/:id/channel-manager/test', can('inventory'), pm.testChannel);

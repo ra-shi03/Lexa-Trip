@@ -139,6 +139,17 @@ export function VendorProperties() {
           { key: 'rating', label: 'Rating', render: (p) => (p.rating?.count ? `${p.rating.avg} (${p.rating.count})` : '—') },
           { key: 'status', label: 'Status', render: (p) => <div><StatusBadge status={p.status} />{PROPERTY_HINT[p.status] && <p className="mt-1 text-xs text-muted">{PROPERTY_HINT[p.status]}</p>}{p.changeStatus && <p className="mt-1 text-xs font-semibold text-warning">{CHANGE_HINT[p.changeStatus]}</p>}</div> },
           { key: 'u', label: 'Updated', render: (p) => timeAgo(p.updatedAt) },
+          {
+            key: 'inv',
+            label: '',
+            align: 'right',
+            render: (p) => (
+              <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+                <Button size="xs" variant="outline" icon={CalendarDays} to={`/vendor/inventory?property=${p._id}`}>Inventory</Button>
+                <Button size="xs" variant="ghost" to={`/vendor/properties/${p._id}?tab=channel`}>Channel</Button>
+              </div>
+            ),
+          },
         ]}
       />
     </div>

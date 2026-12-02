@@ -138,7 +138,17 @@ export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn
   const usedDeal = dealSavings > 0 ? deals.find((d) => nightly.some((n) => String(n.dealId) === String(d._id))) : null;
   const extraAdults = Math.max(0, adults - rooms * roomType.baseOccupancy);
   const extraGuestAmount = round2((extraAdults * roomType.extraAdultCharge + children * roomType.extraChildCharge) * nights);
-  const mealPlanAmount = round2((ratePlan.priceAdjustment || 0) * rooms * nights);
+  const mealPlanAmount = round2(
+    nightly.reduce((s, n) => {
+      const av = avail.nights?.find((x) => +toDay(x.date) === +toDay(n.date));
+      const override = av?.planPrices?.[ratePlan.code] ?? av?.planPrices?.[ratePlan.mealPlan];
+      if (override !== null && override !== undefined) {
+        const preDealBase = n.original ?? n.amount;
+        return s + (Number(override) - preDealBase);
+      }
+      return s + (ratePlan.priceAdjustment || 0);
+    }, 0) * rooms,
+  );
   const subTotal = round2(baseAmount + extraGuestAmount + mealPlanAmount);
 
   let discount = 0;
@@ -159,9 +169,21 @@ export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn
 
   let available = avail.minAvailable >= rooms;
   let reason = available ? undefined : avail.minAvailable === 0 ? 'Sold out for the selected dates' : `Only ${avail.minAvailable} room(s) left`;
+  if (available && avail.cta) {
+    available = false;
+    reason = 'Check-in is closed for the selected arrival date';
+  }
+  if (available && avail.ctd) {
+    available = false;
+    reason = 'Check-out is closed for the selected departure date';
+  }
   if (available && nights < avail.minStay) {
     available = false;
     reason = `Minimum stay is ${avail.minStay} nights for these dates`;
+  }
+  if (available && avail.maxStay && nights > avail.maxStay) {
+    available = false;
+    reason = `Maximum stay is ${avail.maxStay} nights for these dates`;
   }
 
   return {

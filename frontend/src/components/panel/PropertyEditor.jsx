@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
-import { Save, Send, Plus, Trash2, Pencil, ArrowLeft, Plug, RefreshCw, CheckCircle2, Circle } from 'lucide-react';
+import { useNavigate, useSearchParams } from 'react-router';
+import { Save, Send, Plus, Trash2, Pencil, ArrowLeft, Plug, RefreshCw, CheckCircle2, Circle, CalendarDays } from 'lucide-react';
 import { ChangeList } from './ChangeList';
 import { ImageUploader } from './ImageUploader';
 import { PROPERTY_PHOTO_HINT, ROOM_PHOTO_HINT } from '../../lib/imageSizes';
@@ -27,8 +27,21 @@ const EMPTY = {
 export function PropertyEditor({ apiBase, id, listPath, admin }) {
   const isNew = !id || id === 'new';
   const navigate = useNavigate();
+  const [sp, setSp] = useSearchParams();
   const toast = useToast();
-  const [tab, setTab] = useState('details');
+  const [tab, setTab] = useState(() => sp.get('tab') || 'details');
+  useEffect(() => {
+    const t = sp.get('tab');
+    if (t) setTab(t);
+  }, [sp]);
+  const switchTab = (next) => {
+    setTab(next);
+    if (!isNew) {
+      const p2 = new URLSearchParams(sp);
+      p2.set('tab', next);
+      setSp(p2, { replace: true });
+    }
+  };
   const [p, setP] = useState(isNew ? EMPTY : null);
   const [busy, setBusy] = useState(false);
   const [countryPick, setCountryPick] = useState('');
@@ -63,7 +76,9 @@ export function PropertyEditor({ apiBase, id, listPath, admin }) {
   const setIn = (k, sub, v) => setP((s) => ({ ...s, [k]: { ...s[k], [sub]: v } }));
 
   const save = async () => {
-    if (!p.name || !p.category || !p.address.city || !p.address.state) return toast.error('Name, category, country, state and city are required');
+    if (admin && isNew && !p.vendor) { setTab('details'); return toast.error('Select a vendor owner'); }
+    if (!p.name || !p.category) { setTab('details'); return toast.error('Enter property name and property type'); }
+    if (!p.address.state || !p.address.city) { setTab('location'); return toast.error('Select state and city on the Location & contact tab'); }
     setBusy(true);
     try {
       const body = { ...p, geo: p.geo?.lat ? { lat: Number(p.geo.lat), lng: Number(p.geo.lng) } : undefined, amenities: p.amenities.map((a) => a._id || a) };
@@ -100,13 +115,14 @@ export function PropertyEditor({ apiBase, id, listPath, admin }) {
           <h1 className="flex flex-wrap items-center gap-3 text-2xl font-extrabold">{isNew ? 'Add property' : p.name}{!isNew && <StatusBadge status={p.status} />}</h1>
           {p.statusNote && <p className="mt-1 text-sm text-danger">{p.statusNote}</p>}
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          {!isNew && <Button variant="outline" icon={CalendarDays} to={`${apiBase}/inventory?property=${id}`}>Rate &amp; availability</Button>}
           {!locked && !['rooms', 'pricing', 'channel'].includes(tab) && <Button icon={Save} loading={busy} onClick={save}>{isNew ? 'Create property' : 'Save changes'}</Button>}
         </div>
       </div>
       {!isNew && <ApprovalNotice property={p} admin={admin} onSubmit={submit} />}
       {!isNew && <ChangesNotice property={p} admin={admin} onSubmit={submit} onDiscard={discard} onDecide={decide} />}
-      <Tabs tabs={tabs} value={tab} onChange={setTab} className="mb-6" />
+      <Tabs tabs={tabs} value={tab} onChange={switchTab} className="mb-6" />
 
       <fieldset disabled={locked} className="min-w-0">
       {tab === 'details' && (
@@ -208,6 +224,10 @@ function RoomsManager({ locked, onChanged, apiBase, propertyId, amenities = [], 
   const [del, setDel] = useState(null);
   const toast = useToast();
   const save = async () => {
+    if (!edit.name?.trim()) return toast.error('Enter room name');
+    if (edit.basePrice === '' || Number(edit.basePrice) < 0) return toast.error('Enter a valid weekday price');
+    const badPlan = (edit.ratePlans || []).find((rp) => !rp.name?.trim() || !rp.code?.trim());
+    if (badPlan) return toast.error('Each rate plan needs a plan name and code');
     try {
       const body = { ...edit, amenities: (edit.amenities || []).map((a) => a._id || a) };
       if (edit._id) await api.put(`${apiBase}/properties/${propertyId}/rooms/${edit._id}`, body); else await api.post(`${apiBase}/properties/${propertyId}/rooms`, body);
@@ -216,6 +236,16 @@ function RoomsManager({ locked, onChanged, apiBase, propertyId, amenities = [], 
   };
   const setR = (k, v) => setEdit((s) => ({ ...s, [k]: v }));
   const setPlan = (i, k, v) => setEdit((s) => ({ ...s, ratePlans: s.ratePlans.map((r, j) => (j === i ? { ...r, [k]: v } : r)) }));
+  const addPlan = () => {
+    const used = new Set((edit.ratePlans || []).map((r) => r.mealPlan));
+    const defaults = [
+      ['CP', 'CP-FLEX', 'Breakfast included', 500],
+      ['MAP', 'MAP-FLEX', 'Breakfast + Dinner', 1200],
+      ['AP', 'AP-FLEX', 'All meals included', 1800],
+    ];
+    const pick = defaults.find(([m]) => !used.has(m)) || ['EP', `PLAN-${(edit.ratePlans?.length || 0) + 1}`, 'Custom plan', 0];
+    setR('ratePlans', [...(edit.ratePlans || []), { name: pick[2], code: pick[1], mealPlan: pick[0], refundable: true, priceAdjustment: pick[3], isActive: true }]);
+  };
   return (
     <div>
       {!locked && <div className="mb-4 flex justify-end"><Button icon={Plus} onClick={() => setEdit({ ...ROOM_EMPTY })}>Add room type</Button></div>}
@@ -251,12 +281,12 @@ function RoomsManager({ locked, onChanged, apiBase, propertyId, amenities = [], 
               <Textarea label="Description" rows={2} className="sm:col-span-3" value={edit.description} onChange={(e) => setR('description', e.target.value)} />
             </div>
             <div>
-              <div className="mb-2 flex items-center justify-between"><p className="font-bold">Rate plans (meal plan · refundability)</p><Button size="xs" variant="soft" icon={Plus} onClick={() => setR('ratePlans', [...edit.ratePlans, { name: '', code: '', mealPlan: 'EP', refundable: true, priceAdjustment: 0, isActive: true }])}>Add plan</Button></div>
+              <div className="mb-2 flex items-center justify-between"><p className="font-bold">Rate plans (meal plan · refundability)</p><Button size="xs" variant="soft" icon={Plus} onClick={addPlan}>Add plan</Button></div>
               <div className="space-y-2">
                 {edit.ratePlans.map((r, i) => (
                   <div key={i} className="grid items-end gap-2 rounded-brand border border-line p-3 sm:grid-cols-[1.6fr_1fr_1fr_1fr_auto_auto]">
                     <Input size="sm" label="Plan name" value={r.name} onChange={(e) => setPlan(i, 'name', e.target.value)} />
-                    <Input size="sm" label="Code" value={r.code} onChange={(e) => setPlan(i, 'code', e.target.value.toUpperCase())} />
+                    <Input size="sm" label="Code" value={r.code} onChange={(e) => setPlan(i, 'code', e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, ''))} />
                     <Select size="sm" label="Meals" value={r.mealPlan} onChange={(e) => setPlan(i, 'mealPlan', e.target.value)} options={[{ value: 'EP', label: 'Room only' }, { value: 'CP', label: 'Breakfast' }, { value: 'MAP', label: 'Half board' }, { value: 'AP', label: 'Full board' }]} />
                     <Input size="sm" label="± per night" type="number" value={r.priceAdjustment} onChange={(e) => setPlan(i, 'priceAdjustment', Number(e.target.value))} />
                     <Checkbox label="Refundable" checked={r.refundable} onChange={(v) => setPlan(i, 'refundable', v)} className="pb-2" />
@@ -331,28 +361,133 @@ function PricingRules({ apiBase, propertyId }) {
 function ChannelManager({ apiBase, propertyId }) {
   const { data, reload } = useApi(() => api.get(`${apiBase}/properties/${propertyId}/channel-manager`), [propertyId]);
   const [cfg, setCfg] = useState(null);
+  const [dirty, setDirty] = useState(false);
+  const [busy, setBusy] = useState('');
   const toast = useToast();
-  useEffect(() => { if (data) setCfg({ enabled: data.config?.enabled || false, provider: data.config?.provider || 'mock', hotelCode: data.config?.hotelCode || '', roomMappings: data.rooms.map((r) => ({ roomTypeId: r._id, name: r.name, channelRoomId: r.channelRoomId || '' })) }); }, [data]);
+
+  useEffect(() => {
+    if (!data) return;
+    setCfg({
+      enabled: data.config?.enabled || false,
+      provider: data.config?.provider || 'mock',
+      hotelCode: data.config?.hotelCode || '',
+      roomMappings: (data.rooms || []).map((r) => ({
+        roomTypeId: r._id,
+        name: r.name,
+        channelRoomId: r.channelRoomId || '',
+        ratePlans: (r.ratePlans || []).map((rp) => ({
+          code: rp.code,
+          name: rp.name,
+          mealPlan: rp.mealPlan,
+          channelRatePlanId: rp.channelRatePlanId || '',
+        })),
+      })),
+    });
+    setDirty(false);
+  }, [data]);
+
   if (!cfg) return <PageLoader />;
-  const save = async () => { try { await api.put(`${apiBase}/properties/${propertyId}/channel-manager`, cfg); toast.success('Saved'); reload(); } catch (e) { toast.error(e); } };
-  const test = async () => { const { data: r } = await api.post(`${apiBase}/properties/${propertyId}/channel-manager/test`); toast[r.ok ? 'success' : 'error'](r.message); reload(); };
-  const sync = async () => { const r = await api.post(`${apiBase}/properties/${propertyId}/channel-manager/sync`); toast.success(r.message); reload(); };
+  const patch = (next) => { setCfg(next); setDirty(true); };
+
+  const persist = async () => {
+    await api.put(`${apiBase}/properties/${propertyId}/channel-manager`, cfg);
+    setDirty(false);
+  };
+
+  const save = async () => {
+    setBusy('save');
+    try { await persist(); toast.success('Channel manager settings saved'); reload(); }
+    catch (e) { toast.error(e); } finally { setBusy(''); }
+  };
+
+  const test = async () => {
+    setBusy('test');
+    try {
+      if (dirty) await persist();
+      const { data: r } = await api.post(`${apiBase}/properties/${propertyId}/channel-manager/test`);
+      toast[r.ok ? 'success' : 'error'](r.message);
+      reload();
+    } catch (e) { toast.error(e); } finally { setBusy(''); }
+  };
+
+  const sync = async () => {
+    setBusy('sync');
+    try {
+      if (dirty) await persist();
+      const r = await api.post(`${apiBase}/properties/${propertyId}/channel-manager/sync`);
+      toast.success(r.message);
+      reload();
+    } catch (e) { toast.error(e); } finally { setBusy(''); }
+  };
+
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_1.2fr]">
       <div className="card card-pad space-y-4">
-        <h2 className="flex items-center gap-2 font-extrabold"><Plug size={18} className="text-primary" />Connection</h2>
-        <Alert>Syncs availability, rates and reservations with OTAs (Booking.com, MakeMyTrip…) through STAAH / AxisRooms once API access is approved. “mock” is a sandbox for testing.</Alert>
-        <Toggle label="Enable channel sync" checked={cfg.enabled} onChange={(v) => setCfg({ ...cfg, enabled: v })} />
-        <Select label="Provider" value={cfg.provider} onChange={(e) => setCfg({ ...cfg, provider: e.target.value })} options={(data.providers || []).map((p) => ({ value: p, label: p === 'mock' ? 'Sandbox (mock)' : p.toUpperCase() }))} />
-        <Input label="Hotel code at channel manager" value={cfg.hotelCode} onChange={(e) => setCfg({ ...cfg, hotelCode: e.target.value })} />
-        <div><p className="field-label">Room mapping</p><div className="space-y-2">{cfg.roomMappings.map((m, i) => <div key={m.roomTypeId} className="grid grid-cols-2 items-center gap-2"><span className="text-sm font-medium">{m.name}</span><input className="input input-sm" placeholder="Channel room ID" value={m.channelRoomId} onChange={(e) => setCfg({ ...cfg, roomMappings: cfg.roomMappings.map((x, j) => (j === i ? { ...x, channelRoomId: e.target.value } : x)) })} /></div>)}</div></div>
-        <div className="flex flex-wrap gap-2"><Button onClick={save}>Save</Button><Button variant="outline" onClick={test}>Test connection</Button><Button variant="outline" icon={RefreshCw} onClick={sync} disabled={!cfg.enabled}>Full sync (90 days)</Button></div>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 font-extrabold"><Plug size={18} className="text-primary" />Connection</h2>
+          <Button size="xs" variant="outline" icon={CalendarDays} to={`${apiBase}/inventory?property=${propertyId}`}>Open calendar</Button>
+        </div>
+        <Alert>Syncs availability, meal plan rates, stop-sale and restrictions with OTAs (Booking.com, MakeMyTrip…) through STAAH / AxisRooms once API access is approved. “Sandbox (mock)” lets you test end-to-end immediately.</Alert>
+        <Toggle label="Enable channel sync" checked={cfg.enabled} onChange={(v) => patch({ ...cfg, enabled: v })} />
+        <Select label="Provider" value={cfg.provider} onChange={(e) => patch({ ...cfg, provider: e.target.value })} options={(data.providers || []).map((p) => ({ value: p, label: p === 'mock' ? 'Sandbox (mock)' : p.toUpperCase() }))} />
+        <Input label="Hotel code at channel manager" placeholder="e.g. LEXA-HTL-1001" value={cfg.hotelCode} onChange={(e) => patch({ ...cfg, hotelCode: e.target.value })} />
+
+        <div>
+          <p className="field-label">Room &amp; rate plan mapping</p>
+          {!cfg.roomMappings.length ? (
+            <p className="text-xs text-muted">Add room types on the Rooms &amp; rate plans tab first.</p>
+          ) : (
+            <div className="space-y-3">
+              {cfg.roomMappings.map((m, i) => (
+                <div key={m.roomTypeId} className="rounded-brand border border-line p-3 space-y-2">
+                  <div className="grid grid-cols-2 items-center gap-2">
+                    <span className="text-sm font-bold">{m.name}</span>
+                    <input
+                      className="input input-sm"
+                      placeholder="Channel room ID"
+                      value={m.channelRoomId}
+                      onChange={(e) => patch({ ...cfg, roomMappings: cfg.roomMappings.map((x, j) => (j === i ? { ...x, channelRoomId: e.target.value } : x)) })}
+                    />
+                  </div>
+                  {m.ratePlans?.length > 0 && (
+                    <div className="space-y-1.5 border-t border-line/70 pt-2">
+                      {m.ratePlans.map((rp, rIdx) => (
+                        <div key={rp.code} className="grid grid-cols-2 items-center gap-2 text-xs">
+                          <span className="truncate text-muted"><b>{rp.code}</b> ({rp.mealPlan})</span>
+                          <input
+                            className="input input-sm h-8 text-xs"
+                            placeholder="Channel rate plan ID"
+                            value={rp.channelRatePlanId}
+                            onChange={(e) => patch({
+                              ...cfg,
+                              roomMappings: cfg.roomMappings.map((x, j) => (j === i ? {
+                                ...x,
+                                ratePlans: x.ratePlans.map((p2, k) => (k === rIdx ? { ...p2, channelRatePlanId: e.target.value } : p2)),
+                              } : x)),
+                            })}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <Button loading={busy === 'save'} onClick={save}>Save</Button>
+          <Button variant="outline" loading={busy === 'test'} onClick={test}>Test connection</Button>
+          <Button variant="outline" icon={RefreshCw} loading={busy === 'sync'} onClick={sync} disabled={!cfg.enabled}>Full sync (90 days)</Button>
+        </div>
+        <p className="text-[11px] text-muted">Webhook URL for inbound OTA bookings: <code className="rounded bg-surface px-1.5 py-0.5">/api/v1/webhooks/channel/{cfg.provider}</code></p>
         {data.config?.lastSyncAt && <p className="text-xs text-muted">Last sync {dateTime(data.config.lastSyncAt)} · {data.config.lastSyncStatus}</p>}
       </div>
       <div className="card overflow-hidden">
         <p className="border-b border-line px-4 py-3 font-bold">Sync log</p>
         <div className="max-h-[480px] divide-y divide-line overflow-y-auto">
-          {!data.logs.length && <p className="p-4 text-sm text-muted">No sync activity yet.</p>}
+          {!data.logs.length && <p className="p-4 text-sm text-muted">No sync activity yet. Inventory edits automatically push here when enabled.</p>}
           {data.logs.map((l) => <div key={l._id} className="flex items-start gap-3 px-4 py-2.5 text-sm"><StatusBadge status={l.status === 'success' ? 'success' : l.status === 'failed' ? 'failed' : 'pending'} /><div className="flex-1"><p className="font-medium">{titleCase(l.direction)} · {l.kind}</p><p className="text-xs text-muted">{l.message}</p></div><span className="text-xs text-muted">{dateTime(l.createdAt)}</span></div>)}
         </div>
       </div>

@@ -22,7 +22,11 @@ const mockAdapter = {
     return { ok: Boolean(p.channelManager?.hotelCode), message: p.channelManager?.hotelCode ? 'Sandbox connection OK' : 'Hotel code missing' };
   },
   async pushAvailability(_p, payload) {
-    return { ok: true, message: `Pushed ${payload.nights.length} night(s) availability (sandbox)` };
+    const restricted = payload.nights.filter((n) => n.closed || n.cta || n.ctd || n.minStay > 1 || n.maxStay).length;
+    return {
+      ok: true,
+      message: `Pushed ${payload.nights.length} night(s) for room ${payload.roomCode} (${restricted} with restrictions/stop-sale, sandbox)`,
+    };
   },
   async pushRates(_p, payload) {
     return { ok: true, message: `Pushed ${payload.nights.length} night(s) rates (sandbox)` };
@@ -71,11 +75,36 @@ export const channelManager = {
     const end = addDays(toDay(to), 1); // `to` is included
     const { nights } = (await getAvailability([rt], from, end))[String(rt._id)];
     const rates = await nightlyRates(rt, from, end, nights);
-    const priceOn = new Map(rates.map((r) => [isoDay(r.date), r.amount]));
+    const rateOn = new Map(rates.map((r) => [isoDay(r.date), r]));
+    const activePlans = (rt.ratePlans || []).filter((rp) => rp.isActive !== false);
     const payload = {
       hotelCode: p.channelManager.hotelCode,
       roomCode: rt.channelRoomId || String(roomTypeId),
-      nights: nights.map((n) => ({ date: isoDay(n.date), available: n.available, price: priceOn.get(isoDay(n.date)), closed: n.closed })),
+      nights: nights.map((n) => {
+        const iso = isoDay(n.date);
+        const r = rateOn.get(iso);
+        const base = r?.amount ?? rt.basePrice;
+        const preDealBase = r?.original ?? base;
+        const plans = activePlans.map((rp) => {
+          const override = n.planPrices?.[rp.code] ?? n.planPrices?.[rp.mealPlan];
+          return {
+            code: rp.channelRatePlanId || rp.code,
+            mealPlan: rp.mealPlan,
+            price: override !== null && override !== undefined ? Number(override) : Math.max(0, base + (rp.priceAdjustment || 0)),
+          };
+        });
+        return {
+          date: iso,
+          available: n.available,
+          price: preDealBase,
+          closed: n.closed,
+          minStay: n.minStay || 1,
+          maxStay: n.maxStay || null,
+          cta: Boolean(n.cta),
+          ctd: Boolean(n.ctd),
+          plans,
+        };
+      }),
     };
     const adapter = adapterFor(p);
     const res = await adapter.pushAvailability(p, payload);
