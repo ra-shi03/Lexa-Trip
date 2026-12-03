@@ -288,3 +288,68 @@ select.input { appearance: none; padding-right: 2.2rem; background-image: url("d
 :root { --safe-top: 0px; }
 html.edge-to-edge { --safe-top: env(safe-area-inset-top, 0px); }
 .below-header { top: calc(4rem + var(--safe-top)); } /* sticky bars under a 64px header; = 4rem on desktop */
+
+/* ── Floating curved-wave capsule bottom navbar (FloatingNav) ── */
+.float-nav {
+  position: fixed; z-index: 40; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom));
+  width: min(calc(100% - 24px), 444px); transform: translateX(-50%);
+  height: 64px; padding: 0 12px;
+  filter: drop-shadow(0 12px 24px rgb(20 33 61 / .12)) drop-shadow(0 2px 6px rgb(20 33 61 / .05));
+}
+.float-nav-bg {
+  position: absolute; inset: 0; border-radius: 9999px; background: var(--lt-card); pointer-events: none;
+}
+.float-nav-bump {
+  position: absolute; top: -15px; width: 152px; height: 18px;
+  left: calc(12px + (100% - 24px) / var(--n) * (var(--spot) + .5));
+  transform: translateX(-50%); pointer-events: none;
+  transition: left .3s cubic-bezier(.2, .8, .2, 1);
+}
+.float-nav ul {
+  position: relative; z-index: 1; display: grid; grid-template-columns: repeat(var(--n), 1fr); align-items: center; height: 100%;
+}
+.float-nav-item {
+  position: relative; display: flex; height: 100%; min-width: 0; flex-direction: column; align-items: center; justify-content: center;
+  color: var(--lt-muted); text-decoration: none; -webkit-tap-highlight-color: transparent;
+  transition: color .2s ease, transform .15s ease;
+}
+.float-nav-item:active { transform: scale(.92); }
+.float-nav-icon { display: grid; place-items: center; transition: transform .2s ease; }
+.float-nav-img { width: 24px; height: 24px; border-radius: 9999px; object-fit: cover; transition: transform .2s ease, box-shadow .2s ease; }
+.float-nav-dot {
+  position: absolute; bottom: 11px;
+  width: 5px; height: 5px; border-radius: 9999px; background: var(--lt-primary);
+  opacity: 0; transform: scale(0);
+  transition: opacity .2s ease, transform .2s cubic-bezier(.3, 1.4, .5, 1);
+}
+.float-nav-item.is-active { color: var(--lt-primary); }
+.float-nav-item.is-active .float-nav-icon { transform: translateY(-4px); }
+.float-nav-item.is-active .float-nav-icon svg { fill: currentColor; }
+.float-nav-item.is-active .float-nav-img { box-shadow: 0 0 0 2px var(--lt-primary); }
+.float-nav-item.is-active .float-nav-dot { opacity: 1; transform: scale(1); }
+
+/* Center spotlight button nested inside the curved wave bump (no orange background fill) */
+.float-nav-spotlight {
+  position: relative; top: -6px;
+  width: 58px; height: 58px; border-radius: 9999px;
+  display: grid; place-items: center;
+  color: var(--lt-primary); background: transparent;
+  border: 1.5px solid color-mix(in srgb, var(--lt-primary) 50%, transparent);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--lt-primary) 24%, transparent);
+  transition: transform .2s ease, color .2s ease, border-color .2s ease, box-shadow .2s ease;
+}
+.float-nav-spotlight::after {
+  content: ""; position: absolute; inset: -6px; border-radius: 9999px;
+  border: 1.5px dotted color-mix(in srgb, var(--lt-primary) 35%, transparent);
+  pointer-events: none;
+}
+.float-nav-spotlight-img { width: 52px; height: 52px; border-radius: 9999px; object-fit: contain; }
+.float-nav-item.is-active .float-nav-spotlight {
+  color: var(--lt-primary); border-width: 2px; border-color: var(--lt-primary);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--lt-primary) 40%, transparent);
+  transform: scale(1.05);
+}
+.float-nav-item.is-active .float-nav-spotlight svg { fill: currentColor; }
+@media (prefers-reduced-motion: reduce) {
+  .float-nav-bump, .float-nav-item, .float-nav-icon, .float-nav-img, .float-nav-dot, .float-nav-spotlight { transition: none !important; }
+}

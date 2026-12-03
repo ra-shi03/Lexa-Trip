@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Heart, MapPin, Check, Wifi, Waves, Flower2, Coffee, Car, Dumbbell, Utensils, Snowflake, Bell, PawPrint, Plane, Wine, Mountain, Umbrella, Baby, Zap, Clock, Accessibility, Cctv, ChefHat, Building2, Home, Palmtree, BedDouble, House, HeartHandshake, Building, Bus, Sparkles, Timer, Flame, TrainFront, CarTaxiFront, BadgePercent, Ticket, Gift, Tag, Tent, Ship, Compass, Map as MapIcon, Headphones, Hotel, Luggage, Camera, Star, ShieldCheck, Users, Globe, Wallet, Phone, ThumbsUp } from 'lucide-react';
+import { Heart, MapPin, Check, Wifi, Waves, Flower2, Coffee, Car, Dumbbell, Utensils, Snowflake, Bell, PawPrint, Plane, Wine, Mountain, Umbrella, Baby, Zap, Clock, Accessibility, Cctv, ChefHat, Building2, Home, Palmtree, BedDouble, House, HeartHandshake, Building, Bus, Sparkles, Timer, Flame, TrainFront, CarTaxiFront, BadgePercent, Ticket, Gift, Tag, Tent, Ship, Compass, Map as MapIcon, Headphones, Hotel, Luggage, Camera, Star, ShieldCheck, Users, Globe, Wallet, Phone, ThumbsUp, Search, Briefcase, User, LifeBuoy, Bookmark, LayoutGrid } from 'lucide-react';
 import { Img, RatingPill, Badge, Checkbox } from '../ui';
 import { money, cx, plural } from '../../lib/format';
 import { dealRibbon, dealEnds, dealLabel } from '../../lib/deals';
@@ -13,10 +13,11 @@ export const ICONS = {
   cctv: Cctv, 'chef-hat': ChefHat, 'building-2': Building2, home: Home, palmtree: Palmtree, 'bed-double': BedDouble, house: House, 'heart-handshake': HeartHandshake, building: Building, check: Check,
   bus: Bus, sparkles: Sparkles, 'train-front': TrainFront, 'car-taxi-front': CarTaxiFront, 'badge-percent': BadgePercent, ticket: Ticket, gift: Gift, tag: Tag,
   tent: Tent, ship: Ship, compass: Compass, map: MapIcon, headphones: Headphones, hotel: Hotel, luggage: Luggage, camera: Camera, 'map-pin': MapPin,
+  search: Search, briefcase: Briefcase, user: User, 'life-buoy': LifeBuoy, bookmark: Bookmark, 'layout-grid': LayoutGrid,
 };
-export const DynIcon = ({ name, size = 16, className }) => {
+export const DynIcon = ({ name, size = 16, className, ...rest }) => {
   const C = ICONS[name] || Check;
-  return <C size={size} className={className} />;
+  return <C size={size} className={className} {...rest} />;
 };
 
 /** Kayak-style horizontal result card */

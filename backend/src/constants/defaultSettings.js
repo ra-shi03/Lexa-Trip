@@ -121,6 +121,14 @@ export const DEFAULT_SETTINGS = {
   },
   /** Mobile app (Android/iOS/PWA) — Admin → Mobile app */
   app: {
+    /** Bottom navigation tabs in the customer app — label, Lucide icon or custom image, link, spotlight & visibility. */
+    navbar: [
+      { key: 'home', label: 'Home', link: '/home', icon: 'home', image: '', spotlight: false, enabled: true },
+      { key: 'explore', label: 'Explore', link: '/search', icon: 'search', image: '', spotlight: false, enabled: true },
+      { key: 'ai', label: '', link: '/ai', icon: 'sparkles', image: '', spotlight: true, enabled: true }, // label '' → first word of the AI assistant name
+      { key: 'trips', label: 'Trips', link: '/account/trips', icon: 'briefcase', image: '', spotlight: false, enabled: true },
+      { key: 'profile', label: 'Profile', link: '/profile', icon: 'user', image: '', spotlight: false, enabled: true },
+    ],
     /** Quick-service tiles under the app home hero. Built-in keys (stays/buses/flights/ai) also need their feature flag on; key 'custom' = any link. */
     quickServicesEnabled: true, // master switch for the whole tile row on the app home
     quickServices: [
