@@ -103,32 +103,62 @@ export default function AppHome() {
   return (
     <div className="app-home pb-6">
       {user && <ReviewPrompt />}
-      <section className="relative isolate overflow-hidden rounded-b-[32px] bg-secondary pb-6 text-white">
-        {slides.length > 0 && <HeroSlider captions={false} fade={false} slides={slides} overlay={hero.overlayOpacity ?? 0.6} seconds={hero.autoplaySeconds || 6} />}
+      <section className="relative isolate overflow-hidden rounded-b-[28px] bg-secondary pb-6 text-white shadow-card">
+        {slides.length > 0 && <HeroSlider captions={false} fade={false} vertical slides={slides} overlay={hero.overlayOpacity ?? 0.55} seconds={hero.autoplaySeconds || 6} />}
         <div className="relative px-4" style={{ paddingTop: 'calc(var(--safe-top) + 14px)' }}>
           <div className="flex items-center justify-between gap-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <Link to={user ? '/profile' : '/login'} aria-label="Profile" className="avatar-ring flex-none rounded-full"><Avatar name={user?.name || 'Guest'} src={user?.avatar} size={46} /></Link>
-              <span className="min-w-0 leading-tight">
-                <Link to={user ? '/profile' : '/login'} className="block truncate text-[13px] text-white/80">{user?.name ? `${greet}, ${user.name.split(' ')[0]} 👋` : 'Welcome 👋'}</Link>
-                {/* current city from the device (Google reverse geocoding on the server); tap to refresh */}
-                <button type="button" onClick={here.status === 'denied' ? () => toast.info('Allow location access for this site in your browser settings, then tap again.') : here.refresh}
-                  title={here.full || undefined} aria-label={here.full ? `Your location: ${here.full}. Tap to refresh` : 'Use my location'} className="mt-0.5 flex max-w-full items-start gap-1 text-left text-[13px] font-bold leading-snug transition active:scale-95">
-                  {here.status === 'locating' ? <LocateFixed size={14} className="mt-0.5 flex-none animate-pulse" /> : <MapPin size={14} className="mt-0.5 flex-none" />}
-                  <span className="line-clamp-2 break-words">{here.status === 'locating' && !here.label ? 'Locating…' : here.label || hero.locationLabel || 'All India'}</span>
+            <div className="flex min-w-0 flex-1 items-center gap-3">
+              <Link to={user ? '/profile' : '/login'} aria-label="Profile" className="flex-none rounded-full ring-2 ring-white/40 transition active:scale-95">
+                <Avatar name={user?.name || 'Guest'} src={user?.avatar} size={42} />
+              </Link>
+              <div className="min-w-0 flex-1 leading-tight">
+                <Link to={user ? '/profile' : '/login'} className="block truncate text-[12.5px] font-medium text-white/80">
+                  {user?.name ? `${greet}, ${user.name.split(' ')[0]} 👋` : 'Welcome 👋'}
+                </Link>
+                {/* single-line compact place (area, city); full street address stays in tooltip */}
+                <button
+                  type="button"
+                  onClick={here.status === 'denied' ? () => toast.info('Allow location access for this site in your browser settings, then tap again.') : here.refresh}
+                  title={here.full || undefined}
+                  aria-label={here.full ? `Your location: ${here.full}. Tap to refresh` : 'Use my location'}
+                  className="mt-0.5 flex max-w-full items-center gap-1 text-left text-[13px] font-bold text-white transition active:scale-95"
+                >
+                  {here.status === 'locating' ? <LocateFixed size={13} className="flex-none animate-pulse text-white/90" /> : <MapPin size={13} className="flex-none text-white/90" />}
+                  <span className="truncate">{here.status === 'locating' && !here.label ? 'Locating…' : here.shortLabel || here.label || hero.locationLabel || 'All India'}</span>
                 </button>
-              </span>
+              </div>
             </div>
-            <Link to={user ? '/account/notifications' : '/login'} aria-label="Notifications" className="bell-btn relative grid h-10 w-10 flex-none place-items-center rounded-full bg-white/20 backdrop-blur transition active:scale-90"><Bell size={18} /><span className="pulse-ring absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-primary" /></Link>
+            <Link
+              to={user ? '/account/notifications' : '/login'}
+              aria-label="Notifications"
+              className="relative grid h-10 w-10 flex-none place-items-center rounded-full border border-white/20 bg-white/15 backdrop-blur-md transition hover:bg-white/25 active:scale-90"
+            >
+              <Bell size={18} />
+              <span className="absolute right-2.5 top-2.5 h-2 w-2 rounded-full bg-primary ring-2 ring-secondary/50" />
+            </Link>
           </div>
-          <h1 className="animate-fade-up mt-8 text-[28px] font-extrabold leading-tight !text-white">{hero.headline || 'Where to next?'}</h1>
-          <p className="mt-1 text-sm text-white/80">{hero.subheadline || 'Discover stays, buses and flights across India'}</p>
+
+          <h1 className="animate-fade-up mt-7 text-[28px] font-extrabold leading-[1.15] tracking-tight !text-white drop-shadow-sm">
+            {hero.headline || 'Where to next?'}
+          </h1>
+          <p className="mt-1.5 max-w-[32ch] text-[13.5px] leading-snug text-white/85">
+            {hero.subheadline || 'Discover stays, buses and flights across India'}
+          </p>
+
           {hotels && (
-          <form onSubmit={(e) => { e.preventDefault(); const q = new FormData(e.currentTarget).get('q')?.toString().trim(); navigate(q ? `/search?city=${encodeURIComponent(q)}` : '/search'); }} className="search-pill mt-5 flex h-[52px] items-center gap-3 rounded-full bg-white pl-5 pr-2 text-ink shadow-pop">
-            <Search size={19} className="flex-none text-muted" />
-            <div className="relative min-w-0 flex-1 self-stretch"><RotatingHint hidden={!!q} /><input name="q" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search by city, destination, area or property name" className="h-full w-full bg-transparent text-sm outline-none" /></div>
-            <Link to="/search" aria-label="Filters & dates" className="grid h-10 w-10 flex-none place-items-center rounded-full bg-primary-soft text-primary"><SlidersHorizontal size={17} /></Link>
-          </form>
+            <form
+              onSubmit={(e) => { e.preventDefault(); const q = new FormData(e.currentTarget).get('q')?.toString().trim(); navigate(q ? `/search?city=${encodeURIComponent(q)}` : '/search'); }}
+              className="search-pill mt-5 flex h-[52px] items-center gap-2.5 rounded-full bg-white pl-4 pr-1.5 text-ink shadow-[0_12px_28px_rgb(15_23_42/0.22)] ring-1 ring-black/5"
+            >
+              <Search size={18} className="flex-none text-muted" />
+              <div className="relative min-w-0 flex-1 self-stretch">
+                <RotatingHint hidden={!!q} />
+                <input name="q" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search by city, destination, area or property name" className="h-full w-full bg-transparent text-sm outline-none" />
+              </div>
+              <Link to="/search" aria-label="Filters & dates" className="grid h-10 w-10 flex-none place-items-center rounded-full bg-primary-soft text-primary transition hover:bg-primary hover:text-white active:scale-95">
+                <SlidersHorizontal size={17} />
+              </Link>
+            </form>
           )}
         </div>
       </section>

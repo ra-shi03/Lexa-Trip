@@ -91,9 +91,11 @@ export function useCurrentPlace(enabled = true) {
   // every Home visit: show the saved place now, refresh it in the background
   useEffect(() => { if (enabled) locate(); }, [enabled, locate]);
 
-  // "121, Badi Bhamori, Vijaynagar, Indore"; no street address → "Bandra West, Mumbai"; no area → "Mumbai, Maharashtra"
+  // "121, Badi Bhamori, Vijaynagar, Indore"; compact header label prefers "Area, City"
   const parts = !place ? [] : place.address ? [place.address] : place.area ? [place.area, place.city] : [place.city, place.state];
   const label = parts.filter((v, i, a) => v && a.indexOf(v) === i).join(', ');
+  const shortParts = !place ? [] : place.area && place.city ? [place.area, place.city] : place.city ? [place.city, place.state] : [place.address];
+  const shortLabel = shortParts.filter((v, i, a) => v && a.indexOf(v) === i).join(', ');
   const full = place ? [place.address || place.area, place.address ? '' : place.city, place.state].filter((v, i, a) => v && a.indexOf(v) === i).join(', ') : '';
-  return { label, full, status, refresh: () => locate({ force: true }) };
+  return { label, shortLabel, full, status, refresh: () => locate({ force: true }) };
 }
