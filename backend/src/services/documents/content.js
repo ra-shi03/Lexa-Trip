@@ -9,7 +9,8 @@ import { sellerLine } from '../company.service.js';
  */
 const money = (n) => `${n < 0 ? '- ' : ''}Rs ${new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Math.abs(Number(n) || 0))}`;
 const day = (d) => formatDay(d);
-const SOURCE = { app: 'App', web: 'Website', channel: 'Channel manager', admin: 'Admin' };
+// website and app bookings are both shown as the LexaTrip app (client's wording)
+const SOURCE = { app: 'LexaTrip app', web: 'LexaTrip app', channel: 'Channel manager', admin: 'Admin' };
 
 function cancellationText(b, policy = {}) {
   if (b.ratePlan?.refundable === false) return 'Non-refundable rate.';
