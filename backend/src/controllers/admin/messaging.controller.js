@@ -21,7 +21,7 @@ async function templates() {
 }
 
 // which of the booking messages WhatsApp can send today (the rest wait for voucher PDFs)
-const sample = { hotel: true };
+const sample = { hotel: true, commission: '0' };
 const rules = Object.entries(BOOKING_EVENTS).flatMap(([event, label]) => ROLES.map((role) => ({
   event, label, role, whatsapp: Boolean(whatsappMessage(event, role, sample)),
 })));

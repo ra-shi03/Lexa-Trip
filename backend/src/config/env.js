@@ -69,6 +69,8 @@ export const env = {
   messaging: {
     mode: process.env.NOTIFY_MODE === 'live' ? 'live' : 'test',
     retentionDays: num('NOTIFY_RETENTION_DAYS', 90),
+    /** Where the internet reaches this API, for voucher links (WhatsApp needs https) */
+    publicUrl: (process.env.PUBLIC_API_URL || process.env.SITE_URL || 'http://localhost:5001').replace(/\/$/, ''),
     bhash: {
       base: (process.env.BHASH_API_BASE || 'https://apiv2.bhashsms.com').replace(/\/$/, ''),
       apiKey: process.env.BHASH_API_KEY || '',

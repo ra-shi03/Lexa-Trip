@@ -28,7 +28,7 @@ const mailer = () => {
 
 export async function send({ to, payload }) {
   try {
-    const info = await mailer().sendMail({ from: env.smtp.from, replyTo: env.smtp.replyTo || undefined, to, subject: payload.subject, html: payload.html });
+    const info = await mailer().sendMail({ from: env.smtp.from, replyTo: env.smtp.replyTo || undefined, to, subject: payload.subject, html: payload.html, attachments: payload.attachments });
     return { ref: info.messageId };
   } catch (e) {
     let kind = 'unknown';

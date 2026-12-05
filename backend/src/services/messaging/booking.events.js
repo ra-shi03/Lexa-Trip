@@ -3,7 +3,8 @@ import Vendor from '../../models/Vendor.js';
 import { getSettings } from '../settings.service.js';
 import { sellerLine } from '../company.service.js';
 import { enqueue, mode, providers } from './messaging.service.js';
-import { bookingContext, whatsappMessage, emailMessage, ROLES } from './templates.js';
+import { bookingContext, vendorMoney, whatsappMessage, emailMessage, ROLES } from './templates.js';
+import Booking from '../../models/Booking.js';
 
 /**
  * Booking code only says what happened (`emitBookingEvent`); who is told, on which channel and in what words is
@@ -25,10 +26,12 @@ async function queueAll(event, booking) {
     vendor: { whatsapp: [vendor?.phone], email: [vendor?.email] },
     admin: { whatsapp: messaging.adminPhones || [], email: messaging.adminEmails || [] },
   };
+  const record = vendor && event === 'booking.confirmed' ? await Booking.findById(booking._id).select('+financials').lean() : null;
   const jobs = [];
   for (const role of ROLES) {
     if (role === 'vendor' && !vendor) continue;
-    const payload = { whatsapp: whatsappMessage(event, role, ctx), email: emailMessage(event, role, ctx, { seller: sellerLine(company) }) };
+    const own = role === 'vendor' ? { ...ctx, ...vendorMoney(record?.financials, booking.pricing?.totalAmount) } : ctx; // only the hotel's copy knows commission
+    const payload = { whatsapp: whatsappMessage(event, role, own), email: emailMessage(event, role, own, { seller: sellerLine(company) }) };
     for (const channel of ['whatsapp', 'email']) {
       if (!payload[channel] || ruleOff(settings, event, role, channel)) continue;
       for (const address of to[role][channel].filter(Boolean)) {

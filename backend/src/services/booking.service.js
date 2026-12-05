@@ -13,6 +13,7 @@ import { flightProvider } from './providers/flight/index.js';
 import { notify, sendEmail, bookingEmailHtml } from './notification/notification.service.js';
 import { sellerLine } from './company.service.js';
 import { emitBookingEvent, emailsGuest } from './messaging/booking.events.js';
+import { snapshotFinancials } from './documents/snapshot.js';
 import { ApiError } from '../utils/ApiError.js';
 import { randomCode, round2, toDay } from '../utils/helpers.js';
 
@@ -258,6 +259,7 @@ export async function confirmBooking(booking, { paid = true } = {}) {
   const email = booking.primaryGuest?.email;
   await notify({ recipientType: 'user', recipient: booking.user, title: `Booking ${booking.status === 'confirmed' ? 'confirmed' : 'received'} · ${booking.bookingCode}`, body: booking.type === 'hotel' ? `${booking.snapshot.propertyName}, ${booking.snapshot.city}` : `${booking.trip.from} → ${booking.trip.to}`, type: 'booking_confirmed', data: { bookingId: booking._id } });
   const event = booking.status === 'pending_approval' ? 'booking.pending' : 'booking.confirmed';
+  if (event === 'booking.confirmed') await snapshotFinancials(booking._id);
   emitBookingEvent(event, booking); // WhatsApp + email queue; not awaited on purpose
   if (email && !(await emailsGuest(event))) await sendEmail({ to: email, subject: `Your LexaTrip booking ${booking.bookingCode}`, html: bookingEmailHtml(booking, await emailFooter()) });
   if (booking.vendor) await notify({ recipientType: 'vendor', recipient: booking.vendor, title: `New booking ${booking.bookingCode}`, body: `${booking.snapshot.roomName} · ${booking.nights} night(s)${paid ? '' : ` · collect ₹${booking.pricing.totalAmount.toLocaleString('en-IN')} from the guest`}`, type: 'new_booking', data: { bookingId: booking._id } });

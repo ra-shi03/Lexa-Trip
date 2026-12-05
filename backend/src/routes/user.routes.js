@@ -6,6 +6,8 @@ import * as acc from '../controllers/user/account.controller.js';
 import * as bk from '../controllers/user/booking.controller.js';
 import * as pay from '../controllers/user/payment.controller.js';
 import { requireUser } from '../middlewares/auth.js';
+import { hideRevenue } from '../middlewares/permission.js';
+import { documentHandlers } from '../controllers/shared/documents.controller.js';
 import { reverseCity } from '../controllers/user/location.controller.js';
 import { validate } from '../middlewares/validate.js';
 import { avatarUpload } from '../middlewares/upload.js';
@@ -13,6 +15,7 @@ import { avatarUpload } from '../middlewares/upload.js';
 const r = Router();
 validateObjectIdParams(r);
 r.use(requireUser);
+r.use(hideRevenue);
 
 // Switched-off features (Admin → App features) refuse every call under their path
 r.use('/travellers', requireFeature('savedTravellers'));
@@ -48,6 +51,7 @@ r.post('/bookings/bus', notInMaintenance, requireFeature('buses'), validate(bk.s
 r.post('/bookings/flight', notInMaintenance, requireFeature('flights'), validate(bk.schemas.flight), bk.createFlight);
 r.get('/bookings', bk.myBookings);
 r.get('/bookings/:id', bk.bookingDetail);
+r.get('/bookings/:id/documents/:kind', documentHandlers('user').download);
 r.get('/bookings/:id/cancellation-preview', bk.cancellationPreview);
 r.patch('/bookings/:id/offer', notInMaintenance, validate(bk.schemas.changeOffer), bk.changeOffer);
 r.post('/bookings/:id/cancel', validate(bk.schemas.cancel), bk.cancel);

@@ -4,7 +4,7 @@ import { formatDay, formatDateTime } from '../../utils/clock.js';
  * What each booking event says to whom. WhatsApp names and the ORDER of `values` must match the text approved by
  * WhatsApp (docs/WHATSAPP-TEMPLATES.md). Never put commission or payout figures in anything sent to a customer.
  *
- * `pdf: true` = the approved template carries a voucher PDF; it is not sent until vouchers exist.
+ * `attach` = the voucher PDF that goes with it (stays only).
  */
 export const BOOKING_EVENTS = {
   'booking.pending': 'Booking waiting for confirmation',
@@ -23,8 +23,14 @@ const WHATSAPP = {
     admin: { name: 'lt_pending_admin', values: (c) => [c.code, c.property, c.guest, ...stay(c), c.total] },
   },
   'booking.confirmed': {
-    customer: { name: 'lt_confirmed_customer', pdf: true },
-    vendor: { name: 'lt_confirmed_vendor', pdf: true },
+    customer: { name: 'lt_confirmed_customer', attach: 'customer_voucher', values: (c) => [c.guest, c.code, c.property, ...stay(c), c.room, c.total, c.support] },
+    // `c.commission` exists only in the hotel's own context; without it there is nothing truthful to send
+    vendor: {
+      attach: 'vendor_voucher',
+      name: (c) => (c.payAtProperty ? 'lt_confirmed_vendor_pay_at_hotel' : 'lt_confirmed_vendor'),
+      values: (c) => [c.code, c.property, c.guest, ...stay(c), c.room, c.total, ...(c.payAtProperty ? [c.payable] : [c.commission, c.share])],
+      needs: 'commission',
+    },
     admin: { name: 'lt_confirmed_admin', values: (c) => [c.code, c.property, c.guest, ...stay(c), c.total, c.paymentType] },
   },
   'booking.rejected': {
@@ -45,8 +51,8 @@ const clean = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) |
 /** The approved WhatsApp message for a stay, or null when there is none to send */
 export function whatsappMessage(event, role, ctx) {
   const t = ctx.hotel ? WHATSAPP[event]?.[role] : null; // the approved texts are about stays only
-  if (!t || t.pdf) return null;
-  return { templateName: t.name, values: t.values(ctx).map(clean) };
+  if (!t || (t.needs && ctx[t.needs] === undefined)) return null;
+  return { templateName: typeof t.name === 'function' ? t.name(ctx) : t.name, values: t.values(ctx).map(clean), ...(t.attach ? { attach: t.attach } : {}) };
 }
 
 const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
@@ -73,6 +79,8 @@ const INTRO = {
   },
 };
 
+export const attachmentFor = (event, role, ctx) => (event === 'booking.confirmed' && ctx.hotel ? { customer: 'customer_voucher', vendor: 'vendor_voucher' }[role] : undefined);
+
 export function emailMessage(event, role, ctx, { seller = '' } = {}) {
   const ended = event === 'booking.rejected' || event === 'booking.cancelled';
   const rows = [
@@ -88,14 +96,22 @@ export function emailMessage(event, role, ctx, { seller = '' } = {}) {
     role !== 'vendor' && ended && ['Refund', ctx.refund],
     role === 'admin' && ended && ['Reason', ctx.reason],
   ].filter(Boolean);
+  const attach = attachmentFor(event, role, ctx);
   return {
+    ...(attach ? { attach } : {}),
     subject: `${TITLE[event]} · ${ctx.code}`,
     html: `<div style="font-family:Arial,sans-serif;color:#14213D"><h2 style="color:#F26B1D">${TITLE[event]}</h2>
 <p>${role === 'customer' ? `Hello ${esc(ctx.guest)}, ` : ''}${INTRO[role][event]}</p>
 <table cellpadding="4">${rows.map(([k, v]) => `<tr><td style="color:#5B6478">${k}</td><td><b>${esc(v)}</b></td></tr>`).join('')}</table>
+${attach ? '<p>Your voucher is attached.</p>' : ''}
 ${role === 'customer' ? `<p>For help, contact ${esc(ctx.support)}.</p>` : ''}${seller ? `<p style="font-size:12px;color:#5B6478">${esc(seller)}</p>` : ''}</div>`,
   };
 }
+
+/** The hotel's own figures, from the record made at confirmation */
+export const vendorMoney = (financials, total) => (financials?.resolvedAt
+  ? { commission: money(financials.commissionAmount), share: money(financials.vendorNetAmount), payable: money(Math.round((total - financials.vendorNetAmount) * 100) / 100) }
+  : {});
 
 const money = (n) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(Number(n) || 0);
 const day = (d) => (d ? formatDay(d, { day: 'numeric', month: 'short', year: 'numeric' }) : '-');

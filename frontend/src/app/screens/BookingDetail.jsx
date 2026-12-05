@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { VoucherSeller } from '@/components/pages/CompanyInfo';
 import { InvoicePrint } from '@/components/stay/InvoicePrint';
+import { DocumentButton, hasDocuments } from '@/components/stay/BookingDocuments';
 import { Link, useParams, useSearchParams, useNavigate } from 'react-router';
 import { Printer, MapPin, Calendar, Users, Phone, Mail, Bus, Plane, LifeBuoy, ArrowLeft, Star } from 'lucide-react';
 import { Container } from '../Container';
@@ -116,6 +117,7 @@ export default function BookingDetail() {
       </article>
 
       <div className="mt-5 flex flex-wrap gap-2 print:hidden">
+        {hasDocuments(b) && <DocumentButton url={`/me/bookings/${b._id}/documents/voucher`} filename={`Voucher-${b.bookingCode}.pdf`}>Download voucher</DocumentButton>}
         {['confirmed', 'checked_in', 'checked_out', 'completed', 'pending_approval'].includes(b.status) && <Button variant="outline" icon={Printer} onClick={printInvoice}>Download invoice</Button>}
         {feature('supportTickets') && <Button variant="outline" icon={LifeBuoy} to={`/account/support?booking=${b._id}`}>Get help</Button>}
         {canReview && <Button variant="outline" icon={Star} onClick={() => setRateOpen(true)}>Rate your stay</Button>}

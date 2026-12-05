@@ -146,7 +146,7 @@ export function MessagingSettings() {
                   <td>{WHO[r.role]}</td>
                   {['whatsapp', 'email'].map((channel) => {
                     const key = `${r.event}:${r.role}:${channel}`;
-                    if (channel === 'whatsapp' && !r.whatsapp) return <td key={channel} className="text-xs text-muted">Needs voucher PDF</td>;
+                    if (channel === 'whatsapp' && !r.whatsapp) return <td key={channel} className="text-xs text-muted">No template</td>;
                     const off = form.disabled || [];
                     return <td key={channel}><Checkbox label={<span className="sr-only">{`${r.label} to ${WHO[r.role]} by ${channel}`}</span>} checked={!off.includes(key)} onChange={(on) => set({ disabled: on ? off.filter((k) => k !== key) : [...off, key] })} /></td>;
                   })}

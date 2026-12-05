@@ -1,3 +1,4 @@
+import { signedDocument } from '../controllers/shared/documents.controller.js';
 import { requireFeature } from '../middlewares/features.js';
 import { Router } from 'express';
 import { aiLimiter, liveLimiter } from '../middlewares/security.js';
@@ -19,6 +20,7 @@ r.get('/brand/icon/:size.png', async (req, res) => {
 });
 r.get('/settings', pub.settings);
 r.get('/partner-terms', pub.partnerTerms);
+r.get('/documents/:documentId/:fileName', signedDocument); // signed, expiring links for the WhatsApp provider
 r.get('/live', liveLimiter, liveStream); // SSE: admin changes → website/app re-fetch without a refresh
 r.get('/home', pub.home);
 r.get('/categories', pub.categories);

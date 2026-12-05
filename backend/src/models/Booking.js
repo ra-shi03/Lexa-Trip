@@ -63,6 +63,11 @@ const bookingSchema = new mongoose.Schema(
     commission: { rate: Number, type: { type: String }, amount: Number }, // revenue field
     vendorPayoutAmount: Number, // revenue field
     payout: { type: mongoose.Schema.Types.ObjectId, ref: 'Payout' }, // revenue field
+    /** Commission and tax as agreed at confirmation (services/documents/snapshot.js). Loaded only with select('+financials') */
+    financials: {
+      type: new mongoose.Schema({ commissionPercent: Number, commissionType: String, commissionAmount: Number, vendorNetAmount: Number, taxAmount: Number, resolvedAt: Date }, { _id: false }),
+      select: false, // revenue field
+    },
 
     status: { type: String, enum: BOOKING_STATUS, default: 'pending_payment' },
     paymentStatus: { type: String, enum: PAYMENT_STATUS, default: 'pending' },

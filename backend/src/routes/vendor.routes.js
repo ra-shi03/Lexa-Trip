@@ -1,3 +1,4 @@
+import { documentHandlers } from '../controllers/shared/documents.controller.js';
 import { Router } from 'express';
 import { pushHandlers } from '../services/push.service.js';
 import { validateObjectIdParams } from '../middlewares/security.js';
@@ -10,6 +11,7 @@ import { uploadLimiter, placesLimiter } from '../middlewares/security.js';
 
 const r = Router();
 validateObjectIdParams(r);
+const docs = documentHandlers('vendor');
 const pm = propertyManager('vendor');
 r.use(requireVendor);
 
@@ -73,6 +75,8 @@ r.put('/deals/:dealId', pm.updateDeal);
 r.delete('/deals/:dealId', pm.removeDeal);
 r.get('/bookings', pm.bookings);
 r.get('/bookings/:bookingId', pm.booking);
+r.get('/bookings/:bookingId/documents/:kind', docs.download);
+r.get('/bookings/:bookingId/documents/:kind/versions', docs.versions);
 r.post('/bookings/:bookingId/action', pm.bookingAction);
 r.get('/earnings', v.earnings);
 r.post('/payouts/request', v.requestPayout);

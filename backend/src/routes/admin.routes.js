@@ -18,6 +18,7 @@ import * as people from '../controllers/admin/people.controller.js';
 import * as fin from '../controllers/admin/finance.controller.js';
 import * as sys from '../controllers/admin/system.controller.js';
 import * as messaging from '../controllers/admin/messaging.controller.js';
+import { documentHandlers } from '../controllers/shared/documents.controller.js';
 import seoRoutes from './seo.routes.js';
 import { publishAdminWrites } from '../services/live.service.js';
 
@@ -82,6 +83,8 @@ r.post('/properties/:id/channel-manager/sync', can('inventory'), pm.syncChannel)
 r.get('/bookings', can('bookings'), pm.bookings);
 r.get('/bookings/stats', can('bookings'), sys.bookingStats);
 r.get('/bookings/:bookingId', can('bookings'), pm.booking);
+r.get('/bookings/:bookingId/documents/:kind', can('bookings'), documentHandlers('admin').download);
+r.get('/bookings/:bookingId/documents/:kind/versions', can('bookings'), documentHandlers('admin').versions);
 r.post('/bookings/:bookingId/action', can('bookings'), pm.bookingAction);
 
 // ── Finance (master only — revenue permissions are never grantable to sub-admins) ──

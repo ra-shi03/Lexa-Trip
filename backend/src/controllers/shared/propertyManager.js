@@ -11,6 +11,7 @@ import { inventoryGrid, bulkUpdate, cloneInventory, updateRatePlanFromInventory,
 import { channelManager } from '../../services/channelManager/index.js';
 import { cancelBooking } from '../../services/booking.service.js';
 import { emitBookingEvent } from '../../services/messaging/booking.events.js';
+import { snapshotFinancials } from '../../services/documents/snapshot.js';
 import { notify } from '../../services/notification/notification.service.js';
 import { audit } from '../../services/audit.service.js';
 import { ok, created } from '../../utils/response.js';
@@ -556,7 +557,10 @@ export function propertyManager(mode) {
         default: throw ApiError.badRequest('Unknown action');
       }
       await b.save();
-      if (action === 'approve') emitBookingEvent('booking.confirmed', b);
+      if (action === 'approve') {
+        await snapshotFinancials(b._id);
+        emitBookingEvent('booking.confirmed', b);
+      }
       if (['approve', 'check_in', 'check_out', 'mark_paid'].includes(action)) {
         const title = action === 'mark_paid'
           ? `Payment received · ${b.bookingCode}`

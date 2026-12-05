@@ -33,6 +33,13 @@ export const stripRevenueForSubadmin = (req, res, next) => {
   next();
 };
 
+/** Guests never receive commission or payout figures, whatever a handler returns. */
+export const hideRevenue = (_req, res, next) => {
+  const json = res.json.bind(res);
+  res.json = (body) => json(scrub(body));
+  next();
+};
+
 function scrub(value) {
   if (Array.isArray(value)) return value.map(scrub);
   if (value && typeof value === 'object' && !(value instanceof Date)) {
