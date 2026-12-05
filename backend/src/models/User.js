@@ -1,5 +1,11 @@
 import mongoose from 'mongoose';
 
+/** Agreement to reminders and offers on one channel (booking messages do not need it) */
+const consentSchema = new mongoose.Schema(
+  { granted: { type: Boolean, default: false }, at: Date, source: { type: String, enum: ['signup', 'checkout', 'preferences', 'email_link'] } },
+  { _id: false },
+);
+
 const travellerSchema = new mongoose.Schema(
   {
     fullName: { type: String, required: true, trim: true },
@@ -27,6 +33,7 @@ const userSchema = new mongoose.Schema(
     wishlist: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Property' }],
     favouriteCities: [{ type: mongoose.Schema.Types.ObjectId, ref: 'City' }],
     status: { type: String, enum: ['active', 'blocked'], default: 'active' },
+    consent: { whatsapp: consentSchema, email: consentSchema },
     lastLoginAt: Date,
   },
   { timestamps: true },

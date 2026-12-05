@@ -15,6 +15,7 @@ const queueSchema = new mongoose.Schema(
     payload: { type: Object, required: true },
     status: { type: String, enum: ['queued', 'sending', 'sent', 'failed', 'skipped'], default: 'queued' },
     mode: { type: String, enum: ['test', 'live'] }, // test = nothing left the server
+    queuedLive: { type: Boolean, default: false }, // only these may ever be sent for real
     attempts: { type: Number, default: 0 },
     runAt: { type: Date, default: Date.now },
     lockedAt: Date,

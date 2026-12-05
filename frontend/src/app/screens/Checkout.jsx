@@ -15,6 +15,8 @@ import { Button, Img, Alert, ErrorState, Badge } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useApi } from '@/hooks/useApi';
 import { useAuth } from '@/context/AuthContext';
+import { useVisitReminder } from '@/hooks/useVisitReminder';
+import { ReminderConsent } from '@/components/account/ReminderConsent';
 import { useSettings } from '@/context/SettingsContext';
 import { useToast } from '@/context/ToastContext';
 import { CheckoutSkeleton } from '../Skeletons';
@@ -34,6 +36,7 @@ export default function Checkout() {
     propertyId: sp.get('propertyId'), roomTypeId: sp.get('roomTypeId'), ratePlanCode: sp.get('ratePlanCode'),
     checkIn: sp.get('checkIn'), checkOut: sp.get('checkOut'), rooms: Number(sp.get('rooms') || 1), adults: Number(sp.get('adults') || 2), children: Number(sp.get('children') || 0),
   }), [sp]);
+  useVisitReminder(input.propertyId, 'checkout', input);
 
   const [quote, setQuote] = useState(null);
   const [error, setError] = useState(null);
@@ -410,6 +413,7 @@ export default function Checkout() {
                 <textarea id="g-req" rows={2} maxLength={300} value={requests} onChange={(e) => setRequests(e.target.value)} placeholder="e.g. early check-in, high floor" className="input !h-auto py-3 text-base" />
                 <p className="mt-1 text-[13px] text-muted">Subject to availability at check-in.</p>
               </div>
+              <ReminderConsent compact source="checkout" />
             </div>
           </section>
 

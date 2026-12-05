@@ -63,10 +63,16 @@ async function authed(path, init = {}, again = true) {
   return r;
 }
 
+/** The provider returns at most 20 a page whatever size is asked for, so every page is read */
 export async function listTemplates() {
-  const r = await authed(`/customer/api/v1/template/getAllApiTemplates?businessCode=${encodeURIComponent(cfg().businessCode)}&page=1&pageSize=100`);
-  if (r.status !== 200 || !Array.isArray(r.body?.content)) throw new SendError(reason(r));
-  return r.body.content.map((t) => ({
+  const all = [];
+  for (let page = 1, pages = 1; page <= pages && page <= 25; page += 1) {
+    const r = await authed(`/customer/api/v1/template/getAllApiTemplates?businessCode=${encodeURIComponent(cfg().businessCode)}&page=${page}&pageSize=20`);
+    if (r.status !== 200 || !Array.isArray(r.body?.content)) throw new SendError(reason(r));
+    all.push(...r.body.content);
+    pages = r.body.pagination?.totalPages || 1;
+  }
+  return all.map((t) => ({
     code: t.templateCode, name: t.name, status: t.status, category: t.category, type: t.type, content: t.content,
     variables: new Set(String(t.content).match(/\{\{\d+\}\}/g)).size,
   }));

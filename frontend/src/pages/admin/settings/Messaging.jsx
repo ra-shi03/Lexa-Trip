@@ -9,6 +9,7 @@ import { useToast } from '../../../context/ToastContext';
 const TONE = { sent: 'success', failed: 'danger', queued: 'warning', sending: 'warning', skipped: 'neutral' };
 const WHO = { customer: 'Guest', vendor: 'Hotel', admin: 'LexaTrip team' };
 const TEMPLATE_TONE = { APPROVED: 'success', REJECTED: 'danger', PENDING: 'warning' };
+const HOURS = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: `${h % 12 || 12}:00 ${h < 12 ? 'AM' : 'PM'}` }));
 
 function ProviderCard({ icon: Icon, title, status, rows, settings, onToggle }) {
   return (
@@ -34,10 +35,12 @@ export function MessagingSettings() {
   const info = useApi(() => api.get('/admin/messaging'), []);
   const [filter, setFilter] = useState({ page: 1, channel: '', status: '' });
   const log = useApi(() => api.get('/admin/messaging/messages', filter), [filter.page, filter.channel, filter.status]);
+  const hooks = useApi(() => api.get('/admin/messaging/webhook-events'), []);
   const [form, setForm] = useState(null);
   const [saved, setSaved] = useState(null);
   const [test, setTest] = useState({ channel: 'whatsapp', to: '', templateCode: '' });
   const [confirm, setConfirm] = useState(false);
+  const [goLive, setGoLive] = useState(false);
   const [busy, setBusy] = useState('');
 
   useEffect(() => {
@@ -55,7 +58,7 @@ export function MessagingSettings() {
 
   if (info.error && !info.data) return <ErrorState error={info.error} onRetry={info.reload} />;
   if (!info.data || !form) return <PageLoader />;
-  const { mode, whatsapp, email, templates, templateError, retentionDays, rules } = info.data;
+  const { mode, whatsapp, email, templates, templateError, retentionDays, rules, testLocked } = info.data;
   const live = mode === 'live';
   const dirty = JSON.stringify(form) !== JSON.stringify(saved);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
@@ -69,6 +72,17 @@ export function MessagingSettings() {
       setSaved(data.messaging);
       toast.success('Settings saved');
     } catch (e) { toast.error(e); } finally { setBusy(''); }
+  };
+  // applies at once, on top of what is already saved: other unsaved edits on the page stay unsaved
+  const setTestMode = async (testMode) => {
+    setBusy('mode');
+    try {
+      const { data } = await api.put('/admin/settings/messaging', { ...saved, testMode });
+      setSaved(data.messaging);
+      set({ testMode: data.messaging.testMode });
+      await info.reload();
+      toast.success(testMode ? 'Test mode is on: nothing is sent' : 'Test mode is off: messages are now really sent');
+    } catch (e) { toast.error(e); } finally { setBusy(''); setGoLive(false); }
   };
   const sendTest = async () => {
     setBusy('test');
@@ -120,9 +134,20 @@ export function MessagingSettings() {
       />
 
       <Alert tone={live ? 'success' : 'warning'} title={live ? 'Live: messages are really sent' : 'Test mode: nothing is sent'} className="mb-4">
-        {live ? 'WhatsApp messages use your Bhash wallet balance.' : 'Messages are queued and recorded, but never leave the server. To send for real, set NOTIFY_MODE=live in the server’s .env and restart.'}
-        {' '}Until then, guests get the same booking email as before.
+        {live
+          ? 'Guests, hotels and your team get real WhatsApp messages and emails. WhatsApp uses your Bhash wallet balance.'
+          : 'Messages are queued and recorded, but never leave the server. Until test mode is off, guests get the same booking email as before.'}
       </Alert>
+
+      <section className="card card-pad mb-4">
+        <Toggle
+          label="Test mode"
+          description={testLocked ? 'Locked on by NOTIFY_MODE=test in this server’s .env.' : 'Switch off to send real messages. This applies at once.'}
+          checked={testLocked || form.testMode !== false}
+          disabled={testLocked || busy === 'mode'}
+          onChange={(on) => (on ? setTestMode(true) : setGoLive(true))}
+        />
+      </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
         <ProviderCard icon={MessageCircle} title="WhatsApp" status={whatsapp} settings={form.whatsapp} onToggle={(enabled) => set({ whatsapp: { enabled } })}
@@ -130,6 +155,20 @@ export function MessagingSettings() {
         <ProviderCard icon={Mail} title="Email" status={email} settings={form.email} onToggle={(enabled) => set({ email: { enabled } })}
           rows={[['Server', email.host], ['From', email.from], ['Reply to', email.replyTo]]} />
       </div>
+
+      <section className="card card-pad mt-4 space-y-4">
+        <Toggle
+          label="Remind guests who did not finish booking"
+          description="Only signed-in guests who agreed to reminders. At most one per guest, stay and day. This is a marketing message."
+          checked={form.abandoned.enabled}
+          onChange={(enabled) => set({ abandoned: { ...form.abandoned, enabled } })}
+        />
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Input label="Send after (minutes)" type="number" min={15} max={720} value={form.abandoned.delayMinutes} onChange={(e) => set({ abandoned: { ...form.abandoned, delayMinutes: e.target.value } })} />
+          <Select label="No reminders from" options={HOURS} value={String(form.abandoned.quietFrom)} onChange={(e) => set({ abandoned: { ...form.abandoned, quietFrom: Number(e.target.value) } })} />
+          <Select label="Until" options={HOURS} value={String(form.abandoned.quietTo)} onChange={(e) => set({ abandoned: { ...form.abandoned, quietTo: Number(e.target.value) } })} />
+        </div>
+      </section>
 
       <section className="card mt-4">
         <div className="border-b border-line px-5 py-4">
@@ -202,6 +241,28 @@ export function MessagingSettings() {
       </div>
       <DataTable columns={columns} rows={log.data} loading={log.loading} error={log.error} onRetry={log.reload} meta={log.meta} onPage={(page) => setFilter({ ...filter, page })} />
 
+      <section className="card card-pad mt-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="min-w-0 flex-1">
+            <h2 className="font-extrabold">What Bhash sent (webhook)</h2>
+            <p className="text-xs text-muted">The last 20 calls, exactly as received. Nothing is changed by them yet.</p>
+          </div>
+          <Button size="sm" variant="outline" icon={RefreshCw} onClick={hooks.reload}>Refresh</Button>
+        </div>
+        {hooks.data && !hooks.data.configured && <Alert tone="warning" className="mt-3" title="Webhook is off">Add BHASH_WEBHOOK_SECRET to this server’s .env and restart.</Alert>}
+        {hooks.data?.configured && !hooks.data.items.length && <p className="mt-3 text-sm text-muted">Nothing received yet.</p>}
+        <ul className="mt-3 space-y-2">
+          {hooks.data?.items.map((h) => (
+            <li key={h._id} className="rounded-brand border border-line p-3">
+              <p className="text-xs text-muted">{dateTime(h.createdAt)} · {h.method} · {h.contentType || 'no content type'}</p>
+              <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs">{h.body || h.query || '(empty)'}</pre>
+              <p className="mt-1 break-all text-xs text-muted">Headers: {h.headerNames.join(', ')}</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      <ConfirmDialog open={goLive} onClose={() => setGoLive(false)} onConfirm={() => setTestMode(false)} loading={busy === 'mode'} tone="primary" title="Send real messages?" confirmLabel="Turn off test mode" message="From now on, real guests, hotels and your team get WhatsApp messages and emails for bookings. WhatsApp messages cost money from your Bhash wallet." />
       <ConfirmDialog open={confirm} onClose={() => setConfirm(false)} onConfirm={sendTest} loading={busy === 'test'} tone="primary" title="Send a real message?" confirmLabel="Send" message={`This sends a real ${test.channel === 'email' ? 'email' : 'WhatsApp message'} to ${test.to}.`} />
     </div>
   );

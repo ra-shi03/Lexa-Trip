@@ -20,6 +20,8 @@ import vendorRoutes from './routes/vendor.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 import ssrRoutes from './routes/ssr.routes.js';
 import { webhook as paymentWebhook } from './controllers/user/payment.controller.js';
+import { whatsappWebhook } from './controllers/public/whatsappWebhook.controller.js';
+import { webhookLimiter } from './middlewares/security.js';
 import { channelManager } from './services/channelManager/index.js';
 import { UPLOAD_DIR } from './services/storage.service.js';
 import { formatDateTime } from './utils/clock.js';
@@ -84,6 +86,9 @@ export function createApp() {
     const dbUp = mongoose.connection.readyState === 1;
     res.status(dbUp ? 200 : 503).json({ success: dbUp, status: dbUp ? 'ok' : 'db_unavailable', pid: process.pid, uptime: Math.round(process.uptime()), time: new Date().toISOString() });
   });
+
+  // before the API router: callbacks arrive in bursts from one address, so they have their own limit
+  app.all('/api/v1/public/webhooks/whatsapp', webhookLimiter, express.text({ type: () => true, limit: '100kb' }), whatsappWebhook);
 
   // REST API v1 (shared by website + mobile app)
   const api = express.Router();

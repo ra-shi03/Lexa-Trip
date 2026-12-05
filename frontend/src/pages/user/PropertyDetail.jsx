@@ -9,6 +9,7 @@ import { Img, RatingPill, Badge, Button, PageLoader, ErrorState, Modal, Skeleton
 import { useApi } from '../../hooks/useApi';
 import { api } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
+import { useVisitReminder } from '../../hooks/useVisitReminder';
 import { useSettings } from '../../context/SettingsContext';
 import { useToast } from '../../context/ToastContext';
 import { PolicyPoints } from '../../components/stay/PolicyPoints';
@@ -25,6 +26,7 @@ export default function PropertyDetail() {
   const [gallery, setGallery] = useState(false);
   const { data, loading, error, reload } = useApi(() => api.get(`/public/properties/${slug}`), [slug], { live: ['content', 'inventory'] });
   const p = data?.property;
+  useVisitReminder(p?._id, 'viewed', q);
   const rateKey = `${p?._id}-${sp.toString()}`;
   const { data: rates, loading: ratesLoading } = useApi(() => api.get(`/public/properties/${p._id}/rates`, { checkIn: q.checkIn, checkOut: q.checkOut, rooms: q.rooms, adults: q.adults, children: q.children }), [rateKey], { enabled: Boolean(p?._id), live: ['content', 'inventory'] });
   const { data: summary } = useApi(() => api.get(`/public/ai/review-summary/${p._id}`), [p?._id], { enabled: Boolean(p?._id) && feature('aiReviewSummary') && (p?.rating?.count || 0) >= 3 });

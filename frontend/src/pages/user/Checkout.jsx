@@ -13,6 +13,8 @@ import { Input, Textarea, Button, Stepper, Img, Alert, PageLoader, ErrorState, B
 import { api } from '../../lib/api';
 import { useApi } from '../../hooks/useApi';
 import { useAuth } from '../../context/AuthContext';
+import { useVisitReminder } from '../../hooks/useVisitReminder';
+import { ReminderConsent } from '../../components/account/ReminderConsent';
 import { useSettings } from '../../context/SettingsContext';
 import { useToast } from '../../context/ToastContext';
 import { dateFull, plural, uid, money, cx } from '../../lib/format';
@@ -31,6 +33,7 @@ export default function Checkout() {
     propertyId: sp.get('propertyId'), roomTypeId: sp.get('roomTypeId'), ratePlanCode: sp.get('ratePlanCode'),
     checkIn: sp.get('checkIn'), checkOut: sp.get('checkOut'), rooms: Number(sp.get('rooms') || 1), adults: Number(sp.get('adults') || 2), children: Number(sp.get('children') || 0),
   }), [sp]);
+  useVisitReminder(input.propertyId, 'checkout', input);
 
   const [quote, setQuote] = useState(null);
   const [error, setError] = useState(null);
@@ -296,6 +299,7 @@ export default function Checkout() {
                   <Input label="Full name (as on ID)" required value={guest.name} error={errors.name} onChange={(e) => setGuest({ ...guest, name: e.target.value })} className="sm:col-span-2" />
                   <Input label="Email" type="email" required value={guest.email} error={errors.email} onChange={(e) => setGuest({ ...guest, email: e.target.value })} />
                   <Input label="Mobile number" inputMode="numeric" maxLength={10} required value={guest.phone} error={errors.phone} onChange={(e) => setGuest({ ...guest, phone: e.target.value.replace(/\D/g, '') })} />
+                  <ReminderConsent compact source="checkout" className="sm:col-span-2" />
                   <div className="sm:col-span-2">
                     <div className="mb-2 flex flex-wrap gap-1.5">
                       {REQUEST_CHIPS.map((c) => {

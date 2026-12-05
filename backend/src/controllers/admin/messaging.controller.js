@@ -1,4 +1,5 @@
 import { MessageJob } from '../../models/Messaging.js';
+import WebhookEvent from '../../models/WebhookEvent.js';
 import { enqueue, mode, providers } from '../../services/messaging/messaging.service.js';
 import { toE164, isEmail } from '../../services/messaging/recipients.js';
 import { EVENTS, hasWhatsapp } from '../../services/messaging/templates.js';
@@ -25,7 +26,8 @@ const rules = Object.entries(EVENTS).flatMap(([event, { label, roles }]) => role
 /** Status (masked), switches, team recipients and the provider's templates */
 export async function overview(_req, res) {
   ok(res, {
-    mode: mode(),
+    mode: await mode(),
+    testLocked: env.messaging.forceTest,
     retentionDays: env.messaging.retentionDays,
     whatsapp: whatsapp.status(),
     email: email.status(),
@@ -47,23 +49,30 @@ export async function messages(req, res) {
 /** One test message through the real queue and worker */
 export async function sendTest(req, res) {
   const { channel, to, templateCode } = req.body || {};
+  const live = (await mode()) === 'live';
   let payload;
   if (channel === 'whatsapp') {
     if (!toE164(to)) throw ApiError.badRequest('Enter a valid phone number');
     const t = (await templates()).templates.find((x) => x.code === templateCode);
     if (!t) throw ApiError.badRequest('Choose a template');
     if (t.category !== 'UTILITY' || t.type !== 'TEXT') throw ApiError.badRequest('Test with a text booking (utility) template');
-    if (mode() === 'live' && t.status !== 'APPROVED') throw ApiError.badRequest('WhatsApp has not approved this template yet');
+    if (live && t.status !== 'APPROVED') throw ApiError.badRequest('WhatsApp has not approved this template yet');
     payload = { templateCode: t.code, templateName: t.name, values: Array.from({ length: t.variables }, (_, i) => `TEST ${i + 1}`) };
   } else if (channel === 'email') {
     if (!isEmail(to)) throw ApiError.badRequest('Enter a valid email address');
     payload = { subject: 'LexaTrip test email', html: '<p>This is a test email from your LexaTrip admin panel. Email sending works.</p>' };
   } else throw ApiError.badRequest('Choose WhatsApp or email');
-  if (mode() === 'live' && !providers[channel].configured()) throw ApiError.badRequest(`${channel === 'email' ? 'Email' : 'WhatsApp'} is not set up on the server`);
+  if (live && !providers[channel].configured()) throw ApiError.badRequest(`${channel === 'email' ? 'Email' : 'WhatsApp'} is not set up on the server`);
   const job = await enqueue({ event: 'admin.test', channel, recipientType: 'admin', to, payload, test: true });
   if (!job) throw ApiError.badRequest('Could not queue the test message');
   audit(req, 'messaging.test', 'MessageJob', job._id, { channel });
-  created(res, { _id: job._id }, mode() === 'live' ? 'Test message queued — it goes out within a few seconds' : 'Queued in test mode — nothing will actually be sent');
+  created(res, { _id: job._id }, live ? 'Test message queued — it goes out within a few seconds' : 'Queued in test mode — nothing will actually be sent');
+}
+
+/** The latest calls Bhash made to our webhook, as received */
+export async function webhookEvents(_req, res) {
+  const items = await WebhookEvent.find({ provider: 'bhash' }).sort({ createdAt: -1 }).limit(20).select('method contentType query body headerNames createdAt').lean();
+  ok(res, { configured: env.messaging.bhash.webhookSecret.length >= 16, items });
 }
 
 /** Asks the provider what happened to a WhatsApp message (until delivery webhooks are connected) */

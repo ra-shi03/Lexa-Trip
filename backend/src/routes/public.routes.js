@@ -1,3 +1,4 @@
+import * as stopReminders from '../controllers/public/reminders.controller.js';
 import { signedDocument } from '../controllers/shared/documents.controller.js';
 import { requireFeature } from '../middlewares/features.js';
 import { Router } from 'express';
@@ -20,6 +21,8 @@ r.get('/brand/icon/:size.png', async (req, res) => {
 });
 r.get('/settings', pub.settings);
 r.get('/partner-terms', pub.partnerTerms);
+r.get('/reminders/stop', stopReminders.page); // links in reminder emails; only the button changes anything
+r.post('/reminders/stop', stopReminders.stop);
 r.get('/documents/:documentId/:fileName', signedDocument); // signed, expiring links for the WhatsApp provider
 r.get('/live', liveLimiter, liveStream); // SSE: admin changes → website/app re-fetch without a refresh
 r.get('/home', pub.home);

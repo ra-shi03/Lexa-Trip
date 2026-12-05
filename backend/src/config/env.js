@@ -31,6 +31,7 @@ export const env = {
     otpIpMax: num('RATE_LIMIT_OTP_IP_MAX', 30), // OTP requests per hour per IP
     otpWindowMin: num('RATE_LIMIT_OTP_WINDOW_MIN', 15),
     uploadMax: num('RATE_LIMIT_UPLOAD_MAX', 60), // uploads per 10 min
+    webhookMax: num('RATE_LIMIT_WEBHOOK_MAX', 600), // provider callbacks per window per IP: several per message sent
     aiMax: num('RATE_LIMIT_AI_MAX', 20), // AI calls per window
     placesMax: num('RATE_LIMIT_PLACES_MAX', 90), // address / city / pincode lookups per window (paid Google API)
     refreshMax: num('RATE_LIMIT_REFRESH_MAX', 60), // token refreshes per 15 min per IP
@@ -65,9 +66,9 @@ export const env = {
     replyTo: process.env.MAIL_REPLY_TO || '',
   },
 
-  /** WhatsApp + email queue (services/messaging). Nothing leaves the server unless NOTIFY_MODE=live */
+  /** WhatsApp + email queue (services/messaging). Test or live is the admin's switch; NOTIFY_MODE=test locks this server to test */
   messaging: {
-    mode: process.env.NOTIFY_MODE === 'live' ? 'live' : 'test',
+    forceTest: process.env.NOTIFY_MODE === 'test',
     retentionDays: num('NOTIFY_RETENTION_DAYS', 90),
     /** Where the internet reaches this API, for voucher links (WhatsApp needs https) */
     publicUrl: (process.env.PUBLIC_API_URL || process.env.SITE_URL || 'http://localhost:5001').replace(/\/$/, ''),
@@ -75,6 +76,8 @@ export const env = {
       base: (process.env.BHASH_API_BASE || 'https://apiv2.bhashsms.com').replace(/\/$/, ''),
       apiKey: process.env.BHASH_API_KEY || '',
       businessCode: process.env.BHASH_BUSINESS_CODE || '',
+      /** Part of the webhook address given to Bhash; the address is off while this is shorter than 16 characters */
+      webhookSecret: process.env.BHASH_WEBHOOK_SECRET || '',
     },
   },
 

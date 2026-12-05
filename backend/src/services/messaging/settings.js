@@ -16,9 +16,28 @@ function list(values, clean, label) {
   return out;
 }
 
+function whole(value, fallback, min, max, label) {
+  const n = value === undefined || value === '' ? fallback : Number(value);
+  if (!Number.isInteger(n) || n < min || n > max) throw ApiError.badRequest(`${label} must be a whole number from ${min} to ${max}`);
+  return n;
+}
+
+function cleanAbandoned(a = {}) {
+  const out = {
+    enabled: a.enabled === true,
+    delayMinutes: whole(a.delayMinutes, 45, 15, 720, 'Reminder delay (minutes)'),
+    quietFrom: whole(a.quietFrom, 21, 0, 23, 'Quiet hours start'),
+    quietTo: whole(a.quietTo, 9, 0, 23, 'Quiet hours end'),
+  };
+  if (out.quietFrom === out.quietTo) throw ApiError.badRequest('Quiet hours must start and end at different times');
+  return out;
+}
+
 export const cleanMessaging = (body = {}) => ({
+  testMode: body.testMode !== false, // only an explicit "off" ever sends for real
   whatsapp: { enabled: body.whatsapp?.enabled !== false },
   email: { enabled: body.email?.enabled !== false },
+  abandoned: cleanAbandoned(body.abandoned),
   disabled: [...new Set(Array.isArray(body.disabled) ? body.disabled : [])].filter((k) => RULES.has(k)),
   adminPhones: list(body.adminPhones, toE164, 'phone number'),
   adminEmails: list(body.adminEmails, (v) => (isEmail(v) ? v.toLowerCase() : null), 'email address'),

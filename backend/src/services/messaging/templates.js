@@ -24,6 +24,7 @@ export const EVENTS = {
   'channel.booking': { label: 'Channel manager booking', roles: PARTNERS },
   'channel.cancelled': { label: 'Channel manager cancellation', roles: PARTNERS },
   'channel.sync_failed': { label: 'Channel manager update failed', roles: PARTNERS },
+  'visit.abandoned': { label: 'Reminder: looked at a stay, did not book', roles: ['customer'] },
 };
 
 const stay = (c) => [c.checkIn, c.checkOut];
@@ -93,6 +94,10 @@ const WHATSAPP = {
   'channel.sync_failed': {
     vendor: { anyType: true, name: 'lt_sync_failed_vendor', values: (c) => [c.property, c.date] },
     admin: { anyType: true, name: 'lt_sync_failed_admin', values: (c) => [c.property, c.date, c.reason] },
+  },
+  // MARKETING category, unlike the others
+  'visit.abandoned': {
+    customer: { anyType: true, name: 'lt_visit_reminder', values: (c) => [c.guest, c.property] },
   },
 };
 
@@ -189,7 +194,20 @@ function detailRows(event, role, ctx) {
   ];
 }
 
+/** Marketing email: always carries its own way to stop */
+function reminderEmail(ctx, seller) {
+  return {
+    subject: `Still thinking about ${ctx.property}?`,
+    html: `<div style="font-family:Arial,sans-serif;color:#14213D"><h2 style="color:#F26B1D">Still thinking about ${esc(ctx.property)}?</h2>
+<p>Hello ${esc(ctx.guest)}, you were looking at this stay on LexaTrip and did not finish your booking. Rooms and prices can change.</p>
+<p><a href="${esc(ctx.link)}" style="background:#F26B1D;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none">View the stay</a></p>
+<p style="font-size:12px;color:#5B6478">You get this because you agreed to reminders and offers. <a href="${esc(ctx.stopLink)}">Stop these emails</a>.</p>
+${seller ? `<p style="font-size:12px;color:#5B6478">${esc(seller)}</p>` : ''}</div>`,
+  };
+}
+
 export function emailMessage(event, role, ctx, { seller = '' } = {}) {
+  if (event === 'visit.abandoned') return reminderEmail(ctx, seller);
   const intro = INTRO[role]?.[event];
   if (!intro) return null;
   const rows = detailRows(event, role, ctx).filter(Boolean);

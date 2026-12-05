@@ -26,6 +26,8 @@ r.use('/support', requireFeature('supportTickets'));
 r.delete('/account', acc.deleteAccount);
 r.put('/profile', validate(acc.schemas.profile), acc.updateProfile);
 r.post('/profile/avatar', uploadLimiter, avatarUpload.single('avatar'), acc.uploadAvatar);
+r.put('/consent', validate(acc.schemas.consent), acc.updateConsent);
+r.post('/visits', validate(acc.schemas.visit), acc.visit);
 r.get('/travellers', acc.listTravellers);
 r.post('/travellers', validate(acc.schemas.traveller), acc.addTraveller);
 r.put('/travellers/:id', validate(acc.schemas.traveller), acc.updateTraveller);

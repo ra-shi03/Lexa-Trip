@@ -2,6 +2,10 @@ import User from '../../models/User.js';
 import Vendor from '../../models/Vendor.js';
 import Booking from '../../models/Booking.js';
 import Property from '../../models/Property.js';
+import PropertyVisit from '../../models/PropertyVisit.js';
+import { MessageJob } from '../../models/Messaging.js';
+import { env } from '../../config/env.js';
+import { stopLink } from './reminderLinks.js';
 import { getSettings } from '../settings.service.js';
 import { sellerLine } from '../company.service.js';
 import { enqueue, mode, providers } from './messaging.service.js';
@@ -64,10 +68,36 @@ async function aboutBooking(event, booking) {
 
 const never = (label) => (e) => console.error('[messaging]', label, e.message);
 
+/** The guest booked: forget the "you did not finish" reminder, also one already waiting in the queue */
+async function dropReminders(userId, propertyId) {
+  if (!userId || !propertyId) return;
+  await PropertyVisit.updateMany({ user: userId, property: propertyId, status: 'waiting' }, { status: 'booked' });
+  await MessageJob.updateMany(
+    { dedupeKey: { $regex: `^visit\\.abandoned:${userId}:${propertyId}:` }, status: 'queued' },
+    { status: 'skipped', error: 'The guest has booked' },
+  );
+}
+
 /** Call after the booking is saved. Never throws. */
 export function emitBookingEvent(event, booking) {
   const copy = typeof booking.toObject === 'function' ? booking.toObject() : { ...booking }; // later edits don't change the message
+  if (['booking.pending', 'booking.confirmed'].includes(event)) {
+    dropReminders(copy.user?._id || copy.user, copy.property?._id || copy.property).catch(never('drop reminders'));
+  }
   return aboutBooking(event, copy).catch(never(`${event} ${copy.bookingCode}`));
+}
+
+/** Only on the channels the guest agreed to */
+export async function emitVisitReminder({ visit, user, property }) {
+  try {
+    const dates = visit.checkIn ? `?checkIn=${visit.checkIn}&checkOut=${visit.checkOut}` : '';
+    const ctx = { guest: user.name || 'Guest', property: property.name, link: `${env.siteUrl}/stay/${property.slug}${dates}`, stopLink: stopLink(user._id) };
+    await fanOut('visit.abandoned', {
+      contextFor: () => ctx,
+      customer: { phone: user.consent?.whatsapp?.granted && user.phone, email: user.consent?.email?.granted && user.email },
+      key: `${user._id}:${property._id}:${visit.day}`,
+    });
+  } catch (e) { never('visit.abandoned')(e); }
 }
 
 export async function emitPayoutEvent(payout) {
@@ -94,7 +124,7 @@ export async function emitSyncFailure(propertyId, reason) {
 export async function emailsGuest(event) {
   try {
     const settings = await getSettings();
-    return mode() === 'live' && providers.email.configured() && settings.messaging.email?.enabled !== false && !ruleOff(settings, event, 'customer', 'email');
+    return (await mode()) === 'live' && providers.email.configured() && settings.messaging.email?.enabled !== false && !ruleOff(settings, event, 'customer', 'email');
   } catch {
     return false;
   }

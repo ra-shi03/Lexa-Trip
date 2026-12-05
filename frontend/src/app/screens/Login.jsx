@@ -42,7 +42,7 @@ export default function Login() {
   const { auth, brand, feature } = useSettings();
   const cfg = { ...DEFAULTS, ...auth };
   const next = sp.get('next') || '/home';
-  const { user, login } = useAuth();
+  const { user, login, update } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
   const useWelcome = true; // the app always opens on the welcome screen
@@ -70,7 +70,7 @@ export default function Login() {
   const shown = useWelcome ? view : view === 'welcome' ? 'form' : view;
   const isSignup = mode === 'signup';
   const set = (k) => (e) => {
-    setForm({ ...form, [k]: k === 'phone' ? e.target.value.replace(/\D/g, '').slice(0, 10) : k === 'agree' ? e.target.checked : e.target.value });
+    setForm({ ...form, [k]: k === 'phone' ? e.target.value.replace(/\D/g, '').slice(0, 10) : k === 'agree' || k === 'reminders' ? e.target.checked : e.target.value });
     setFieldErr({ ...fieldErr, [k]: undefined }); setError('');
   };
   const go = (m) => { setMode(m); setView('form'); setError(''); setFieldErr({}); setOtp(''); };
@@ -103,6 +103,8 @@ export default function Login() {
       const { data } = await api.post('/auth/user/verify-otp', { phone: form.phone, otp: code, mode, ...(isSignup ? { name: form.name.trim(), email: form.email || undefined } : {}) });
       setDone(true); // success animation, then navigate
       login('user', data.token, data.user);
+      // optional choice made on the signup form; failing to save it must not disturb the new account
+      if (isSignup && form.reminders) api.put('/me/consent', { whatsapp: true, email: true, source: 'signup' }).then((r) => update('user', r.data)).catch(() => {});
       setTimeout(() => navigate(next, { replace: true }), 900);
     } catch (er) { setError(er.message); setOtp(''); } finally { setBusy(false); }
   };
@@ -204,6 +206,10 @@ export default function Login() {
                       <span>I agree to the <Link to="/legal/terms-and-conditions" onClick={keepDraft} className="font-semibold text-primary underline">Terms</Link> and <Link to="/legal/privacy-policy" onClick={keepDraft} className="font-semibold text-primary underline">Privacy Policy</Link>.</span>
                     </label>
                     {fieldErr.agree && <p className="field-error animate-fade-up">{fieldErr.agree}</p>}
+                    <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-sm text-muted">
+                      <input type="checkbox" checked={Boolean(form.reminders)} onChange={set('reminders')} className="mt-0.5 h-[18px] w-[18px] flex-none" />
+                      <span>Send me reminders and offers on WhatsApp and email (optional)</span>
+                    </label>
                   </div>
                 )}
                 {error && (

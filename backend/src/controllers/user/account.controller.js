@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import User from '../../models/User.js';
+import PropertyVisit from '../../models/PropertyVisit.js';
+import { recordVisit, setConsent } from '../../services/messaging/abandoned.js';
 import Booking from '../../models/Booking.js';
 import Property from '../../models/Property.js';
 import { Notification, Review, SupportTicket } from '../../models/Misc.js';
@@ -10,6 +12,8 @@ import { canReviewBooking } from '../../services/review.service.js';
 import { publish } from '../../services/live.service.js';
 
 export const schemas = {
+  consent: z.object({ whatsapp: z.boolean().optional(), email: z.boolean().optional(), source: z.enum(['signup', 'checkout', 'preferences']) }),
+  visit: z.object({ propertyId: z.string().regex(/^[a-f0-9]{24}$/), stage: z.enum(['viewed', 'checkout']), checkIn: z.string().max(10).optional(), checkOut: z.string().max(10).optional() }),
   profile: z.object({
     name: z.string().trim().min(2, 'Enter your full name').max(80).optional(),
     email: z.string().trim().toLowerCase().email('Enter a valid email').max(120).optional().or(z.literal('')),
@@ -45,6 +49,15 @@ export async function uploadAvatar(req, res) {
   req.user.avatar = req.file.url;
   await req.user.save();
   ok(res, req.user, undefined, 'Profile photo updated');
+}
+
+// ── Reminders and offers ──
+export async function updateConsent(req, res) {
+  const { source, ...choice } = req.body;
+  ok(res, await setConsent(req.user, choice, source), undefined, 'Preferences saved');
+}
+export async function visit(req, res) {
+  ok(res, { recorded: await recordVisit(req.user, req.body) });
 }
 
 // ── Saved travellers ──
@@ -154,7 +167,9 @@ export async function deleteAccount(req, res) {
   u.name = 'Deleted user';
   u.email = undefined; u.avatar = undefined; u.dob = undefined; u.gender = '';
   u.savedTravellers = []; u.wishlist = []; u.favouriteCities = [];
+  u.consent = undefined;
   u.status = 'blocked';
   await u.save();
+  await PropertyVisit.deleteMany({ user: u._id });
   ok(res, { deleted: true }, null, 'Account deleted');
 }

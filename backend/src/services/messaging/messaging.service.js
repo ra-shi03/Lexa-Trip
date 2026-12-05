@@ -5,6 +5,7 @@ import { getSettings } from '../settings.service.js';
 import * as whatsapp from './whatsapp.bhash.js';
 import * as email from './email.smtp.js';
 import { SendError } from './errors.js';
+import { isQuiet } from './quiet.js';
 import { currentDocument, signedUrl } from '../documents/documents.service.js';
 import { toE164, isEmail, maskRecipient } from './recipients.js';
 
@@ -18,8 +19,11 @@ const BACKOFF_MIN = [1, 5, 25];
 const STUCK_AFTER = 5 * 60_000;
 const BATCH = 20; // per run, which also caps the sending rate
 
-/** 'live' only when the server says so explicitly; anything else sends nothing outside */
-export const mode = () => env.messaging.mode;
+/** 'live' only when the admin has switched test mode off (and the server isn't locked to test). Read fresh: switching back must stop at once */
+export async function mode() {
+  if (env.messaging.forceTest) return 'test';
+  return (await getSettings({ fresh: true })).messaging.testMode === false ? 'live' : 'test';
+}
 
 const expiry = () => new Date(Date.now() + env.messaging.retentionDays * 86400000);
 
@@ -36,6 +40,8 @@ export async function enqueue({ event, channel, recipientType, to, payload, book
     return await MessageJob.create({
       dedupeKey: dedupeKey ? `${dedupeKey}:${channel}:${address}` : crypto.randomUUID(),
       event, channel, recipientType, to: address, payload, booking,
+      // what was queued during test mode stays a test, even if it is still waiting when real sending is switched on
+      queuedLive: (await mode()) === 'live',
       status: off ? 'skipped' : 'queued',
       error: off ? `${channel} messages are switched off` : undefined,
       expireAt: expiry(),
@@ -61,30 +67,36 @@ async function withAttachment(job, live) {
   return { ...payload, document: signedUrl(file) };
 }
 
-const log = (job, outcome, extra = {}) => MessageLog.create({
+const log = (job, mode, outcome, extra = {}) => MessageLog.create({
   job: job._id, event: job.event, channel: job.channel, to: maskRecipient(job.to),
-  attempt: job.attempts, outcome, mode: mode(), expireAt: expiry(), ...extra,
+  attempt: job.attempts, outcome, mode, expireAt: expiry(), ...extra,
 }).catch((e) => console.error('[messaging] log', e.message));
 
 async function deliver(job) {
-  const live = mode() === 'live';
+  // a reminder (or its retry) that reaches the quiet hours waits for them to end; booking messages go any time
+  if (job.event === 'visit.abandoned' && isQuiet((await getSettings()).messaging.abandoned)) {
+    await MessageJob.updateOne({ _id: job._id }, { status: 'queued', runAt: new Date(Date.now() + 15 * 60_000), $inc: { attempts: -1 }, $unset: { lockedAt: 1 } });
+    return;
+  }
+  const sendMode = job.queuedLive && (await mode()) === 'live' ? 'live' : 'test';
+  const live = sendMode === 'live';
   try {
     const provider = providers[job.channel];
     if (live && !provider.configured()) throw new SendError(`${job.channel} is not set up on the server`, 'permanent');
     const payload = await withAttachment(job, live);
     // test mode: everything is prepared, nothing is sent
     const result = live ? await provider.send({ to: job.to, payload }) : { ref: `test-${job._id}` };
-    await MessageJob.updateOne({ _id: job._id }, { status: 'sent', mode: mode(), sentAt: new Date(), providerRef: result.ref, $unset: { lockedAt: 1, error: 1 } });
-    await log(job, 'sent', { providerRef: result.ref });
+    await MessageJob.updateOne({ _id: job._id }, { status: 'sent', mode: sendMode, sentAt: new Date(), providerRef: result.ref, $unset: { lockedAt: 1, error: 1 } });
+    await log(job, sendMode, 'sent', { providerRef: result.ref });
   } catch (e) {
     const retry = e.kind === 'retry' && job.attempts < MAX_ATTEMPTS;
     const message = e.kind === 'unknown' ? `${e.message} — it may have been delivered, so it was not sent again` : e.message;
     await MessageJob.updateOne({ _id: job._id }, {
-      status: retry ? 'queued' : 'failed', mode: mode(), error: message,
+      status: retry ? 'queued' : 'failed', mode: sendMode, error: message,
       ...(retry ? { runAt: new Date(Date.now() + BACKOFF_MIN[job.attempts - 1] * 60_000) } : {}),
       $unset: { lockedAt: 1 },
     });
-    await log(job, retry ? 'retry' : 'failed', { error: message });
+    await log(job, sendMode, retry ? 'retry' : 'failed', { error: message });
   }
 }
 

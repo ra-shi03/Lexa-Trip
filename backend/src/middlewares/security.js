@@ -45,6 +45,7 @@ export const refreshLimiter = make({ windowMs: 15 * 60_000, limit: rl.refreshMax
 export const liveLimiter = make({ windowMs: win, limit: rl.liveMax, message: json('Too many live connections.') });
 /** Admin test messages: live ones cost money */
 export const messageTestLimiter = make({ windowMs: 10 * 60_000, limit: rl.messageTestMax, message: json('Too many test messages. Try again in a few minutes.') });
+export const webhookLimiter = make({ windowMs: win, limit: rl.webhookMax, message: json('Too many calls.') });
 export const aiLimiter = make({ windowMs: win, limit: rl.aiMax, message: json('Lexa AI is getting a lot of questions — please wait a moment.') });
 
 const ID_PARAMS = ['id', 'roomId', 'ruleId', 'bookingId', 'propertyId', 'docId', 'cityId', 'dealId'];

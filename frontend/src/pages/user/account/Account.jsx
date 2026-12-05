@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useNavigate, useSearchParams } from 'react-router';
 import { Briefcase, User, User as UserIcon, Users, Heart, Bell, LifeBuoy, LogOut, Plus, Trash2, Pencil, BedDouble, Bus, Plane, ChevronRight, Camera, Loader2, Smartphone, BadgeCheck, CheckCircle2, Cake, Mail, Lock } from 'lucide-react';
 import { PushToggle } from '../../../components/panel/PushToggle';
+import { ReminderConsent } from '../../../components/account/ReminderConsent';
 import { compressForUpload } from '../../../lib/compressImage';
 import { Container } from '../../../components/layout/UserLayout';
 import { PropertyCard } from '../../../components/stay/StayComponents';
@@ -171,6 +172,8 @@ export function Profile() {
         </div>
         <p className="field-hint">Your mobile number is your login. To change it, contact support.</p>
       </section>
+
+      <ReminderConsent className="mt-4" />
 
       {/* Shortcuts */}
       <section className="mt-4 grid grid-cols-3 gap-3">

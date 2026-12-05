@@ -202,10 +202,13 @@ export const DEFAULT_SETTINGS = {
   },
   /** WhatsApp + email messages — Admin → Developer → WhatsApp & email (master admin only, never public) */
   messaging: {
+    testMode: true, // nothing leaves the server until the master admin switches this off
     whatsapp: { enabled: true },
     email: { enabled: true },
     adminPhones: [], // who in the team gets the admin copies
     adminEmails: [],
     disabled: [], // booking messages switched off, as "event:role:channel"
+    // "looked but did not book" reminder: marketing, so off until the admin turns it on; hours are platform time
+    abandoned: { enabled: false, delayMinutes: 45, quietFrom: 21, quietTo: 9 },
   },
 };

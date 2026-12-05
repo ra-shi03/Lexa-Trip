@@ -367,6 +367,7 @@ export async function cancelBooking(booking, { by, reason, forceFullRefund = fal
     penaltyAmount: refund.penaltyAmount,
     refundStatus: refund.refundAmount > 0 ? 'approved' : 'none',
   };
+  const unpaid = booking.status === 'pending_payment'; // nobody was told about it, so nobody is told it ended
   booking.pushStatus('cancelled', by, reason);
 
   let refunded = false;
@@ -391,8 +392,9 @@ export async function cancelBooking(booking, { by, reason, forceFullRefund = fal
   if (booking.commission) booking.commission.amount = round2(((booking.commission.amount || 0) * (refund.penaltyAmount || 0)) / (booking.pricing.totalAmount || 1));
   booking.vendorPayoutAmount = booking.type === 'hotel' ? round2((refund.penaltyAmount || 0) - (booking.commission?.amount || 0)) : undefined;
   await booking.save();
-  if (by !== 'channel') emitBookingEvent(rejected ? 'booking.rejected' : 'booking.cancelled', booking);
-  else if (!replaced) emitBookingEvent('channel.cancelled', booking); // a changed channel booking is announced as the new one
+  if (by !== 'channel') {
+    if (!unpaid) emitBookingEvent(rejected ? 'booking.rejected' : 'booking.cancelled', booking);
+  } else if (!replaced) emitBookingEvent('channel.cancelled', booking); // a changed channel booking is announced as the new one
   if (refunded) emitBookingEvent('booking.refund', booking);
 
   await notify({ recipientType: 'user', recipient: booking.user, title: `Booking cancelled · ${booking.bookingCode}`, body: refund.refundAmount ? `Refund of ₹${refund.refundAmount} initiated` : 'No refund applicable as per policy', type: 'booking_cancelled', data: { bookingId: booking._id } });
