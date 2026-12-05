@@ -1,22 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import {
-  ChevronLeft, ChevronRight, ChevronDown, Calendar, Layers, Utensils, BedDouble,
-  IndianRupee, Search, RotateCcw, Lock, Ban, Check, Building2, Plug, X,
+  ChevronLeft, ChevronRight, ChevronDown, ChevronUp, Calendar, Layers, Utensils, BedDouble,
+  Search, RotateCcw, Lock, Ban, Check, Building2, Plug, X, Pencil, Download,
+  PlayCircle, RefreshCw, Users, LayoutGrid, List, Info,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useApi, useDebounce, useOutside } from '../../hooks/useApi';
 import { useSettings } from '../../context/SettingsContext';
 import { useToast } from '../../context/ToastContext';
-import { Button, Img, Skeleton, Alert, EmptyState } from '../ui';
-import { isoDate, addDays, money, cx } from '../../lib/format';
-import { CellEditModal, BulkUpdateModal, RestrictionsModal, StopSaleModal } from './InventoryModals';
+import { useAuth } from '../../context/AuthContext';
+import { Button, Img, Skeleton, Alert, EmptyState, Badge } from '../ui';
+import { isoDate, addDays, money, num, cx, timeAgo } from '../../lib/format';
+import { CellEditModal, BulkUpdateModal, RestrictionsModal, StopSaleModal, EditPlanModal } from './InventoryModals';
 
 const DAYS_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MEAL_LABELS = {
   EP: 'Room Only',
-  CP: 'Room + Breakfast',
+  CP: 'With Breakfast',
   MAP: 'Breakfast + Dinner',
   AP: 'All Meals',
 };
@@ -34,25 +36,56 @@ function monthOptions() {
 
 function formatColDate(iso) {
   const d = new Date(`${iso}T00:00:00Z`);
-  const day = DAYS_SHORT[d.getUTCDay()];
+  const dow = d.getUTCDay();
+  const day = DAYS_SHORT[dow];
   const dd = String(d.getUTCDate()).padStart(2, '0');
   const mon = MONTHS_SHORT[d.getUTCMonth()];
-  return { day, label: `${dd} ${mon}`, isWeekend: [0, 6].includes(d.getUTCDay()) };
+  const isFirstOfMonth = d.getUTCDate() === 1;
+  const isWeekend = dow === 0 || dow === 6;
+  return { day, dd, mon, label: `${dd} ${mon}`, isWeekend, isFirstOfMonth, dow };
+}
+
+function formatReadableDate(iso) {
+  const { dd, mon } = formatColDate(iso);
+  return `${dd} ${mon} ${iso.slice(0, 4)}`;
+}
+
+/** Date header color: blue = weekend-price nights (Sat & Sun), orange = weekdays, green = month start */
+function dateHeaderBg(col) {
+  if (col.isFirstOfMonth) return 'bg-[#15803d] text-white';
+  if (col.isWeekend) return 'bg-[#2541b2] text-white';
+  return 'bg-[#c25914] text-white';
+}
+
+/** Availability status bucket matching Legend: Available (>=10), Limited (1-9), Stop Sell (0) */
+function availabilityTone(avail, closed) {
+  if (closed || avail <= 0) return 'stop';
+  if (avail <= 9) return 'limited';
+  return 'available';
+}
+
+function hasCellRestriction(c) {
+  if (!c) return false;
+  return Boolean(c.closed || (c.blocked || 0) > 0 || c.cta || c.ctd || (c.minStay || 1) > 1 || (c.maxStay || 0) > 0);
 }
 
 /**
- * Rate & Availability Calendar (Room Category × Meal Plans × Dates):
- * - Inline cell editing for room & meal plan rates
- * - Clickable availability cells for stock, blocks, stop-sale & restrictions
- * - Multi-tab Bulk Update (Rates & Availability, Meal Plan Rates, Copy / Clone Dates)
- * - Dedicated Restrictions (Min/Max LOS, CTA, CTD) and Stop Sale controls
+ * Availability & Rates Calendar (Images 1–4 unified flow):
+ * - Compact view (Image 2): each room row shows availability pill + selected plan dropdown + Edit Plan pencil + inline rate
+ * - Expanded accordion view (Image 1 & 3): click chevron or "Expanded" toggle to reveal EP/CP/MAP/AP + Extra Person Charge rows
+ * - Edit Plan Modal (Image 4): click any plan's pencil icon to toggle Start (Active) / Stopped & Extra Person Charge
+ * - Real DB data + Channel Manager sync + Excel export + Bulk Update + Restrictions + Stop/Open Sell
  */
-export function InventoryGrid({ apiBase, propertyId }) {
+export function InventoryGrid({ apiBase, propertyId, property, onSynced }) {
   const { booking } = useSettings();
   const currency = booking?.currency || 'INR';
+  const { vendor } = useAuth();
+  // the server enforces this too; stock, stop sell and restrictions stay editable
+  const canPrice = apiBase !== '/vendor' || vendor?.permissions?.canEditPricing !== false;
   const todayIso = isoDate(new Date());
   const [from, setFrom] = useState(todayIso);
-  const days = 10;
+  const days = 14;
+
   const { data, loading, error, reload } = useApi(
     () => api.get(`${apiBase}/properties/${propertyId}/inventory`, { from, days }),
     [propertyId, from],
@@ -60,26 +93,36 @@ export function InventoryGrid({ apiBase, propertyId }) {
   );
   const toast = useToast();
 
-  // Filter bar state (Apply / Reset)
-  const [draftFilter, setDraftFilter] = useState({ roomId: 'all', mealPlan: 'all', currency });
-  const [filter, setFilter] = useState({ roomId: 'all', mealPlan: 'all', currency });
+  // Filter & view toolbar state
+  const [searchRoom, setSearchRoom] = useState('');
+  const [roomFilter, setRoomFilter] = useState('all');
+  const [mealFilter, setMealFilter] = useState('all');
+  const [sourceFilter, setSourceFilter] = useState('all');
+  const [expandAll, setExpandAll] = useState(false);
+  const [expandedRooms, setExpandedRooms] = useState({});
+  const [selectedPlanByRoom, setSelectedPlanByRoom] = useState({});
 
-  // Reset filters when property changes
+  // Reset per-property UI state when property changes
   useEffect(() => {
-    const init = { roomId: 'all', mealPlan: 'all', currency };
-    setDraftFilter(init);
-    setFilter(init);
-  }, [propertyId, currency]);
+    setSearchRoom('');
+    setRoomFilter('all');
+    setMealFilter('all');
+    setSourceFilter('all');
+    setExpandedRooms({});
+    setSelectedPlanByRoom({});
+  }, [propertyId]);
 
-  // Inline price editor state: { roomTypeId, date, planCode, isBasePlan, value }
+  // Inline editor state: { roomTypeId, date, kind: 'plan' | 'extra', planCode?, isBasePlan?, value, original }
   const [inline, setInline] = useState(null);
   const [savingCell, setSavingCell] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   // Modals
   const [cellModal, setCellModal] = useState(null);
+  const [editPlanModal, setEditPlanModal] = useState(null);
   const [bulkTab, setBulkTab] = useState(null); // 'rates' | 'plans' | 'clone' | null
   const [restrictionsOpen, setRestrictionsOpen] = useState(false);
-  const [stopSaleOpen, setStopSaleOpen] = useState(false);
+  const [stopSaleAction, setStopSaleAction] = useState(null); // 'close' | 'open' | null
 
   const months = useMemo(() => monthOptions(), []);
   const activeMonth = from.slice(0, 7);
@@ -87,16 +130,17 @@ export function InventoryGrid({ apiBase, propertyId }) {
 
   const rows = useMemo(() => {
     if (!data) return [];
+    const q = searchRoom.trim().toLowerCase();
     return data
-      .filter((r) => filter.roomId === 'all' || r.roomType._id === filter.roomId)
+      .filter((r) => (roomFilter === 'all' || r.roomType._id === roomFilter) && (!q || r.roomType.name.toLowerCase().includes(q)))
       .map((r) => {
         const plans = (r.roomType.ratePlans || []).filter(
-          (p) => filter.mealPlan === 'all' || p.mealPlan === filter.mealPlan,
+          (p) => mealFilter === 'all' || p.mealPlan === mealFilter,
         );
         return { ...r, visiblePlans: plans };
       })
-      .filter((r) => filter.mealPlan === 'all' || r.visiblePlans.length > 0);
-  }, [data, filter]);
+      .filter((r) => mealFilter === 'all' || r.visiblePlans.length > 0);
+  }, [data, roomFilter, mealFilter, searchRoom]);
 
   if (!propertyId) {
     return (
@@ -107,7 +151,7 @@ export function InventoryGrid({ apiBase, propertyId }) {
   }
   if (error) return <Alert tone="danger">{error.message}</Alert>;
 
-  const saveInlinePrice = async () => {
+  const saveInline = async () => {
     if (!inline || savingCell) return;
     const raw = inline.value.trim();
     const current = String(inline.original ?? '');
@@ -115,14 +159,25 @@ export function InventoryGrid({ apiBase, propertyId }) {
 
     setSavingCell(true);
     try {
-      if (inline.isBasePlan) {
+      if (inline.kind === 'extra') {
+        const val = raw === '' ? null : Math.max(0, Number(raw));
+        await api.put(`${apiBase}/properties/${propertyId}/inventory`, {
+          roomTypeIds: [inline.roomTypeId],
+          from: inline.date,
+          to: inline.date,
+          set: { extraPersonCharge: val },
+        });
+        toast.success(`Extra person charge updated for ${inline.date}`);
+      } else if (inline.isBasePlan) {
         const val = raw === '' ? null : Math.max(0, Number(raw));
         await api.put(`${apiBase}/properties/${propertyId}/inventory`, {
           roomTypeIds: [inline.roomTypeId],
           from: inline.date,
           to: inline.date,
           set: { price: val },
+          planPrices: { [inline.planCode]: null }, // typed or cleared, no older date price may override it
         });
+        toast.success(`Rate updated for ${inline.date}`);
       } else {
         const val = raw === '' ? null : Math.max(0, Number(raw));
         await api.put(`${apiBase}/properties/${propertyId}/inventory`, {
@@ -131,26 +186,24 @@ export function InventoryGrid({ apiBase, propertyId }) {
           to: inline.date,
           planPrices: { [inline.planCode]: val },
         });
+        toast.success(`Rate updated for ${inline.date}`);
       }
-      toast.success(`Rate updated for ${inline.date}`);
       setInline(null);
       reload();
+      onSynced?.();
     } catch (e) {
       toast.error(e);
+      setInline(null); // back to the saved value
     } finally {
       setSavingCell(false);
     }
   };
 
-  const applyFilters = (e) => {
-    e?.preventDefault();
-    setFilter(draftFilter);
-  };
-
   const resetFilters = () => {
-    const def = { roomId: 'all', mealPlan: 'all', currency };
-    setDraftFilter(def);
-    setFilter(def);
+    setSearchRoom('');
+    setRoomFilter('all');
+    setMealFilter('all');
+    setSourceFilter('all');
   };
 
   const handleMonthChange = (ym) => {
@@ -159,160 +212,267 @@ export function InventoryGrid({ apiBase, propertyId }) {
     setFrom(first < todayIso ? todayIso : first);
   };
 
+  const handleExport = async () => {
+    setExporting(true);
+    try {
+      const slug = (property?.name || 'inventory').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      await api.download(
+        `${apiBase}/properties/${propertyId}/inventory/export`,
+        { from, days, roomTypeId: roomFilter, mealPlan: mealFilter },
+        `lexatrip-inventory-${slug}-${from}.xlsx`,
+      );
+      toast.success('Excel calendar exported');
+    } catch (e) {
+      toast.error(e);
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const toggleExpandRoom = (id) => {
+    if (expandAll) {
+      setExpandAll(false);
+      const next = {};
+      (data || []).forEach((r) => {
+        if (r.roomType._id !== id) next[r.roomType._id] = true;
+      });
+      setExpandedRooms(next);
+    } else {
+      setExpandedRooms((prev) => ({ ...prev, [id]: !prev[id] }));
+    }
+  };
+
+  const toggleExpandAll = () => {
+    const next = !expandAll;
+    setExpandAll(next);
+    setExpandedRooms({});
+  };
+
+  const hasFilters = Boolean(searchRoom.trim() || roomFilter !== 'all' || mealFilter !== 'all' || sourceFilter !== 'all');
+
   return (
     <div className="space-y-4">
-      {/* Top Action Bar: Month navigator + Bulk Update CTA */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center rounded-brand border border-line bg-card p-1 shadow-xs">
-            <button
-              type="button"
-              aria-label="Previous 10 days"
-              onClick={() => setFrom(isoDate(addDays(from, -days)))}
-              className="grid h-8 w-8 place-items-center rounded-lg text-ink transition hover:bg-surface"
-            >
-              <ChevronLeft size={16} />
-            </button>
-            <div className="relative flex items-center gap-1.5 px-2">
-              <Calendar size={15} className="text-primary" />
-              <select
-                aria-label="Select month"
-                value={months.some((m) => m.value === activeMonth) ? activeMonth : ''}
-                onChange={(e) => handleMonthChange(e.target.value)}
-                className="cursor-pointer bg-transparent pr-5 text-sm font-extrabold text-ink outline-none"
-              >
-                {!months.some((m) => m.value === activeMonth) && (
-                  <option value="">{formatColDate(from).label.slice(3)} {from.slice(0, 4)}</option>
-                )}
-                {months.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
-              </select>
-            </div>
-            <button
-              type="button"
-              aria-label="Next 10 days"
-              onClick={() => setFrom(isoDate(addDays(from, days)))}
-              className="grid h-8 w-8 place-items-center rounded-lg text-ink transition hover:bg-surface"
-            >
-              <ChevronRight size={16} />
-            </button>
+      {/* Top Action Header (Images 1 & 2) */}
+      <div className="card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-extrabold text-ink">Availability &amp; Rates Calendar</h2>
+            <p className="text-xs text-muted">
+              Click any availability box for stock &amp; restrictions · Click any rate to edit inline · Click <Pencil size={11} className="inline" /> to toggle plan status or extra person charge
+            </p>
           </div>
-          {from !== todayIso && (
-            <Button variant="outline" size="sm" onClick={() => setFrom(todayIso)}>Today</Button>
-          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" icon={Layers} disabled={!data?.length} onClick={() => setBulkTab('rates')}>
+              Bulk Update
+            </Button>
+            <Button variant="outline" size="sm" icon={Ban} disabled={!data?.length} className="text-danger hover:border-danger" onClick={() => setStopSaleAction('close')}>
+              Stop Sell
+            </Button>
+            <Button variant="outline" size="sm" icon={PlayCircle} disabled={!data?.length} className="text-success hover:border-success" onClick={() => setStopSaleAction('open')}>
+              Open Sell
+            </Button>
+            <Button variant="outline" size="sm" icon={Lock} disabled={!data?.length} onClick={() => setRestrictionsOpen(true)}>
+              Restrictions
+            </Button>
+            <Button variant="outline" size="sm" icon={Download} loading={exporting} disabled={!data?.length} onClick={handleExport}>
+              Export (Excel)
+            </Button>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant="outline" size="sm" icon={Lock} disabled={!data?.length} onClick={() => setRestrictionsOpen(true)}>
-            Restrictions
-          </Button>
-          <Button variant="outline" size="sm" icon={Ban} disabled={!data?.length} className="text-danger hover:border-danger" onClick={() => setStopSaleOpen(true)}>
-            Stop Sale
-          </Button>
-          <Button size="sm" icon={Layers} disabled={!data?.length} onClick={() => setBulkTab('rates')}>
-            Bulk Update
-          </Button>
-        </div>
-      </div>
-
-      {/* Filter Bar */}
-      <form onSubmit={applyFilters} className="card grid items-end gap-3 p-4 md:grid-cols-[1fr_1fr_0.75fr_auto_auto]">
-        <div>
-          <label className="field-label">Room Category</label>
+        {/* Search & Filter Toolbar (Images 1, 2, 3) */}
+        <div className="grid items-center gap-2.5 border-t border-line pt-3 sm:grid-cols-2 lg:grid-cols-[1.2fr_1fr_1fr_0.9fr_auto_auto]">
           <div className="relative">
-            <BedDouble size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+            <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+            <input
+              type="text"
+              value={searchRoom}
+              onChange={(e) => setSearchRoom(e.target.value)}
+              placeholder="Search Room Name"
+              className="input h-10 !pl-9 !pr-8 text-sm"
+            />
+            {searchRoom && (
+              <button
+                type="button"
+                aria-label="Clear room search"
+                onClick={() => setSearchRoom('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted hover:text-ink"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          <div className="relative">
+            <BedDouble size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
             <select
+              aria-label="Select Rooms"
               className="input h-10 !pl-9 text-sm font-semibold"
-              value={draftFilter.roomId}
-              onChange={(e) => setDraftFilter({ ...draftFilter, roomId: e.target.value })}
+              value={roomFilter}
+              onChange={(e) => setRoomFilter(e.target.value)}
             >
-              <option value="all">All Room Categories</option>
+              <option value="all">All Room Types ({data?.length || 0})</option>
               {(data || []).map((r) => (
                 <option key={r.roomType._id} value={r.roomType._id}>{r.roomType.name}</option>
               ))}
             </select>
           </div>
-        </div>
 
-        <div>
-          <label className="field-label">Meal Plan (Rate Type)</label>
           <div className="relative">
-            <Utensils size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
+            <Utensils size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
             <select
+              aria-label="Select Plan"
               className="input h-10 !pl-9 text-sm font-semibold"
-              value={draftFilter.mealPlan}
-              onChange={(e) => setDraftFilter({ ...draftFilter, mealPlan: e.target.value })}
+              value={mealFilter}
+              onChange={(e) => setMealFilter(e.target.value)}
             >
-              <option value="all">All Meal Plans</option>
+              <option value="all">All Plans (EP/CP/MAP/AP)</option>
               <option value="EP">EP (Room Only)</option>
-              <option value="CP">CP (Room + Breakfast)</option>
+              <option value="CP">CP (With Breakfast)</option>
               <option value="MAP">MAP (Breakfast + Dinner)</option>
               <option value="AP">AP (All Meals)</option>
             </select>
           </div>
-        </div>
 
-        <div>
-          <label className="field-label">Currency</label>
-          <div className="relative">
-            <IndianRupee size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
-            <select
-              className="input h-10 !pl-8 text-sm font-semibold"
-              value={draftFilter.currency}
-              onChange={(e) => setDraftFilter({ ...draftFilter, currency: e.target.value })}
+          <select
+            aria-label="Select Source"
+            className="input h-10 text-sm font-semibold"
+            value={sourceFilter}
+            onChange={(e) => setSourceFilter(e.target.value)}
+            title="Highlight or filter cells updated from a specific source"
+          >
+            <option value="all">All Sources</option>
+            <option value="vendor">Direct (Vendor)</option>
+            <option value="channel">Channel Manager</option>
+            <option value="admin">Admin</option>
+            <option value="system">Default</option>
+          </select>
+
+          <div className="inline-flex h-10 items-center rounded-brand border border-line bg-surface px-1">
+            <button
+              type="button"
+              onClick={() => setFrom(isoDate(addDays(from, -7)))}
+              title="Previous 7 days"
+              className="grid h-8 w-8 place-items-center rounded-lg text-ink transition hover:bg-card"
             >
-              <option value={currency}>{currency} ({currency === 'INR' ? '₹' : currency})</option>
+              <ChevronLeft size={15} />
+            </button>
+            <select
+              aria-label="Jump to month"
+              value={months.some((m) => m.value === activeMonth) ? activeMonth : ''}
+              onChange={(e) => handleMonthChange(e.target.value)}
+              className="cursor-pointer bg-transparent px-1.5 text-xs font-extrabold text-ink outline-none"
+            >
+              {!months.some((m) => m.value === activeMonth) && (
+                <option value="">{formatColDate(from).mon} {from.slice(0, 4)}</option>
+              )}
+              {months.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
             </select>
+            <button
+              type="button"
+              onClick={() => setFrom(isoDate(addDays(from, 7)))}
+              title="Next 7 days"
+              className="grid h-8 w-8 place-items-center rounded-lg text-ink transition hover:bg-card"
+            >
+              <ChevronRight size={15} />
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            {from !== todayIso && (
+              <Button variant="outline" size="sm" className="h-10" onClick={() => setFrom(todayIso)}>Today</Button>
+            )}
+            <button
+              type="button"
+              onClick={toggleExpandAll}
+              title={expandAll ? 'Switch to Compact View (1 row per room)' : 'Expand all rooms & meal plans'}
+              className={cx(
+                'inline-flex h-10 items-center gap-1.5 rounded-brand border px-3 text-xs font-extrabold transition',
+                expandAll ? 'border-primary bg-primary-soft text-primary' : 'border-line bg-card text-ink hover:bg-surface',
+              )}
+            >
+              {expandAll ? <List size={15} /> : <LayoutGrid size={15} />}
+              {expandAll ? 'Expanded' : 'Compact'}
+            </button>
+            {hasFilters && (
+              <Button type="button" variant="ghost" size="sm" icon={RotateCcw} className="h-10" onClick={resetFilters}>
+                Reset
+              </Button>
+            )}
           </div>
         </div>
+      </div>
 
-        <Button type="submit" variant="secondary" size="sm" icon={Search} className="h-10 px-5">
-          Apply
-        </Button>
-        <Button type="button" variant="outline" size="sm" icon={RotateCcw} className="h-10 px-4" onClick={resetFilters}>
-          Reset
-        </Button>
-      </form>
+      {!canPrice && <Alert tone="warning">Price changes are turned off for your account. You can still update availability, stop sell and restrictions.</Alert>}
 
-      {/* Main Matrix Table: Room Category × Plans × Dates */}
+      {/* Main Calendar Table */}
       <div className="card overflow-hidden">
         {loading && !data ? (
-          <Skeleton className="m-4 h-64" />
+          <Skeleton className="m-4 h-72" />
         ) : !rows.length ? (
           <EmptyState
             icon={BedDouble}
             title={data?.length ? 'No matching rooms or meal plans' : 'No active rooms yet'}
-            text={data?.length ? 'Try resetting your Room Category or Meal Plan filter.' : 'Add room types and rate plans to this property before managing inventory and rates.'}
+            text={data?.length ? 'Try clearing your room search or plan filter.' : 'Create room types and rate plans in Properties before managing inventory and rates.'}
             action={data?.length
               ? <Button variant="outline" onClick={resetFilters}>Reset filters</Button>
               : <Button to={`${apiBase}/properties/${propertyId}?tab=rooms`}>Add room types</Button>}
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1040px] border-collapse text-sm">
+            <table className="w-full min-w-[1220px] border-collapse text-sm">
               <thead>
                 <tr className="border-b border-line bg-surface">
-                  <th className="sticky left-0 z-20 w-[210px] min-w-[200px] border-r border-line bg-surface px-4 py-3 text-left text-xs font-extrabold uppercase tracking-wide text-ink">
-                    Room Category
+                  {/* Dark Navy Date Picker Cell (Image 2 & 3) */}
+                  <th className="sticky left-0 z-20 w-[300px] min-w-[290px] border-r border-line bg-secondary p-2 text-left text-white">
+                    <div className="flex items-center justify-between gap-1.5">
+                      <button
+                        type="button"
+                        aria-label="Previous 14 days"
+                        onClick={() => setFrom(isoDate(addDays(from, -days)))}
+                        className="grid h-8 w-8 flex-none place-items-center rounded-lg text-white/80 transition hover:bg-white/10 hover:text-white"
+                      >
+                        <ChevronLeft size={16} />
+                      </button>
+
+                      <label className="relative flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-lg px-2 py-1.5 text-sm font-extrabold text-white transition hover:bg-white/10">
+                        <span>{formatReadableDate(from)}</span>
+                        <Calendar size={15} className="text-white/80" />
+                        <input
+                          type="date"
+                          aria-label="Pick start date"
+                          value={from}
+                          onChange={(e) => e.target.value && setFrom(e.target.value)}
+                          className="absolute inset-0 cursor-pointer opacity-0"
+                        />
+                      </label>
+
+                      <button
+                        type="button"
+                        aria-label="Next 14 days"
+                        onClick={() => setFrom(isoDate(addDays(from, days)))}
+                        className="grid h-8 w-8 flex-none place-items-center rounded-lg text-white/80 transition hover:bg-white/10 hover:text-white"
+                      >
+                        <ChevronRight size={16} />
+                      </button>
+                    </div>
                   </th>
-                  <th className="w-[180px] min-w-[170px] border-r border-line bg-surface px-3 py-3 text-left text-xs font-extrabold uppercase tracking-wide text-ink">
-                    Plan
-                  </th>
+
+                  {/* 14 Color-Coded Day Columns */}
                   {dates.map((d) => {
                     const col = formatColDate(d);
                     return (
                       <th
                         key={d}
                         className={cx(
-                          'min-w-[88px] border-r border-line/70 px-2 py-2.5 text-center last:border-r-0',
-                          col.isWeekend && 'bg-danger/[0.06]',
+                          'min-w-[66px] border-r border-white/20 px-1.5 py-2 text-center last:border-r-0',
+                          dateHeaderBg(col),
                         )}
                       >
-                        <span className={cx('block text-[11px] font-bold', col.isWeekend ? 'text-danger' : 'text-muted')}>
-                          {col.day}
-                        </span>
-                        <span className={cx('block text-xs font-extrabold', col.isWeekend ? 'text-danger' : 'text-ink')}>
-                          {col.label}
-                        </span>
+                        <span className="block text-[10px] font-semibold uppercase tracking-wide opacity-90">{col.day}</span>
+                        <span className="block text-sm font-extrabold leading-tight">{col.dd}</span>
+                        <span className="block text-[10px] font-bold opacity-90">{col.mon}</span>
                       </th>
                     );
                   })}
@@ -323,22 +483,38 @@ export function InventoryGrid({ apiBase, propertyId }) {
                 {rows.map((row) => {
                   const rt = row.roomType;
                   const plans = row.visiblePlans;
-                  const rowSpan = plans.length + 1;
+                  const isExpanded = expandAll || Boolean(expandedRooms[rt._id]);
+
+                  // Pick active compact plan: user per-room choice → mealFilter match → first active plan
+                  const pickedCode = selectedPlanByRoom[rt._id];
+                  const compactPlan =
+                    plans.find((p) => p.code === pickedCode) ||
+                    (mealFilter !== 'all' && plans.find((p) => p.mealPlan === mealFilter)) ||
+                    plans.find((p) => p.isActive !== false) ||
+                    plans[0];
+
                   return (
-                    <RoomBlock
+                    <RoomRowGroup
                       key={rt._id}
                       roomType={rt}
                       plans={plans}
-                      rowSpan={rowSpan}
+                      compactPlan={compactPlan}
+                      isExpanded={isExpanded}
+                      onToggleExpand={() => toggleExpandRoom(rt._id)}
+                      onSelectCompactPlan={(code) => setSelectedPlanByRoom((prev) => ({ ...prev, [rt._id]: code }))}
                       cells={row.cells}
                       dates={dates}
+                      currency={currency}
+                      canPrice={canPrice}
+                      sourceFilter={sourceFilter}
                       inline={inline}
                       savingCell={savingCell}
                       onStartInline={setInline}
                       onChangeInline={(val) => setInline((prev) => (prev ? { ...prev, value: val } : null))}
-                      onCommitInline={saveInlinePrice}
+                      onCommitInline={saveInline}
                       onCancelInline={() => setInline(null)}
                       onOpenCell={(d, cell) => setCellModal({ roomType: rt, date: d, cell })}
+                      onEditPlan={(plan) => setEditPlanModal({ roomType: rt, plan })}
                     />
                   );
                 })}
@@ -348,19 +524,36 @@ export function InventoryGrid({ apiBase, propertyId }) {
         )}
       </div>
 
-      {/* Helpful legend strip */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-muted">
+      {/* Status Legend Strip (Images 2 & 3) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-brand border border-line bg-card px-4 py-2.5 text-xs text-muted">
         <div className="flex flex-wrap items-center gap-4">
-          <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-success/25" />Available (&gt;2)</span>
-          <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-warning/30" />Low stock (1–2)</span>
-          <span className="inline-flex items-center gap-1.5"><span className="h-3 w-3 rounded bg-danger/25" />Stop Sale / Sold out</span>
-          <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-primary" />Date rate override</span>
+          <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+            <span className="h-3.5 w-3.5 rounded border border-success/40 bg-success/15" />
+            Available (&ge; 10)
+          </span>
+          <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+            <span className="h-3.5 w-3.5 rounded border border-warning/50 bg-warning/20" />
+            Limited (1 – 9)
+          </span>
+          <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+            <span className="h-3.5 w-3.5 rounded border border-danger/40 bg-danger/15" />
+            Stop Sell (0)
+          </span>
+          <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+            <span className="relative h-3.5 w-3.5 overflow-hidden rounded border border-warning/60 bg-warning/20">
+              <span className="absolute right-0 top-0 h-0 w-0 border-l-[7px] border-t-[7px] border-l-transparent border-t-amber-600" />
+            </span>
+            Closed / Blocked / Restricted
+          </span>
         </div>
-        <p>Click any price box to edit inline · Click any Availability pill for stock, stop-sale &amp; restrictions.</p>
+        <p className="inline-flex items-center gap-1.5 text-[11px] font-medium">
+          <Info size={13} className="text-primary" />
+          Rates are in {currency} per room per night · Click availability for stock/restrictions · Click price to edit inline
+        </p>
       </div>
 
-      {/* Bottom 4 Feature / Quick-Action Cards (matching client reference) */}
-      <div className="grid gap-4 pt-2 sm:grid-cols-2 xl:grid-cols-4">
+      {/* Bottom 4 Feature / Quick-Action Cards (existing business logic preserved) */}
+      <div className="grid gap-4 pt-1 sm:grid-cols-2 xl:grid-cols-4">
         <FeatureCard
           icon={Utensils}
           title="Meal Plan (Rate Type) – Codes"
@@ -405,37 +598,49 @@ export function InventoryGrid({ apiBase, propertyId }) {
           tone="danger"
           title="Stop Sale"
           items={[
-            { label: 'Block Sales for Selected Dates', onClick: () => (data?.length ? setStopSaleOpen(true) : toast.info('Add at least one active room type first')) },
-            { label: 'Room Category Wise Stop Sale', onClick: () => (data?.length ? setStopSaleOpen(true) : toast.info('Add at least one active room type first')) },
-            { label: 'Full Property Stop Sale', onClick: () => (data?.length ? setStopSaleOpen(true) : toast.info('Add at least one active room type first')) },
-            { label: 'Re-open Anytime', onClick: () => (data?.length ? setStopSaleOpen(true) : toast.info('Add at least one active room type first')) },
+            { label: 'Block Sales for Selected Dates', onClick: () => (data?.length ? setStopSaleAction('close') : toast.info('Add at least one active room type first')) },
+            { label: 'Room Category Wise Stop Sale', onClick: () => (data?.length ? setStopSaleAction('close') : toast.info('Add at least one active room type first')) },
+            { label: 'Full Property Stop Sale', onClick: () => (data?.length ? setStopSaleAction('close') : toast.info('Add at least one active room type first')) },
+            { label: 'Re-open Anytime', onClick: () => (data?.length ? setStopSaleAction('open') : toast.info('Add at least one active room type first')) },
           ]}
-          onAction={() => (data?.length ? setStopSaleOpen(true) : toast.info('Add at least one active room type first'))}
+          onAction={() => (data?.length ? setStopSaleAction('close') : toast.info('Add at least one active room type first'))}
           actionLabel="Stop Sale Control"
         />
       </div>
 
       {/* Modals */}
       <CellEditModal
+        canPrice={canPrice}
         key={cellModal ? `${cellModal.roomType._id}-${cellModal.date}` : 'closed'}
         state={cellModal}
         apiBase={apiBase}
         propertyId={propertyId}
         onClose={() => setCellModal(null)}
-        onSaved={() => { setCellModal(null); reload(); }}
+        onSaved={() => { setCellModal(null); reload(); onSynced?.(); }}
+      />
+
+      <EditPlanModal
+        canPrice={canPrice}
+        key={editPlanModal ? `${editPlanModal.roomType._id}-${editPlanModal.plan.code}` : 'plan-closed'}
+        state={editPlanModal}
+        apiBase={apiBase}
+        propertyId={propertyId}
+        onClose={() => setEditPlanModal(null)}
+        onSaved={() => { setEditPlanModal(null); reload(); onSynced?.(); }}
       />
 
       {bulkTab && (
         <BulkUpdateModal
+          canPrice={canPrice}
           open
           initialTab={bulkTab}
           rooms={data || []}
-          defaultRoomIds={filter.roomId !== 'all' ? [filter.roomId] : undefined}
-          defaultFrom={from}
+          defaultRoomIds={roomFilter !== 'all' ? [roomFilter] : undefined}
+          defaultFrom={from < todayIso ? todayIso : from}
           apiBase={apiBase}
           propertyId={propertyId}
           onClose={() => setBulkTab(null)}
-          onSaved={() => { setBulkTab(null); reload(); }}
+          onSaved={() => { setBulkTab(null); reload(); onSynced?.(); }}
         />
       )}
 
@@ -443,37 +648,44 @@ export function InventoryGrid({ apiBase, propertyId }) {
         <RestrictionsModal
           open
           rooms={data || []}
-          defaultRoomIds={filter.roomId !== 'all' ? [filter.roomId] : undefined}
-          defaultFrom={from}
+          defaultRoomIds={roomFilter !== 'all' ? [roomFilter] : undefined}
+          defaultFrom={from < todayIso ? todayIso : from}
           apiBase={apiBase}
           propertyId={propertyId}
           onClose={() => setRestrictionsOpen(false)}
-          onSaved={() => { setRestrictionsOpen(false); reload(); }}
+          onSaved={() => { setRestrictionsOpen(false); reload(); onSynced?.(); }}
         />
       )}
 
-      {stopSaleOpen && (
+      {stopSaleAction && (
         <StopSaleModal
           open
+          initialAction={stopSaleAction}
           rooms={data || []}
-          defaultRoomIds={filter.roomId !== 'all' ? [filter.roomId] : undefined}
-          defaultFrom={from}
+          defaultRoomIds={roomFilter !== 'all' ? [roomFilter] : undefined}
+          defaultFrom={from < todayIso ? todayIso : from}
           apiBase={apiBase}
           propertyId={propertyId}
-          onClose={() => setStopSaleOpen(false)}
-          onSaved={() => { setStopSaleOpen(false); reload(); }}
+          onClose={() => setStopSaleAction(null)}
+          onSaved={() => { setStopSaleAction(null); reload(); onSynced?.(); }}
         />
       )}
     </div>
   );
 }
 
-function RoomBlock({
+function RoomRowGroup({
   roomType: rt,
   plans,
-  rowSpan,
+  compactPlan,
+  isExpanded,
+  onToggleExpand,
+  onSelectCompactPlan,
   cells,
   dates,
+  currency,
+  canPrice,
+  sourceFilter,
   inline,
   savingCell,
   onStartInline,
@@ -481,109 +693,312 @@ function RoomBlock({
   onCommitInline,
   onCancelInline,
   onOpenCell,
+  onEditPlan,
 }) {
   const cellMap = useMemo(() => new Map(cells.map((c) => [c.date, c])), [cells]);
+  const todayIso = isoDate(new Date()); // past nights are read-only
+
+  const computePlanRate = (c, plan) => {
+    const isBasePlan = (plan.mealPlan || 'EP') === 'EP' && (plan.priceAdjustment || 0) === 0;
+    const hasPlanOverride = c?.planPrices?.[plan.code] !== undefined && c?.planPrices?.[plan.code] !== null;
+    const baseVal = c?.effectiveBasePrice ?? rt.basePrice ?? 0;
+    const val = hasPlanOverride ? Number(c.planPrices[plan.code]) : Math.max(0, baseVal + (plan.priceAdjustment || 0));
+    const hasBaseOverride = isBasePlan && c?.price !== null && c?.price !== undefined;
+    return { val, isBasePlan, isOverridden: hasPlanOverride || hasBaseOverride };
+  };
+
+  const renderAvailabilityButton = (d, c, compact = false) => {
+    const avail = c ? c.available : rt.totalRooms;
+    const closed = Boolean(c?.closed);
+    const tone = availabilityTone(avail, closed);
+    const restricted = hasCellRestriction(c);
+    const sourceMatch = sourceFilter === 'all' || (c?.source || 'system') === sourceFilter;
+    const tags = [
+      c?.minStay > 1 && `Min ${c.minStay}`,
+      c?.maxStay > 0 && `Max ${c.maxStay}`,
+      c?.cta && 'CTA',
+      c?.ctd && 'CTD',
+    ].filter(Boolean);
+
+    return (
+      <button
+        type="button"
+        disabled={d < todayIso}
+        onClick={() => onOpenCell(d, c)}
+        title={d < todayIso ? 'Past date — read only' : c
+          ? `Total ${c.total} · Booked ${c.booked} · Blocked ${c.blocked}${closed ? ' · STOP SALE' : ''}${tags.length ? ` · ${tags.join(', ')}` : ''} · Source: ${c.source || 'system'}`
+          : 'Click to edit stock & restrictions'}
+        className={cx(
+          'relative flex w-full items-center justify-center overflow-hidden rounded-md border text-center transition hover:ring-2 hover:ring-primary/40 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:ring-0',
+          compact ? 'h-7 px-1' : 'h-8 px-1',
+          tone === 'stop'
+            ? 'border-danger/35 bg-danger/15 text-danger'
+            : tone === 'limited'
+              ? 'border-warning/40 bg-warning/20 text-amber-800'
+              : 'border-success/35 bg-success/15 text-success',
+          !sourceMatch && 'opacity-35',
+        )}
+      >
+        <span className="text-xs font-extrabold tabular-nums">
+          {closed ? 0 : avail}
+        </span>
+        {restricted && (
+          <span
+            aria-hidden
+            className="pointer-events-none absolute right-0 top-0 h-0 w-0 border-l-[8px] border-t-[8px] border-l-transparent border-t-amber-600"
+          />
+        )}
+      </button>
+    );
+  };
+
+  const renderRateCell = (d, c, plan, compact = false) => {
+    const { val, isBasePlan, isOverridden } = computePlanRate(c, plan);
+    const closed = Boolean(c?.closed);
+    const editing = inline?.kind === 'plan' && inline?.roomTypeId === rt._id && inline?.date === d && inline?.planCode === plan.code;
+    const sourceMatch = sourceFilter === 'all' || (c?.source || 'system') === sourceFilter;
+    const planStopped = plan.isActive === false;
+
+    if (editing) {
+      return (
+        <input
+          autoFocus
+          type="number"
+          min={1}
+          disabled={savingCell}
+          value={inline.value}
+          onChange={(e) => onChangeInline(e.target.value)}
+          onBlur={onCommitInline}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+            if (e.key === 'Escape') onCancelInline();
+          }}
+          className={cx(
+            'w-full rounded-md border-2 border-primary bg-card px-1 text-center text-xs font-extrabold text-ink outline-none tabular-nums',
+            compact ? 'h-7' : 'h-8',
+          )}
+        />
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        disabled={!canPrice || d < todayIso}
+        onClick={() => onStartInline({
+          kind: 'plan',
+          roomTypeId: rt._id,
+          date: d,
+          planCode: plan.code,
+          isBasePlan,
+          value: String(Math.round(val)),
+          original: Math.round(val),
+        })}
+        title={d < todayIso ? 'Past date — read only' : !canPrice ? 'Price changes are turned off for your account' : closed ? 'Stop Sell active — click to edit rate' : `${plan.code} · Click to edit rate`}
+        className={cx(
+          'relative flex w-full items-center justify-center rounded-md border px-1 text-xs font-bold tabular-nums transition hover:border-primary hover:bg-primary-soft/35',
+          d < todayIso && 'pointer-events-none opacity-40',
+          compact ? 'h-7' : 'h-8',
+          planStopped
+            ? 'border-line bg-surface text-muted line-through opacity-65'
+            : closed
+              ? 'border-danger/30 bg-danger/5 text-muted line-through'
+              : isOverridden
+                ? 'border-primary/50 bg-primary-soft/30 text-primary'
+                : 'border-line bg-card text-ink',
+          !sourceMatch && 'opacity-35',
+        )}
+      >
+        {num(Math.round(val))}
+      </button>
+    );
+  };
+
+  // ────────── COMPACT MODE (Image 2) ──────────
+  if (!isExpanded && compactPlan) {
+    return (
+      <tr className="border-b border-line bg-card transition hover:bg-surface/40">
+        <td className="sticky left-0 z-10 border-r border-line bg-card px-3 py-2.5 align-middle">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              className="flex min-w-0 flex-1 items-center gap-2.5 text-left group"
+              title="Expand to view all meal plans & Extra Person Charge"
+            >
+              <span className="grid h-6 w-6 flex-none place-items-center rounded-md border border-line bg-surface text-muted group-hover:border-primary group-hover:text-primary">
+                <ChevronDown size={14} />
+              </span>
+              {rt.image ? (
+                <Img src={rt.image} alt={rt.name} className="h-9 w-11 flex-none rounded-md object-cover" />
+              ) : (
+                <span className="grid h-9 w-11 flex-none place-items-center rounded-md bg-surface text-muted">
+                  <BedDouble size={16} />
+                </span>
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-extrabold text-ink group-hover:text-primary">{rt.name}</p>
+                <p className="truncate text-[11px] font-medium text-muted">
+                  Total: {rt.totalRooms} · Max {rt.maxAdults} Adults
+                </p>
+              </div>
+            </button>
+
+            <div className="flex flex-none items-center gap-1">
+              <select
+                aria-label={`Selected plan for ${rt.name}`}
+                value={compactPlan.code}
+                onChange={(e) => onSelectCompactPlan(e.target.value)}
+                className="h-7 cursor-pointer rounded-md border border-line bg-surface px-1.5 text-xs font-extrabold text-ink outline-none focus:border-primary"
+              >
+                {plans.map((p) => (
+                  <option key={p.code} value={p.code}>
+                    {p.mealPlan}{plans.filter((x) => x.mealPlan === p.mealPlan).length > 1 ? ` (${p.code})` : ''}{p.isActive === false ? ' · Off' : ''}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => onEditPlan(compactPlan)}
+                title={`Edit ${compactPlan.mealPlan} plan status & extra person charge`}
+                className="grid h-7 w-7 place-items-center rounded-md border border-line bg-card text-muted transition hover:border-primary hover:bg-primary-soft/40 hover:text-primary"
+              >
+                <Pencil size={13} />
+              </button>
+            </div>
+          </div>
+        </td>
+
+        {dates.map((d) => {
+          const c = cellMap.get(d);
+          const col = formatColDate(d);
+          return (
+            <td
+              key={d}
+              className={cx(
+                'border-r border-line/60 px-1 py-1.5 text-center last:border-r-0',
+                col.isWeekend && 'bg-primary-soft/[0.18]',
+              )}
+            >
+              <div className="space-y-1">
+                {renderAvailabilityButton(d, c, true)}
+                {renderRateCell(d, c, compactPlan, true)}
+              </div>
+            </td>
+          );
+        })}
+      </tr>
+    );
+  }
+
+  // ────────── EXPANDED MODE (Images 1 & 3) ──────────
+  const defaultExtra = compactPlan?.extraPersonCharge ?? rt.extraAdultCharge ?? 0;
 
   return (
     <>
-      {plans.map((plan, pIdx) => {
-        const isBasePlan = (plan.mealPlan || 'EP') === 'EP' && (plan.priceAdjustment || 0) === 0;
-        const shortDesc = MEAL_LABELS[plan.mealPlan] || plan.name;
-
-        return (
-          <tr key={`${rt._id}-${plan.code}`} className={cx('border-b border-line/60', pIdx === 0 && 'border-t-2 border-t-line')}>
-            {pIdx === 0 && (
-              <td
-                rowSpan={rowSpan}
-                className="sticky left-0 z-10 border-r border-line bg-card px-4 py-3 align-top"
-              >
-                <div className="space-y-2">
-                  {rt.image ? (
-                    <Img src={rt.image} alt={rt.name} className="h-20 w-full rounded-lg object-cover" />
-                  ) : (
-                    <div className="grid h-20 w-full place-items-center rounded-lg bg-surface text-muted">
-                      <BedDouble size={24} />
-                    </div>
-                  )}
-                  <div>
-                    <p className="font-extrabold leading-snug text-ink">{rt.name}</p>
-                    <p className="text-xs font-medium text-muted">
-                      (Max {rt.maxAdults || rt.maxOccupancy || 2} Adults{rt.maxChildren > 0 ? `, ${rt.maxChildren} Child` : ''})
-                    </p>
-                  </div>
-                </div>
-              </td>
-            )}
-
-            <td className="border-r border-line bg-card px-3 py-2 align-middle">
-              <p className="text-xs font-extrabold text-ink">
-                {plan.mealPlan || 'EP'}{' '}
-                <span className="font-medium text-muted">({shortDesc})</span>
-              </p>
-              {plans.filter((x) => x.mealPlan === plan.mealPlan).length > 1 && (
-                <p className="text-[10px] font-semibold text-muted">
-                  {plan.code}{!plan.refundable ? ' · Non-ref' : ''}
-                </p>
+      {/* Parent Room Availability Row */}
+      <tr className="border-t-2 border-t-line border-b border-line/70 bg-surface/65">
+        <td className="sticky left-0 z-10 border-r border-line bg-surface/95 px-3 py-2.5 align-middle">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              className="flex min-w-0 flex-1 items-center gap-2.5 text-left group"
+              title="Collapse room plans"
+            >
+              <span className="grid h-6 w-6 flex-none place-items-center rounded-md border border-primary/40 bg-primary-soft text-primary">
+                <ChevronUp size={14} />
+              </span>
+              {rt.image ? (
+                <Img src={rt.image} alt={rt.name} className="h-9 w-11 flex-none rounded-md object-cover" />
+              ) : (
+                <span className="grid h-9 w-11 flex-none place-items-center rounded-md bg-card text-muted">
+                  <BedDouble size={16} />
+                </span>
               )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-extrabold text-ink">{rt.name}</p>
+                <p className="truncate text-[11px] font-semibold text-muted">
+                  Total Rooms: {rt.totalRooms} · Max {rt.maxAdults} Adults{rt.maxChildren > 0 ? `, ${rt.maxChildren} Child` : ''}
+                </p>
+              </div>
+            </button>
+            {rt.channelRoomId && (
+              <Badge tone="neutral" className="text-[10px]">{rt.channelRoomId}</Badge>
+            )}
+          </div>
+        </td>
+
+        {dates.map((d) => {
+          const c = cellMap.get(d);
+          const col = formatColDate(d);
+          return (
+            <td
+              key={d}
+              className={cx(
+                'border-r border-line/60 px-1 py-1.5 text-center last:border-r-0',
+                col.isWeekend && 'bg-primary-soft/[0.22]',
+              )}
+            >
+              {renderAvailabilityButton(d, c, false)}
+            </td>
+          );
+        })}
+      </tr>
+
+      {/* Expanded Meal Plan Rows (EP / CP / MAP / AP) */}
+      {plans.map((plan) => {
+        const mealDesc = MEAL_LABELS[plan.mealPlan] || plan.name;
+        const planStopped = plan.isActive === false;
+        return (
+          <tr key={`${rt._id}-${plan.code}`} className="border-b border-line/60 bg-card hover:bg-surface/35">
+            <td className="sticky left-0 z-10 border-r border-line bg-card py-1.5 pl-9 pr-3 align-middle">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className={cx('rounded px-1.5 py-0.5 text-[10px] font-extrabold', planStopped ? 'bg-danger/10 text-danger' : 'bg-secondary/10 text-secondary')}>
+                      {plan.mealPlan || 'EP'}
+                    </span>
+                    <span className={cx('truncate text-xs font-bold', planStopped ? 'text-muted line-through' : 'text-ink')}>
+                      {mealDesc}
+                    </span>
+                    {planStopped && <span className="rounded bg-danger/10 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-danger">Stopped</span>}
+                  </div>
+                  {plans.filter((x) => x.mealPlan === plan.mealPlan).length > 1 && (
+                    <p className="mt-0.5 text-[10px] font-medium text-muted">
+                      {plan.code}{!plan.refundable ? ' · Non-ref' : ''}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-none items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onEditPlan(plan)}
+                    title={`Edit ${plan.mealPlan} plan status & extra person charge`}
+                    className="grid h-7 w-7 place-items-center rounded-md border border-line bg-card text-muted transition hover:border-primary hover:bg-primary-soft/40 hover:text-primary"
+                  >
+                    <Pencil size={13} />
+                  </button>
+                  <span className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-extrabold text-muted">
+                    {currency}
+                  </span>
+                </div>
+              </div>
             </td>
 
             {dates.map((d) => {
               const c = cellMap.get(d);
               const col = formatColDate(d);
-              const hasPlanOverride = c?.planPrices?.[plan.code] !== undefined && c?.planPrices?.[plan.code] !== null;
-              const baseVal = c?.effectiveBasePrice ?? rt.basePrice ?? 0;
-              const val = hasPlanOverride ? Number(c.planPrices[plan.code]) : Math.max(0, baseVal + (plan.priceAdjustment || 0));
-              const hasBaseOverride = isBasePlan && c?.price !== null && c?.price !== undefined;
-              const isOverridden = hasPlanOverride || hasBaseOverride;
-              const editing = inline?.roomTypeId === rt._id && inline?.date === d && inline?.planCode === plan.code;
-
               return (
                 <td
                   key={d}
                   className={cx(
-                    'border-r border-line/60 px-1.5 py-1.5 text-center last:border-r-0',
-                    col.isWeekend && 'bg-danger/[0.03]',
+                    'border-r border-line/60 px-1 py-1 text-center last:border-r-0',
+                    col.isWeekend && 'bg-primary-soft/[0.15]',
                   )}
                 >
-                  {editing ? (
-                    <input
-                      autoFocus
-                      type="number"
-                      min={0}
-                      disabled={savingCell}
-                      value={inline.value}
-                      onChange={(e) => onChangeInline(e.target.value)}
-                      onBlur={onCommitInline}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') e.currentTarget.blur();
-                        if (e.key === 'Escape') onCancelInline();
-                      }}
-                      className="h-8 w-full rounded-md border-2 border-primary bg-card px-1 text-center text-xs font-extrabold text-ink outline-none tabular-nums"
-                    />
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => onStartInline({
-                        roomTypeId: rt._id,
-                        date: d,
-                        planCode: plan.code,
-                        isBasePlan,
-                        value: String(Math.round(val)),
-                        original: Math.round(val),
-                      })}
-                      title={c?.closed ? 'Stop Sale active — click to edit rate' : 'Click to edit rate'}
-                      className={cx(
-                        'relative flex h-8 w-full items-center justify-center rounded-md border px-1.5 text-xs font-bold tabular-nums transition hover:border-primary hover:bg-primary-soft/35',
-                        c?.closed
-                          ? 'border-danger/30 bg-danger/5 text-muted line-through'
-                          : isOverridden
-                            ? 'border-primary/50 bg-primary-soft/30 text-primary'
-                            : 'border-line bg-card text-ink',
-                      )}
-                    >
-                      {money(val)}
-                    </button>
-                  )}
+                  {renderRateCell(d, c, plan, false)}
                 </td>
               );
             })}
@@ -591,59 +1006,89 @@ function RoomBlock({
         );
       })}
 
-      {/* Availability (Rooms) row */}
-      <tr className="border-b-2 border-line bg-surface/50">
-        <td className="border-r border-line bg-surface/70 px-3 py-2">
-          <span className="flex items-center gap-1.5 text-xs font-extrabold text-ink">
-            <BedDouble size={14} className="text-primary" />
-            Availability (Rooms)
-          </span>
+      {/* Extra Person Charge Row (Image 3) */}
+      <tr className="border-b border-line bg-surface/35">
+        <td className="sticky left-0 z-10 border-r border-line bg-card py-1.5 pl-9 pr-3 align-middle">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              <Users size={14} className="flex-none text-primary" />
+              <div className="min-w-0">
+                <p className="truncate text-xs font-bold text-ink">Extra Person Charge</p>
+                <p className="text-[10px] text-muted">{compactPlan?.code} plan · {money(defaultExtra)}/night</p>
+              </div>
+            </div>
+
+            <div className="flex flex-none items-center gap-1.5">
+              {compactPlan && (
+                <button
+                  type="button"
+                  onClick={() => onEditPlan(compactPlan)}
+                  title={`Edit ${compactPlan.code} plan's Extra Person Charge`}
+                  className="grid h-7 w-7 place-items-center rounded-md border border-line bg-card text-muted transition hover:border-primary hover:bg-primary-soft/40 hover:text-primary"
+                >
+                  <Pencil size={13} />
+                </button>
+              )}
+              <span className="rounded-md border border-line bg-surface px-2 py-1 text-[11px] font-extrabold text-muted">
+                {currency}
+              </span>
+            </div>
+          </div>
         </td>
 
         {dates.map((d) => {
           const c = cellMap.get(d);
           const col = formatColDate(d);
-          const avail = c ? c.available : rt.totalRooms;
-          const closed = Boolean(c?.closed);
-          const low = !closed && avail > 0 && avail <= 2;
-          const hasRestr = c && (c.minStay > 1 || c.maxStay > 0 || c.cta || c.ctd);
-          const tags = [
-            c?.minStay > 1 && `Min ${c.minStay}`,
-            c?.maxStay > 0 && `Max ${c.maxStay}`,
-            c?.cta && 'CTA',
-            c?.ctd && 'CTD',
-          ].filter(Boolean);
+          const hasOverride = c?.extraPersonCharge !== null && c?.extraPersonCharge !== undefined;
+          const val = hasOverride ? Number(c.extraPersonCharge) : Number(defaultExtra);
+          const editing = inline?.kind === 'extra' && inline?.roomTypeId === rt._id && inline?.date === d;
 
           return (
             <td
               key={d}
               className={cx(
-                'border-r border-line/60 px-1.5 py-1.5 text-center last:border-r-0',
-                col.isWeekend && 'bg-danger/[0.04]',
+                'border-r border-line/60 px-1 py-1 text-center last:border-r-0',
+                col.isWeekend && 'bg-primary-soft/[0.15]',
               )}
             >
-              <button
-                type="button"
-                onClick={() => onOpenCell(d, c)}
-                title={c ? `Total ${c.total} · Booked ${c.booked} · Blocked ${c.blocked}${closed ? ' · STOP SALE' : ''}${tags.length ? ` · ${tags.join(', ')}` : ''}` : 'Click to edit'}
-                className={cx(
-                  'w-full rounded-md px-1.5 py-1 text-center transition hover:ring-2 hover:ring-primary/40',
-                  closed || avail === 0
-                    ? 'bg-danger/15 text-danger'
-                    : low
-                      ? 'bg-warning/20 text-warning'
-                      : 'bg-success/15 text-success',
-                )}
-              >
-                <span className="block text-xs font-extrabold tabular-nums">
-                  {closed ? 'Stop' : avail}
-                </span>
-                {(hasRestr || (c?.booked > 0)) && (
-                  <span className="block truncate text-[9px] font-bold opacity-85">
-                    {tags.length ? tags.join('·') : `${c.booked} bkd`}
-                  </span>
-                )}
-              </button>
+              {editing ? (
+                <input
+                  autoFocus
+                  type="number"
+                  min={0}
+                  disabled={savingCell}
+                  value={inline.value}
+                  onChange={(e) => onChangeInline(e.target.value)}
+                  onBlur={onCommitInline}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') e.currentTarget.blur();
+                    if (e.key === 'Escape') onCancelInline();
+                  }}
+                  className="h-8 w-full rounded-md border-2 border-primary bg-card px-1 text-center text-xs font-extrabold text-ink outline-none tabular-nums"
+                />
+              ) : (
+                <button
+                  type="button"
+                  disabled={!canPrice || d < todayIso}
+                  onClick={() => onStartInline({
+                    kind: 'extra',
+                    roomTypeId: rt._id,
+                    date: d,
+                    value: String(Math.round(val)),
+                    original: Math.round(val),
+                  })}
+                  title={canPrice ? 'Click to override extra person charge for this date' : 'Price changes are turned off for your account'}
+                  className={cx(
+                    'flex h-8 w-full items-center justify-center rounded-md border px-1 text-xs font-bold tabular-nums transition hover:border-primary hover:bg-primary-soft/35',
+                    d < todayIso && 'pointer-events-none opacity-40',
+                    hasOverride
+                      ? 'border-primary/50 bg-primary-soft/30 text-primary'
+                      : 'border-line bg-card text-ink',
+                  )}
+                >
+                  {num(Math.round(val))}
+                </button>
+              )}
             </td>
           );
         })}
@@ -718,7 +1163,7 @@ function PropertySearchPicker({ apiBase, props = [], selected, activeProp, onSel
     const term = q.trim().toLowerCase();
     if (!term) return props;
     const local = props.filter((p) => {
-      const hay = [p.name, p.address?.city?.name, p.address?.area, p.vendor?.businessName, p.status]
+      const hay = [p.name, p.address?.city?.name, p.address?.area, p.vendor?.businessName, p.channelManager?.hotelCode, p.status]
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
@@ -784,7 +1229,7 @@ function PropertySearchPicker({ apiBase, props = [], selected, activeProp, onSel
                 ref={inputRef}
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
-                placeholder={apiBase === '/admin' ? 'Search hotel by name, city, area or vendor…' : 'Search your property by name or city…'}
+                placeholder={apiBase === '/admin' ? 'Search hotel by name, city, hotel code or vendor…' : 'Search your property by name, city or hotel code…'}
                 className="input h-10 !pl-9 !pr-8 text-sm"
               />
               {q && (
@@ -855,13 +1300,22 @@ function PropertySearchPicker({ apiBase, props = [], selected, activeProp, onSel
   );
 }
 
-/** Property picker + Rate & Availability Calendar (used by vendor & admin inventory pages) */
+/** Property picker + Availability & Rates Calendar (used by vendor & admin inventory pages) */
 export function InventoryPage({ apiBase }) {
   const [sp, setSp] = useSearchParams();
-  const { data: props, loading: propsLoading } = useApi(() => api.get(`${apiBase}/properties`, { limit: 200 }), []);
+  const toast = useToast();
+  const [syncing, setSyncing] = useState(false);
+  const { data: props, loading: propsLoading, reload: reloadProps } = useApi(
+    () => api.get(`${apiBase}/properties`, { limit: 200 }),
+    [],
+  );
   const pid = sp.get('property') || '';
   const needDirect = Boolean(pid && props && !props.some((p) => p._id === pid));
-  const { data: directProp } = useApi(() => api.get(`${apiBase}/properties/${pid}`), [apiBase, pid], { enabled: needDirect });
+  const { data: directProp, reload: reloadDirect } = useApi(
+    () => api.get(`${apiBase}/properties/${pid}`),
+    [apiBase, pid],
+    { enabled: needDirect },
+  );
 
   const allProps = useMemo(() => {
     if (!props) return [];
@@ -880,35 +1334,83 @@ export function InventoryPage({ apiBase }) {
     setSp(next, { replace: true });
   };
 
+  const triggerChannelSync = async () => {
+    if (!selected || syncing) return;
+    setSyncing(true);
+    try {
+      const r = await api.post(`${apiBase}/properties/${selected}/channel-manager/sync`);
+      toast.success(r.message || 'Channel sync completed');
+      reloadProps();
+      if (needDirect) reloadDirect();
+    } catch (e) {
+      toast.error(e);
+    } finally {
+      setSyncing(false);
+    }
+  };
+
   return (
     <div>
+      {/* Property Header & Channel Manager Integration Bar (Image 1) */}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <span className="grid h-12 w-12 flex-none place-items-center rounded-2xl bg-primary-soft text-primary">
             <Calendar size={24} />
           </span>
           <div>
-            <h1 className="text-2xl font-extrabold leading-tight">Rate &amp; Availability Calendar</h1>
-            <p className="text-sm text-muted">Manage room rates, inventory, meal plans and restrictions in one place.</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl font-extrabold leading-tight">
+                {activeProp ? activeProp.name : 'Availability & Rates Calendar'}
+              </h1>
+              {activeProp && (
+                <span className={cx('badge', activeProp.status === 'approved' ? 'badge-success' : 'badge-warning')}>
+                  {activeProp.status === 'approved' ? 'Verified Partner' : activeProp.status}
+                </span>
+              )}
+            </div>
+            <p className="text-sm text-muted">
+              {activeProp ? (
+                <>
+                  Hotel ID: <span className="font-mono font-semibold text-ink">{cm?.hotelCode || activeProp._id.slice(-8).toUpperCase()}</span>
+                  {activeProp.address?.city?.name && <> · {activeProp.address.city.name}</>}
+                  {apiBase === '/admin' && activeProp.vendor?.businessName && (
+                    <> · Vendor: <Link to={`/admin/vendors/${activeProp.vendor._id}`} className="font-bold text-primary hover:underline">{activeProp.vendor.businessName}</Link></>
+                  )}
+                </>
+              ) : 'Manage room rates, inventory, meal plans and channel manager sync.'}
+            </p>
           </div>
         </div>
 
         {activeProp && (
           <div className="flex flex-wrap items-center gap-2">
-            <span className={cx('badge', activeProp.status === 'approved' ? 'badge-success' : 'badge-warning')}>
-              {activeProp.status === 'approved' ? 'Active' : activeProp.status}
-            </span>
             <Link to={`${apiBase}/properties/${selected}?tab=rooms`} className="btn btn-outline btn-sm h-9">
               Rooms &amp; plans
+            </Link>
+            <Link to={`${apiBase}/properties/${selected}?tab=pricing`} className="btn btn-outline btn-sm h-9">
+              Pricing rules
             </Link>
             <Link
               to={`${apiBase}/properties/${selected}?tab=channel`}
               className={cx('btn btn-sm h-9', cm?.enabled ? 'btn-soft' : 'btn-outline')}
-              title={cm?.enabled ? `Channel sync active (${cm.provider?.toUpperCase()})` : 'Connect channel manager'}
+              title={cm?.enabled ? `Channel sync active (${(cm.provider || 'mock').toUpperCase()})` : 'Connect channel manager'}
             >
               <Plug size={14} />
               {cm?.enabled ? `Channel: ${(cm.provider || 'mock').toUpperCase()}` : 'Channel manager'}
             </Link>
+            {cm?.enabled && (
+              <Button
+                size="sm"
+                variant="outline"
+                icon={RefreshCw}
+                loading={syncing}
+                onClick={triggerChannelSync}
+                className="h-9"
+                title={cm.lastSyncAt ? `Last synced ${timeAgo(cm.lastSyncAt)} (${cm.lastSyncStatus || 'ok'})` : 'Push 90-day rates & inventory to channel manager'}
+              >
+                Sync Now
+              </Button>
+            )}
           </div>
         )}
       </div>
@@ -922,6 +1424,11 @@ export function InventoryPage({ apiBase }) {
             activeProp={activeProp}
             onSelect={pickProperty}
           />
+          {cm?.enabled && cm.lastSyncAt && (
+            <span className="text-xs font-medium text-muted">
+              Last channel sync: <b className="text-ink">{timeAgo(cm.lastSyncAt)}</b> ({cm.lastSyncStatus || 'ok'})
+            </span>
+          )}
           <span className="hidden text-xs font-semibold text-muted sm:inline">
             {allProps.length} {allProps.length === 1 ? 'property' : 'properties'}
           </span>
@@ -940,7 +1447,12 @@ export function InventoryPage({ apiBase }) {
           />
         </div>
       ) : (
-        <InventoryGrid apiBase={apiBase} propertyId={selected} />
+        <InventoryGrid
+          apiBase={apiBase}
+          propertyId={selected}
+          property={activeProp}
+          onSynced={() => { reloadProps(); if (needDirect) reloadDirect(); }}
+        />
       )}
     </div>
   );

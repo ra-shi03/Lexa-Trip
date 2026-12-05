@@ -61,7 +61,7 @@ export function PropertyRow({ p, query, saved, onToggleSave }) {
               <p className="text-[11px] text-muted">+ taxes &amp; fees</p>
             </>
           ) : (
-            <p className="text-sm font-bold text-danger">Sold out for these dates</p>
+            <p className="text-sm font-bold text-danger">Not available for these dates</p>
           )}
         </div>
         <Link to={`/stay/${p.slug}${qs}`} className={cx('btn', p.available ? 'btn-primary' : 'btn-outline')}>{p.available ? 'View deal' : 'Other dates'}</Link>

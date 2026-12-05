@@ -98,7 +98,7 @@ export async function updatePendingBookingOffer({ bookingId, userId, couponCode,
     couponCode,
     applyDeal,
     userId,
-  });
+  }, { heldPlan: true });
   if (couponCode && quote.pricing.couponError) throw ApiError.badRequest(quote.pricing.couponError);
 
   const commission = await resolveCommission({ service: 'hotel', vendorId: quote.property.vendor, categoryId: quote.property.category });
@@ -391,21 +391,40 @@ export async function cancelBooking(booking, { by, reason, forceFullRefund = fal
 /** Channel manager inbound reservations (OTA bookings) → our inventory stays in sync. */
 export async function applyChannelEvent(property, evt) {
   const b = evt.booking || {};
+  // Channel managers resend messages, so every kind must be safe to receive twice
+  if (!b.ref) return { ok: false, message: 'Booking reference missing' };
+  const byRef = { channelBookingRef: b.ref, property: property._id };
+  const findActive = () => Booking.findOne({ ...byRef, status: { $nin: ['cancelled', 'failed', 'expired'] } }).sort({ createdAt: -1 });
   if (evt.kind === 'cancellation') {
-    const existing = await Booking.findOne({ channelBookingRef: b.ref, property: property._id });
-    if (!existing) return { ok: false, message: 'Booking not found' };
+    const existing = await findActive();
+    if (!existing) return (await Booking.exists(byRef)) ? { ok: true, message: `${b.ref} was already cancelled` } : { ok: false, message: 'Booking not found' };
     await cancelBooking(existing, { by: 'channel', reason: 'Cancelled on OTA' });
     return { ok: true, message: `Cancelled ${existing.bookingCode}` };
   }
+  // a new booking we have seen before (even if since cancelled) is a repeat, not a second reservation
+  if (evt.kind !== 'modification' && (await Booking.exists(byRef))) return { ok: true, message: `${b.ref} was already received` };
   const rt = await RoomType.findOne({ property: property._id, $or: [{ channelRoomId: b.roomCode }, { _id: b.roomCode?.match(/^[a-f0-9]{24}$/) ? b.roomCode : undefined }] });
   if (!rt) return { ok: false, message: `Room code ${b.roomCode} is not mapped` };
   const rooms = b.rooms || 1;
-  if (evt.kind === 'modification') {
-    const existing = await Booking.findOne({ channelBookingRef: b.ref, property: property._id });
-    if (existing) await cancelBooking(existing, { by: 'channel', reason: 'Modified on OTA' });
+  const previous = evt.kind === 'modification' ? await findActive() : null;
+  if (previous && String(previous.roomType) === String(rt._id) && +previous.checkIn === +toDay(b.checkIn) && +previous.checkOut === +toDay(b.checkOut) && previous.rooms === rooms) {
+    return { ok: true, message: `${previous.bookingCode} is already up to date` };
   }
-  await reserve(rt._id, b.checkIn, b.checkOut, rooms);
-  const booking = await Booking.create({
+  if (previous && ['checked_in', 'checked_out', 'completed'].includes(previous.status)) return { ok: false, message: `${previous.bookingCode} is ${previous.status.replace('_', ' ')} — it can’t be changed` };
+  // free the old nights first (the new stay may overlap them); if the new one doesn't fit, take them back
+  if (previous?.inventoryReserved) await release(previous.roomType, previous.checkIn, previous.checkOut, previous.rooms, 'modification');
+  try {
+    await reserve(rt._id, b.checkIn, b.checkOut, rooms);
+  } catch (e) {
+    if (previous?.inventoryReserved) await reserve(previous.roomType, previous.checkIn, previous.checkOut, previous.rooms);
+    throw e;
+  }
+  if (previous) {
+    previous.inventoryReserved = false; // released above
+    await cancelBooking(previous, { by: 'channel', reason: 'Modified on OTA' });
+  }
+  if (evt.kind === 'modification') await Booking.updateMany(byRef, { $unset: { idempotencyKey: 1 } }); // the key moves to the new version
+  const record = {
     bookingCode: randomCode('LTC-'),
     type: 'hotel',
     source: 'channel',
@@ -425,6 +444,15 @@ export async function applyChannelEvent(property, evt) {
     paymentStatus: 'paid',
     inventoryReserved: true,
     statusHistory: [{ status: 'confirmed', by: 'channel', note: `OTA ref ${b.ref}` }],
-  });
+  };
+  let booking;
+  try {
+    // unique key: two copies of one message arriving together can't both be saved
+    booking = await Booking.create({ ...record, idempotencyKey: `channel:${property._id}:${b.ref}` });
+  } catch (e) {
+    await release(rt._id, b.checkIn, b.checkOut, rooms, 'duplicate_channel_message');
+    if (e.code === 11000) return { ok: true, message: `${b.ref} was already received` };
+    throw e;
+  }
   return { ok: true, message: `Created ${booking.bookingCode}` };
 }

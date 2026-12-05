@@ -7,7 +7,7 @@ import RoomType from '../../models/RoomType.js';
 import Booking from '../../models/Booking.js';
 import { Inventory, PricingRule } from '../../models/Inventory.js';
 import { SyncLog } from '../../models/Misc.js';
-import { inventoryGrid, bulkUpdate, cloneInventory } from '../../services/inventory.service.js';
+import { inventoryGrid, bulkUpdate, cloneInventory, updateRatePlanFromInventory, exportInventoryWorkbook } from '../../services/inventory.service.js';
 import { channelManager } from '../../services/channelManager/index.js';
 import { cancelBooking } from '../../services/booking.service.js';
 import { notify } from '../../services/notification/notification.service.js';
@@ -307,6 +307,7 @@ export function propertyManager(mode) {
     },
     /** Ends a running deal today (keeps history); deletes one that never ran. */
     async removeDeal(req, res) {
+      if (isVendor && req.vendor.permissions?.canEditPricing === false) throw ApiError.forbidden('Pricing edits are disabled for your account');
       const deal = await Deal.findOne({ _id: req.params.dealId, ...scope(req) });
       if (!deal) throw ApiError.notFound('Deal not found');
       const s = dealStatus(deal);
@@ -375,10 +376,17 @@ export function propertyManager(mode) {
       await ownProperty(req);
       if (isVendor && req.vendor.permissions?.canManageInventory === false) throw ApiError.forbidden('Inventory edits are disabled for your account');
       const { roomTypeIds, from, to, daysOfWeek, set, planPrices, clearPlanPrices } = req.body;
+      const changesPrice = set?.price !== undefined || set?.extraPersonCharge !== undefined || clearPlanPrices || Object.keys(planPrices || {}).length > 0;
+      if (isVendor && changesPrice && req.vendor.permissions?.canEditPricing === false) throw ApiError.forbidden('Pricing edits are disabled for your account');
       const out = await bulkUpdate({ propertyId: req.params.id, roomTypeIds, from, to, daysOfWeek, set: set || {}, planPrices, clearPlanPrices, actorType: actor(req), actor: (req.vendor || req.admin)._id });
+      publish('inventory');
       ok(res, out, undefined, 'Inventory updated');
     },
     async cloneInventory(req, res) {
+      // copying rates is a price change; `include` defaults to copying them
+      if (isVendor && (!req.body.include || req.body.include.rates) && req.vendor.permissions?.canEditPricing === false) {
+        throw ApiError.forbidden('Pricing edits are disabled for your account');
+      }
       await ownProperty(req);
       if (isVendor && req.vendor.permissions?.canManageInventory === false) throw ApiError.forbidden('Inventory edits are disabled for your account');
       const { roomTypeIds, sourceFrom, sourceTo, targetFrom, targetTo, repeatWeeks, include } = req.body;
@@ -394,7 +402,49 @@ export function propertyManager(mode) {
         actorType: actor(req),
         actor: (req.vendor || req.admin)._id,
       });
+      publish('inventory');
       ok(res, out, undefined, 'Rates & inventory copied');
+    },
+    async updateRatePlan(req, res) {
+      await ownProperty(req);
+      if (isVendor && req.vendor.permissions?.canManageInventory === false) throw ApiError.forbidden('Inventory edits are disabled for your account');
+      const touchesPrice = req.body.extraPersonCharge !== undefined || req.body.priceAdjustment !== undefined;
+      if (isVendor && touchesPrice && req.vendor.permissions?.canEditPricing === false) {
+        throw ApiError.forbidden('Pricing edits are disabled for your account');
+      }
+      const rt = await updateRatePlanFromInventory({
+        propertyId: req.params.id,
+        roomTypeId: req.params.roomId,
+        planCode: req.params.planCode,
+        isActive: req.body.isActive,
+        extraPersonCharge: req.body.extraPersonCharge,
+        name: req.body.name,
+        refundable: req.body.refundable,
+        priceAdjustment: req.body.priceAdjustment,
+        actorType: actor(req),
+        actor: (req.vendor || req.admin)._id,
+      });
+      audit(req, 'inventory.rate_plan.update', 'RoomType', rt._id, { planCode: req.params.planCode, isActive: req.body.isActive, extraPersonCharge: req.body.extraPersonCharge, priceAdjustment: req.body.priceAdjustment, name: req.body.name, refundable: req.body.refundable });
+      publish('inventory');
+      publish('property');
+      ok(res, rt, undefined, 'Rate plan updated');
+    },
+    async exportInventory(req, res) {
+      const p = await ownProperty(req);
+      const from = req.query.from ? toDay(req.query.from) : today();
+      const days = Math.min(62, Number(req.query.days) || 14);
+      const buf = await exportInventoryWorkbook({
+        property: p,
+        from,
+        days,
+        roomTypeId: req.query.roomTypeId,
+        mealPlan: req.query.mealPlan,
+      });
+      const safeName = slugify(p.name || 'inventory');
+      const dateStr = from.toISOString().slice(0, 10);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.setHeader('Content-Disposition', `attachment; filename="lexatrip-inventory-${safeName}-${dateStr}.xlsx"`);
+      res.send(Buffer.from(buf));
     },
 
     // ─── Channel manager ───

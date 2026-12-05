@@ -108,13 +108,23 @@ export async function searchProperties(params) {
       let best = null;
       for (const rt of rts) {
         const a = availability[String(rt._id)];
-        if (a.minAvailable < Number(rooms)) continue;
-        const nightly = await nightlyRates(rt, ci, co, a.nights, stayDeals, rules);
         const activePlans = (rt.ratePlans || []).filter((rp) => rp.isActive !== false);
-        const minAdj = activePlans.length ? Math.min(...activePlans.map((rp) => Number(rp.priceAdjustment || 0))) : 0;
-        const avg = Math.max(1, nightly.reduce((s, n) => s + n.amount, 0) / nightly.length + minAdj);
-        const avgOriginal = Math.max(1, nightly.reduce((s, n) => s + (n.original ?? n.amount), 0) / nightly.length + minAdj);
-        if (!best || avg < best.avg) best = { avg, avgOriginal, roomType: rt.name, left: a.minAvailable, refundable: rt.ratePlans?.some((r) => r.refundable), breakfast: rt.ratePlans?.some((r) => r.mealPlan !== 'EP') };
+        if (a.minAvailable < Number(rooms) || (rt.ratePlans?.length && !activePlans.length)) continue;
+        // same rules as quoteHotel — only for dates the guest chose, not the default night used for browsing
+        if (checkIn && (a.cta || a.ctd || nights < a.minStay || (a.maxStay && nights > a.maxStay))) continue;
+        const nightly = await nightlyRates(rt, ci, co, a.nights, stayDeals, rules);
+        // cheapest open plan for the stay, using the vendor's date prices exactly as quoteHotel does
+        const stay = (activePlans.length ? activePlans : [{ code: 'EP', mealPlan: 'EP' }]).map((plan) => {
+          const extra = nightly.map((n) => {
+            const night = a.nights.find((x) => +toDay(x.date) === +toDay(n.date));
+            const override = night?.planPrices?.[plan.code] ?? night?.planPrices?.[plan.mealPlan];
+            return override === null || override === undefined ? Number(plan.priceAdjustment || 0) : Number(override) - (n.original ?? n.amount);
+          });
+          const average = (pick) => Math.max(1, nightly.reduce((s, n, i) => s + pick(n) + extra[i], 0) / nightly.length);
+          return { avg: average((n) => n.amount), avgOriginal: average((n) => n.original ?? n.amount) };
+        });
+        const { avg, avgOriginal } = stay.reduce((low, x) => (x.avg < low.avg ? x : low));
+        if (!best || avg < best.avg) best = { avg, avgOriginal, roomType: rt.name, left: a.minAvailable, refundable: activePlans.some((r) => r.refundable), breakfast: activePlans.some((r) => r.mealPlan !== 'EP') };
       }
       return {
         _id: p._id,

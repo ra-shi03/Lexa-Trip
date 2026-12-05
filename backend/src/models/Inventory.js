@@ -15,6 +15,7 @@ const inventorySchema = new mongoose.Schema(
     blocked: { type: Number, default: 0, min: 0 },
     price: { type: Number, default: null }, // date-specific override (special-date pricing / channel manager)
     planPrices: { type: mongoose.Schema.Types.Mixed, default: undefined }, // date-specific rate-plan overrides { [code]: number }
+    extraPersonCharge: { type: Number, default: null }, // date-specific extra person charge override
     closed: { type: Boolean, default: false }, // stop-sell
     minStay: { type: Number, default: 1 }, // Min LOS
     maxStay: { type: Number, default: null }, // Max LOS

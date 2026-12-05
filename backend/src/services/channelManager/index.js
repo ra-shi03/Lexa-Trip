@@ -77,6 +77,7 @@ export const channelManager = {
     const rates = await nightlyRates(rt, from, end, nights);
     const rateOn = new Map(rates.map((r) => [isoDay(r.date), r]));
     const activePlans = (rt.ratePlans || []).filter((rp) => rp.isActive !== false);
+    const stopped = Boolean(rt.ratePlans?.length) && !activePlans.length; // every plan stopped = stop sell on the OTAs too
     const payload = {
       hotelCode: p.channelManager.hotelCode,
       roomCode: rt.channelRoomId || String(roomTypeId),
@@ -90,14 +91,17 @@ export const channelManager = {
           return {
             code: rp.channelRatePlanId || rp.code,
             mealPlan: rp.mealPlan,
+            isActive: rp.isActive !== false,
             price: override !== null && override !== undefined ? Number(override) : Math.max(0, base + (rp.priceAdjustment || 0)),
+            extraPersonCharge: n.extraPersonCharge ?? rp.extraPersonCharge ?? rt.extraAdultCharge ?? 0,
           };
         });
         return {
           date: iso,
-          available: n.available,
+          available: stopped ? 0 : n.available,
           price: preDealBase,
-          closed: n.closed,
+          extraPersonCharge: n.extraPersonCharge ?? rt.extraAdultCharge ?? 0,
+          closed: stopped || n.closed,
           minStay: n.minStay || 1,
           maxStay: n.maxStay || null,
           cta: Boolean(n.cta),

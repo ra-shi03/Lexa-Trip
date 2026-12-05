@@ -367,6 +367,8 @@ function RoomsManager({ locked, onChanged, apiBase, propertyId, amenities = [], 
                           <span className={zeroEffective ? 'font-bold text-danger' : 'text-muted'}>
                             Guest pays (before tax): <b className={zeroEffective ? 'text-danger' : 'text-ink'}>{money(effWeekday)}/night</b>
                             {hasWeekend && weekendNum !== baseNum && <> · Sat/Sun: <b className="text-ink">{money(effWeekend)}/night</b></>}
+                            {r.extraPersonCharge !== null && r.extraPersonCharge !== undefined && <> · Extra person: <b className="text-ink">{money(r.extraPersonCharge)}</b></>}
+                            {r.isActive === false && <Badge tone="danger" className="ml-2">Stopped</Badge>}
                           </span>
                           {(looksLikeFullPrice || epWithExtra) && (
                             <span className="inline-flex items-center gap-2 font-semibold text-warning">

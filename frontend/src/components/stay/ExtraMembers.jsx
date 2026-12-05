@@ -20,6 +20,7 @@ export function ExtraMembers({
   roomsLeft = 1,
   maxRooms = 5,
   extraGuestAmount = 0,
+  extraAdultRate,
   busy = false,
   requests = '',
   onChangeGuests,
@@ -29,7 +30,11 @@ export function ExtraMembers({
   const maxAdultsPerRoom = roomType.maxAdults ?? 2;
   const maxChildrenPerRoom = roomType.maxChildren ?? 0;
   const maxOccPerRoom = roomType.maxOccupancy ?? Math.max(baseOcc, maxAdultsPerRoom);
-  const extraAdultCharge = roomType.extraAdultCharge || 0;
+  // from the quote: the plan / date charge actually billed, which can differ from the room's default
+  const lowest = extraAdultRate?.min ?? roomType.extraAdultCharge ?? 0;
+  const extraAdultCharge = extraAdultRate?.max ?? roomType.extraAdultCharge ?? 0;
+  const adultPrice = lowest === extraAdultCharge ? money(extraAdultCharge) : `${money(lowest)}–${money(extraAdultCharge)}`;
+  const oneAdultStay = extraAdultRate?.total ?? extraAdultCharge * nights;
   const extraChildCharge = roomType.extraChildCharge || 0;
 
   const includedAdults = rooms * baseOcc;
@@ -79,7 +84,7 @@ export function ExtraMembers({
           <p className="mt-0.5">
             Extra charges:{' '}
             {[
-              extraAdultCharge > 0 && `Adult ${money(extraAdultCharge)}/night`,
+              extraAdultCharge > 0 && `Adult ${adultPrice}/night`,
               extraChildCharge > 0 && `Child ${money(extraChildCharge)}/night`,
             ].filter(Boolean).join(' · ')}
           </p>
@@ -93,9 +98,9 @@ export function ExtraMembers({
           hint="Age 13+"
           sub={
             extraAdults > 0 && extraAdultCharge > 0
-              ? `${extraAdults} extra × ${money(extraAdultCharge)}/night (${money(extraAdults * extraAdultCharge * nights)} total)`
+              ? `${extraAdults} extra × ${adultPrice}/night (${money(extraAdults * oneAdultStay)} total)`
               : extraAdultCharge > 0
-                ? `First ${plural(includedAdults, 'adult')} included · +${money(extraAdultCharge)}/night extra`
+                ? `First ${plural(includedAdults, 'adult')} included · +${adultPrice}/night extra`
                 : `Up to ${plural(maxAdultsTotal, 'adult')} · No extra charge`
           }
           highlight={extraAdults > 0 && extraAdultCharge > 0}
@@ -158,7 +163,7 @@ export function ExtraMembers({
         <p className="mt-1 text-[11px] text-muted">
           Request an extra adult or child with the property (subject to availability
           {(extraAdultCharge > 0 || extraChildCharge > 0)
-            ? ` · property rate ${[extraAdultCharge > 0 && `Adult ${money(extraAdultCharge)}/nt`, extraChildCharge > 0 && `Child ${money(extraChildCharge)}/nt`].filter(Boolean).join(', ')}`
+            ? ` · property rate ${[extraAdultCharge > 0 && `Adult ${adultPrice}/nt`, extraChildCharge > 0 && `Child ${money(extraChildCharge)}/nt`].filter(Boolean).join(', ')}`
             : ''}
           ).
         </p>

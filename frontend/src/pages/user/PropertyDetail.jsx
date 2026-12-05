@@ -23,10 +23,10 @@ export default function PropertyDetail() {
   const { user, update } = useAuth();
   const { feature } = useSettings();
   const [gallery, setGallery] = useState(false);
-  const { data, loading, error, reload } = useApi(() => api.get(`/public/properties/${slug}`), [slug], { live: 'content' });
+  const { data, loading, error, reload } = useApi(() => api.get(`/public/properties/${slug}`), [slug], { live: ['content', 'inventory'] });
   const p = data?.property;
   const rateKey = `${p?._id}-${sp.toString()}`;
-  const { data: rates, loading: ratesLoading } = useApi(() => api.get(`/public/properties/${p._id}/rates`, { checkIn: q.checkIn, checkOut: q.checkOut, rooms: q.rooms, adults: q.adults, children: q.children }), [rateKey], { enabled: Boolean(p?._id) });
+  const { data: rates, loading: ratesLoading } = useApi(() => api.get(`/public/properties/${p._id}/rates`, { checkIn: q.checkIn, checkOut: q.checkOut, rooms: q.rooms, adults: q.adults, children: q.children }), [rateKey], { enabled: Boolean(p?._id), live: ['content', 'inventory'] });
   const { data: summary } = useApi(() => api.get(`/public/ai/review-summary/${p._id}`), [p?._id], { enabled: Boolean(p?._id) && feature('aiReviewSummary') && (p?.rating?.count || 0) >= 3 });
 
   if (loading) return <PageLoader />;
@@ -102,6 +102,10 @@ export default function PropertyDetail() {
               <div className="space-y-4">
                 {data.rooms.map((rt) => {
                   const plans = rates?.filter((r) => String(r.roomTypeId) === String(rt._id)) || [];
+                  // charge for these dates across the room's plans; the room default only until rates arrive
+                  const adultRates = plans.map((r) => r.pricing?.extraAdultRate).filter(Boolean);
+                  const adultMin = adultRates.length ? Math.min(...adultRates.map((x) => x.min)) : rt.extraAdultCharge || 0;
+                  const adultMax = adultRates.length ? Math.max(...adultRates.map((x) => x.max)) : rt.extraAdultCharge || 0;
                   return (
                     <div key={rt._id} className="card overflow-hidden">
                       <div className="grid sm:grid-cols-[220px_1fr]">
@@ -121,9 +125,10 @@ export default function PropertyDetail() {
                           </div>
                           {rt.description && <p className="mt-2 text-sm text-muted">{rt.description}</p>}
                           {rt.amenities?.length > 0 && <div className="mt-2.5 flex flex-wrap gap-1.5">{rt.amenities.map((a) => <span key={a._id} className="inline-flex items-center gap-1 rounded-full bg-surface px-2.5 py-1 text-xs font-semibold text-ink"><DynIcon name={a.icon} size={12} className="text-primary" />{a.name}</span>)}</div>}
-                          {(rt.extraAdultCharge > 0 || rt.extraChildCharge > 0) && <p className="mt-2 text-xs text-muted">Extra {[rt.extraAdultCharge > 0 && `adult ${money(rt.extraAdultCharge)}`, rt.extraChildCharge > 0 && `child ${money(rt.extraChildCharge)}`].filter(Boolean).join(' · ')} per night beyond {plural(rt.baseOccupancy || 2, 'guest')}.</p>}
+                          {(adultMax > 0 || rt.extraChildCharge > 0) && <p className="mt-2 text-xs text-muted">Extra {[adultMax > 0 && `adult ${adultMin === adultMax ? money(adultMax) : `${money(adultMin)}–${money(adultMax)}`}`, rt.extraChildCharge > 0 && `child ${money(rt.extraChildCharge)}`].filter(Boolean).join(' · ')} per night beyond {plural(rt.baseOccupancy || 2, 'guest')}.</p>}
                           <div className="mt-3 divide-y divide-line">
                             {ratesLoading && <Skeleton className="h-14" />}
+                            {!ratesLoading && rates && !plans.length && <p className="py-3 text-sm font-semibold text-danger">Not open for booking right now</p>}
                             {plans.map((r) => (
                               <div key={r.ratePlan.code} className="flex flex-wrap items-center justify-between gap-3 py-3">
                                 <div className="min-w-0">

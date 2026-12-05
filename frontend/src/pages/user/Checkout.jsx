@@ -243,6 +243,7 @@ export default function Checkout() {
                   roomsLeft={quote.roomsLeft}
                   maxRooms={quote.maxRooms}
                   extraGuestAmount={pricing.extraGuestAmount || 0}
+                  extraAdultRate={pricing.extraAdultRate}
                   busy={quoting}
                   requests={requests}
                   onChangeGuests={updateGuests}

@@ -3,6 +3,7 @@ import { Plus, Flame, Pencil, Square, CalendarRange, BedDouble, Percent, IndianR
 import { api } from '../../lib/api';
 import { useApi } from '../../hooks/useApi';
 import { useToast } from '../../context/ToastContext';
+import { useAuth } from '../../context/AuthContext';
 import { Button, Modal, Input, Select, Toggle, Badge, Tabs, PageHeader, EmptyState, ConfirmDialog, Img, Skeleton, Alert } from '../ui';
 import { money, isoDate, addDays, cx, plural, weekday } from '../../lib/format';
 import { dealLabel, dealRibbon, dealEnds, STATUS_META } from '../../lib/deals';
@@ -36,6 +37,9 @@ const price = (base, d) => Math.max(0, d.discountType === 'amount' ? base - Numb
 
 export function DealsPage({ apiBase }) {
   const toast = useToast();
+  const { vendor } = useAuth();
+  // a deal changes what guests pay, so it follows the same switch as other price edits (also enforced by the server)
+  const canPrice = apiBase !== '/vendor' || vendor?.permissions?.canEditPricing !== false;
   const [tab, setTab] = useState('live');
   const [prop, setProp] = useState('');
   const [edit, setEdit] = useState(null);
@@ -67,8 +71,10 @@ export function DealsPage({ apiBase }) {
       <PageHeader
         title="Deals & offers"
         subtitle="Quiet night? Drop the price for a few days. Live deals appear instantly in “Deals of the day” on the app and website."
-        actions={<Button icon={Plus} onClick={openNew} disabled={!properties?.length}>Create deal</Button>}
+        actions={<Button icon={Plus} onClick={openNew} disabled={!canPrice || !properties?.length}>Create deal</Button>}
       />
+
+      {!canPrice && <Alert tone="warning" className="mb-4">Price changes are turned off for your account, so deals can’t be created, changed or ended.</Alert>}
 
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[['live', 'Live today', Flame, 'text-danger bg-danger/10'], ['scheduled', 'Scheduled', CalendarRange, 'text-primary bg-primary-soft'], ['paused', 'Paused', Square, 'text-warning bg-warning/10'], ['ended', 'Ended', Timer, 'text-muted bg-surface']].map(([k, l, I, c]) => (
@@ -91,10 +97,10 @@ export function DealsPage({ apiBase }) {
           {!loading && !rows.length && (
             <EmptyState icon={Flame} title={tab === 'live' ? 'No deal is live today' : 'Nothing here yet'}
               text={properties?.length ? 'A deal lowers your price for the nights you pick. Guests see it in “Deals of the day” with your original price crossed out.' : 'Deals can run once a property is approved and live.'}
-              action={properties?.length ? <Button icon={Plus} onClick={openNew}>Create your first deal</Button> : null} />
+              action={canPrice && properties?.length ? <Button icon={Plus} onClick={openNew}>Create your first deal</Button> : null} />
           )}
           <div className="grid gap-3 lg:grid-cols-2">
-            {rows.map((d) => <DealCard key={d._id} d={d} onEdit={() => openEdit(d)} onToggle={() => toggleActive(d)} onEnd={() => setEnding(d)} />)}
+            {rows.map((d) => <DealCard key={d._id} d={d} canPrice={canPrice} onEdit={() => openEdit(d)} onToggle={() => toggleActive(d)} onEnd={() => setEnding(d)} />)}
           </div>
         </div>
       </div>
@@ -111,7 +117,7 @@ export function DealsPage({ apiBase }) {
   );
 }
 
-function DealCard({ d, onEdit, onToggle, onEnd }) {
+function DealCard({ d, canPrice, onEdit, onToggle, onEnd }) {
   const st = STATUS_META[d.status];
   const base = d.roomTypes.length ? Math.min(...d.roomTypes.map((r) => r.basePrice)) : d.property.minPrice;
   const total = nightsIn(d.startDate, d.endDate);
@@ -144,7 +150,7 @@ function DealCard({ d, onEdit, onToggle, onEnd }) {
         </span>
       </div>
 
-      {!done && (
+      {!done && canPrice && (
         <div className="mt-3 flex items-center justify-between gap-2 border-t border-line pt-3">
           <Toggle label={d.isActive ? 'On' : 'Paused'} checked={d.isActive} onChange={onToggle} />
           <div className="flex gap-1.5">

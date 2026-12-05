@@ -70,6 +70,8 @@ r.delete('/deals/:dealId', can('inventory'), pm.removeDeal);
 r.get('/properties/:id/inventory', can('inventory'), pm.inventory);
 r.put('/properties/:id/inventory', can('inventory'), pm.updateInventory);
 r.post('/properties/:id/inventory/clone', can('inventory'), pm.cloneInventory);
+r.get('/properties/:id/inventory/export', can('inventory'), pm.exportInventory);
+r.patch('/properties/:id/rooms/:roomId/rate-plans/:planCode', can('inventory'), pm.updateRatePlan);
 r.get('/properties/:id/channel-manager', can('inventory'), pm.channel);
 r.put('/properties/:id/channel-manager', can('inventory'), pm.updateChannel);
 r.post('/properties/:id/channel-manager/test', can('inventory'), pm.testChannel);

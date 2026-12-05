@@ -164,7 +164,8 @@ export async function propertyRates(req, res) {
   const roomTypes = await RoomType.find({ property: req.params.id, isActive: true }).lean();
   const out = [];
   for (const rt of roomTypes) {
-    const plans = rt.ratePlans?.filter((p) => p.isActive).length ? rt.ratePlans.filter((p) => p.isActive) : [{ code: 'EP' }];
+    // a room with every plan stopped is not on sale; only a room that never had plans sells as plain EP
+    const plans = rt.ratePlans?.length ? rt.ratePlans.filter((p) => p.isActive !== false) : [{ code: 'EP' }];
     for (const plan of plans) {
       try {
         const q = await quoteHotel({ propertyId: req.params.id, roomTypeId: rt._id, ratePlanCode: plan.code, checkIn: ci, checkOut: co, rooms: +rooms, adults: +adults, children: +children });

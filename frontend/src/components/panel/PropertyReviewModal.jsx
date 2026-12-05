@@ -53,7 +53,21 @@ function Room({ room }) {
       </div>
       <p className="mt-1 text-xs text-muted">{[`${room.totalRooms} room(s)`, room.bedType, room.sizeSqft && `${room.sizeSqft} sq ft`, room.view, `${room.maxAdults} adults + ${room.maxChildren} children (max ${room.maxOccupancy})`, `Extra adult ${money(room.extraAdultCharge)}`, `extra child ${money(room.extraChildCharge)}`].filter(Boolean).join(' · ')}</p>
       {room.description && <p className="mt-2 text-sm">{htmlToText(room.description)}</p>}
-      {room.ratePlans?.length > 0 && <ul className="mt-2 space-y-0.5 text-sm">{room.ratePlans.map((plan) => <li key={plan.code}><b>{plan.code}</b> {plan.name}<span className="text-muted"> · {plan.priceAdjustment >= 0 ? '+' : ''}{money(plan.priceAdjustment || 0)} · {plan.refundable ? 'Refundable' : 'Non-refundable'}</span></li>)}</ul>}
+      {room.ratePlans?.length > 0 && (
+        <ul className="mt-2 space-y-0.5 text-sm">
+          {room.ratePlans.map((plan) => (
+            <li key={plan.code}>
+              <b>{plan.code}</b> {plan.name}
+              <span className="text-muted">
+                {' '}· {plan.priceAdjustment >= 0 ? '+' : ''}{money(plan.priceAdjustment || 0)}
+                {plan.extraPersonCharge !== null && plan.extraPersonCharge !== undefined ? ` · Extra person ${money(plan.extraPersonCharge)}` : ''}
+                {' '}· {plan.refundable ? 'Refundable' : 'Non-refundable'}
+              </span>
+              {plan.isActive === false && <Badge tone="danger" className="ml-2">Stopped</Badge>}
+            </li>
+          ))}
+        </ul>
+      )}
       {room.amenities?.length > 0 && <div className="mt-2"><Chips list={room.amenities.map((a) => a.name).filter(Boolean)} /></div>}
       {room.images?.length > 0 && <div className="mt-2"><Photos images={room.images} /></div>}
     </div>

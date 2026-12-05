@@ -110,7 +110,7 @@ export const commissionAmount = (c, base) => round2(c.type === 'flat' ? c.rate :
  * Full hotel quote — used by the property page, checkout and booking creation.
  * Never trusts client prices: everything is recomputed server-side.
  */
-export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn, checkOut, rooms = 1, adults = 2, children = 0, couponCode, applyDeal = true, userId }) {
+export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn, checkOut, rooms = 1, adults = 2, children = 0, couponCode, applyDeal = true, userId }, { heldPlan = false } = {}) {
   const settings = await getSettings();
   const nights = nightsBetween(checkIn, checkOut);
   if (!(nights >= 1)) throw ApiError.badRequest('Check-out must be after check-in');
@@ -122,8 +122,16 @@ export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn
   if (!property || property.status !== 'approved' || !property.isVisible) throw ApiError.notFound('Property not available');
   const roomType = await RoomType.findOne({ _id: roomTypeId, property: propertyId, isActive: true }).lean();
   if (!roomType) throw ApiError.notFound('Room type not found');
-  const ratePlan = roomType.ratePlans?.find((r) => r.code === ratePlanCode && r.isActive) ||
-    roomType.ratePlans?.find((r) => r.isActive) || { code: 'EP', name: 'Room only', mealPlan: 'EP', refundable: true, priceAdjustment: 0 };
+  // A stopped plan is never sold or silently swapped for another. `heldPlan` is server-only (second argument): a guest
+  // who is already paying keeps the plan they picked even if the vendor stops it meanwhile.
+  const plans = roomType.ratePlans || [];
+  const openPlans = plans.filter((r) => r.isActive !== false);
+  const requested = plans.find((r) => r.code === ratePlanCode);
+  if (!heldPlan) {
+    if (plans.length && !openPlans.length) throw ApiError.badRequest('This room is not open for booking right now');
+    if (requested && requested.isActive === false) throw ApiError.badRequest('This rate plan is no longer available — please choose another');
+  }
+  const ratePlan = requested || openPlans[0] || { code: 'EP', name: 'Room only', mealPlan: 'EP', refundable: true, priceAdjustment: 0 };
 
   if (adults > rooms * roomType.maxAdults) throw ApiError.badRequest(`Max ${roomType.maxAdults} adults per room — add more rooms`);
   if (children > rooms * roomType.maxChildren) throw ApiError.badRequest(`Max ${roomType.maxChildren} children per room — add more rooms`);
@@ -140,7 +148,20 @@ export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn
   const dealNightsCount = potentialDealSavings > 0 ? nightlyWithDeal.filter((n) => n.original).length : 0;
 
   const extraAdults = Math.max(0, adults - rooms * roomType.baseOccupancy);
-  const extraGuestAmount = round2((extraAdults * roomType.extraAdultCharge + children * roomType.extraChildCharge) * nights);
+  const fallbackExtraAdult = ratePlan.extraPersonCharge !== null && ratePlan.extraPersonCharge !== undefined
+    ? Number(ratePlan.extraPersonCharge)
+    : (roomType.extraAdultCharge || 0);
+  // What one extra adult pays on each night (date override → plan → room). Sent to guests so screens match the bill.
+  const extraAdultByNight = nightlyNoDeal.map((n) => {
+    const av = avail.nights?.find((x) => +toDay(x.date) === +toDay(n.date));
+    return av?.extraPersonCharge ?? fallbackExtraAdult;
+  });
+  const extraAdultRate = {
+    min: Math.min(...extraAdultByNight),
+    max: Math.max(...extraAdultByNight),
+    total: round2(extraAdultByNight.reduce((s, v) => s + v, 0)), // one extra adult, whole stay
+  };
+  const extraGuestAmount = round2(extraAdults * extraAdultRate.total + children * (roomType.extraChildCharge || 0) * nights);
   const mealPlanAmount = round2(
     nightlyNoDeal.reduce((s, n) => {
       const av = avail.nights?.find((x) => +toDay(x.date) === +toDay(n.date));
@@ -236,6 +257,7 @@ export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn
       subTotal,
       offerType,
       extraGuestAmount,
+      extraAdultRate,
       mealPlanAmount,
       discount,
       couponCode: discount ? cleanCoupon : undefined,

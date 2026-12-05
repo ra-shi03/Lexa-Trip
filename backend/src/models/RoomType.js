@@ -8,6 +8,7 @@ const ratePlanSchema = new mongoose.Schema(
     mealPlan: { type: String, enum: Object.keys(MEAL_PLANS), default: 'EP' },
     refundable: { type: Boolean, default: true },
     priceAdjustment: { type: Number, default: 0 }, // per room-night, added to base nightly rate (can be negative)
+    extraPersonCharge: { type: Number, default: null }, // optional per-plan override; null falls back to roomType.extraAdultCharge
     isActive: { type: Boolean, default: true },
     channelRatePlanId: String,
   },

@@ -194,7 +194,7 @@ function describe(key, value, lookup) {
   if (value === undefined || value === null || value === '') return '—';
   if (key === 'images') return `${value.length} photo${value.length === 1 ? '' : 's'}`;
   if (key === 'description') return text(value) || '—';
-  if (key === 'ratePlans') return value.map((p) => `${p.name} (${p.priceAdjustment >= 0 ? '+' : ''}${p.priceAdjustment || 0})`).join('; ') || '—';
+  if (key === 'ratePlans') return value.map((p) => `${p.name} (${p.priceAdjustment >= 0 ? '+' : ''}${p.priceAdjustment || 0}${p.extraPersonCharge !== null && p.extraPersonCharge !== undefined ? `, extra ₹${p.extraPersonCharge}` : ''}${p.isActive === false ? ', stopped' : ''})`).join('; ') || '—';
   if (key === 'isActive') return value ? 'Yes' : 'No';
   if (Array.isArray(value)) return value.map((v) => lookup.get(String(v)) || v).join(', ') || '—';
   if (typeof value === 'object') return Object.entries(value).filter(([k, v]) => k !== '_id' && v !== '' && v !== null).map(([, v]) => lookup.get(String(v)) || v).join(', ') || '—';
