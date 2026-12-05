@@ -1,3 +1,4 @@
+import { emitBookingEvent, emitPayoutEvent } from '../../services/messaging/booking.events.js';
 import { reconcile, overview, vendorBalances } from '../../services/reconciliation.service.js';
 import { adminWalletStats, eligiblePayoutMatch, summarizeBookings } from '../../services/payout.service.js';
 import { publish } from '../../services/live.service.js';
@@ -51,6 +52,7 @@ export async function processRefund(req, res) {
   b.cancellation.processedAt = new Date();
   b.paymentStatus = payment.status;
   await b.save();
+  emitBookingEvent('booking.refund', b);
   audit(req, 'refund.process', 'Booking', b._id, { amount: b.cancellation.refundAmount });
   ok(res, b, undefined, 'Refund processed');
 }
@@ -140,6 +142,7 @@ export async function updatePayout(req, res) {
     if (status === 'paid') p.paidAt = new Date();
     await p.save();
     if (status === 'paid') {
+      emitPayoutEvent(p);
       await notify({
         recipientType: 'vendor',
         recipient: p.vendor,

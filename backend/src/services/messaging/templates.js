@@ -6,13 +6,25 @@ import { formatDay, formatDateTime } from '../../utils/clock.js';
  *
  * `attach` = the voucher PDF that goes with it (stays only).
  */
-export const BOOKING_EVENTS = {
-  'booking.pending': 'Booking waiting for confirmation',
-  'booking.confirmed': 'Booking confirmed',
-  'booking.rejected': 'Booking rejected by the hotel',
-  'booking.cancelled': 'Booking cancelled',
-};
 export const ROLES = ['customer', 'vendor', 'admin'];
+const ALL = ROLES;
+const PARTNERS = ['vendor', 'admin'];
+
+/** Every message this app can send: its admin-page label and who it goes to */
+export const EVENTS = {
+  'booking.pending': { label: 'Booking waiting for confirmation', roles: ALL },
+  'booking.confirmed': { label: 'Booking confirmed', roles: ALL },
+  'booking.rejected': { label: 'Booking rejected by the hotel', roles: ALL },
+  'booking.cancelled': { label: 'Booking cancelled', roles: ALL },
+  'booking.checkin_reminder': { label: 'Reminder the day before check-in', roles: ['customer', 'vendor'] },
+  'booking.completed': { label: 'Stay completed', roles: ALL },
+  'booking.refund': { label: 'Refund started', roles: ALL },
+  'booking.payment_failed': { label: 'Payment failed', roles: ['customer', 'admin'] },
+  'payout.processed': { label: 'Vendor payout sent', roles: PARTNERS },
+  'channel.booking': { label: 'Channel manager booking', roles: PARTNERS },
+  'channel.cancelled': { label: 'Channel manager cancellation', roles: PARTNERS },
+  'channel.sync_failed': { label: 'Channel manager update failed', roles: PARTNERS },
+};
 
 const stay = (c) => [c.checkIn, c.checkOut];
 
@@ -43,67 +55,152 @@ const WHATSAPP = {
     vendor: { name: 'lt_cancelled_vendor', values: (c) => [c.code, c.property, c.guest, ...stay(c), c.room] },
     admin: { name: 'lt_cancelled_admin', values: (c) => [c.code, c.property, c.guest, c.refund] },
   },
+  'booking.checkin_reminder': {
+    customer: { name: 'lt_checkin_customer', values: (c) => [c.guest, c.property, c.checkIn, c.code, c.checkInTime] },
+    vendor: { name: 'lt_checkin_vendor', values: (c) => [c.guest, c.property, c.checkIn, c.code, c.room] },
+  },
+  'booking.completed': {
+    customer: { name: 'lt_completed_customer', attach: 'invoice', values: (c) => [c.guest, c.property, c.code] },
+    vendor: {
+      name: (c) => (c.payAtProperty ? 'lt_completed_vendor_pay_at_hotel' : 'lt_completed_vendor'),
+      values: (c) => [c.code, c.property, c.total, ...(c.payAtProperty ? [c.payable] : [c.commission, c.share])],
+      needs: 'commission',
+    },
+    admin: { name: 'lt_completed_admin', values: (c) => [c.code, c.property, c.guest, c.total] },
+  },
+  'booking.refund': {
+    customer: { name: 'lt_refund_customer', values: (c) => [c.guest, c.refundAmount, c.code, c.support] },
+    vendor: { name: 'lt_refund_vendor', values: (c) => [c.code, c.property, c.refundAmount] },
+    admin: { name: 'lt_refund_admin', values: (c) => [c.code, c.guest, c.refundAmount] },
+  },
+  'booking.payment_failed': {
+    customer: { name: 'lt_payment_failed_customer', values: (c) => [c.guest, c.code, c.property] },
+    admin: { name: 'lt_payment_failed_admin', values: (c) => [c.code, c.property, c.guest, c.total] },
+  },
+  'payout.processed': {
+    vendor: { anyType: true, name: 'lt_payout_vendor', values: (c) => [c.amount, c.reference] },
+    admin: { anyType: true, name: 'lt_payout_admin', values: (c) => [c.amount, c.vendorName, c.reference] },
+  },
+  'channel.booking': {
+    vendor: { name: 'lt_channel_vendor', values: (c) => [c.code, c.property, c.guest, ...stay(c), c.room] },
+    admin: { name: 'lt_channel_admin', values: (c) => [c.code, c.property, c.channelRef, ...stay(c)] },
+  },
+  // the approved cancellation texts say what is needed here too
+  'channel.cancelled': {
+    vendor: { name: 'lt_cancelled_vendor', values: (c) => [c.code, c.property, c.guest, ...stay(c), c.room] },
+    admin: { name: 'lt_cancelled_admin', values: (c) => [c.code, c.property, c.guest, 'Handled by the channel'] },
+  },
+  'channel.sync_failed': {
+    vendor: { anyType: true, name: 'lt_sync_failed_vendor', values: (c) => [c.property, c.date] },
+    admin: { anyType: true, name: 'lt_sync_failed_admin', values: (c) => [c.property, c.date, c.reason] },
+  },
 };
+
+export const hasWhatsapp = (event, role) => Boolean(WHATSAPP[event]?.[role]);
 
 // WhatsApp rejects empty variables, new lines, tabs and long runs of spaces
 const clean = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) || '-';
 
 /** The approved WhatsApp message for a stay, or null when there is none to send */
 export function whatsappMessage(event, role, ctx) {
-  const t = ctx.hotel ? WHATSAPP[event]?.[role] : null; // the approved texts are about stays only
-  if (!t || (t.needs && ctx[t.needs] === undefined)) return null;
+  const t = WHATSAPP[event]?.[role];
+  // the booking texts are about stays only
+  if (!t || (!t.anyType && !ctx.hotel) || (t.needs && ctx[t.needs] === undefined)) return null;
   return { templateName: typeof t.name === 'function' ? t.name(ctx) : t.name, values: t.values(ctx).map(clean), ...(t.attach ? { attach: t.attach } : {}) };
 }
 
 const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
 
-const TITLE = { 'booking.pending': 'Booking waiting for confirmation', 'booking.confirmed': 'Booking confirmed', 'booking.rejected': 'Booking not accepted', 'booking.cancelled': 'Booking cancelled' };
+const TITLE = {
+  'booking.pending': 'Booking waiting for confirmation', 'booking.confirmed': 'Booking confirmed', 'booking.rejected': 'Booking not accepted', 'booking.cancelled': 'Booking cancelled',
+  'booking.checkin_reminder': 'Your stay is tomorrow', 'booking.completed': 'Stay completed', 'booking.refund': 'Refund started', 'booking.payment_failed': 'Payment failed',
+  'payout.processed': 'Payout sent', 'channel.booking': 'New channel booking', 'channel.cancelled': 'Channel booking cancelled', 'channel.sync_failed': 'Channel manager update failed',
+};
 const INTRO = {
   customer: {
     'booking.pending': 'We have received your booking. We will write again as soon as it is confirmed.',
     'booking.confirmed': 'Your booking is confirmed.',
     'booking.rejected': 'We are sorry, your booking could not be accepted.',
     'booking.cancelled': 'Your booking has been cancelled.',
+    'booking.checkin_reminder': 'this is a reminder that your stay starts tomorrow. Please carry a valid government photo ID.',
+    'booking.completed': 'thank you for staying with us. We hope to see you again.',
+    'booking.refund': 'your refund has been started. Banks usually take a few working days to show it.',
+    'booking.payment_failed': 'the payment did not go through, so the booking is not confirmed. Please try booking again.',
   },
   vendor: {
     'booking.pending': 'A new booking is waiting. Please check it in your vendor panel.',
     'booking.confirmed': 'You have a new confirmed booking.',
     'booking.rejected': 'This booking has been marked as rejected. No further action is needed.',
     'booking.cancelled': 'This booking has been cancelled.',
+    'booking.checkin_reminder': 'A guest is arriving tomorrow.',
+    'booking.completed': 'This stay is complete. Your settlement summary is below.',
+    'booking.refund': 'A refund to the guest has been started. No action is needed from you.',
+    'payout.processed': 'Your payout has been processed.',
+    'channel.booking': 'A booking arrived from your channel manager. Commission is as per your channel agreement.',
+    'channel.cancelled': 'A channel booking has been cancelled.',
+    'channel.sync_failed': 'An update to your channel manager failed. Please check your inventory page and sync again.',
   },
   admin: {
     'booking.pending': 'A booking is waiting for confirmation.',
     'booking.confirmed': 'A booking has been confirmed.',
     'booking.rejected': 'A booking was rejected. Please check the refund and help the guest if needed.',
     'booking.cancelled': 'A booking has been cancelled.',
+    'booking.completed': 'A stay has been completed.',
+    'booking.refund': 'A refund has been started.',
+    'booking.payment_failed': 'A payment failed.',
+    'payout.processed': 'A vendor payout has been marked as paid.',
+    'channel.booking': 'A booking arrived from a channel manager.',
+    'channel.cancelled': 'A channel booking has been cancelled.',
+    'channel.sync_failed': 'A channel manager update failed.',
   },
 };
 
-export const attachmentFor = (event, role, ctx) => (event === 'booking.confirmed' && ctx.hotel ? { customer: 'customer_voucher', vendor: 'vendor_voucher' }[role] : undefined);
+export const attachmentFor = (event, role, ctx) => {
+  if (!ctx.hotel) return undefined;
+  if (event === 'booking.confirmed') return { customer: 'customer_voucher', vendor: 'vendor_voucher' }[role];
+  return event === 'booking.completed' && role === 'customer' ? 'invoice' : undefined;
+};
 
-export function emailMessage(event, role, ctx, { seller = '' } = {}) {
+function detailRows(event, role, ctx) {
+  if (event === 'payout.processed') return [role === 'admin' && ['Vendor', ctx.vendorName], ['Amount', `Rs ${ctx.amount}`], ['Reference', ctx.reference]];
+  if (event === 'channel.sync_failed') return [['Property', ctx.property], ['Date', ctx.date], role === 'admin' && ['Reason', ctx.reason]];
   const ended = event === 'booking.rejected' || event === 'booking.cancelled';
-  const rows = [
+  // which amounts this message talks about
+  const price = !ended && !['booking.refund', 'booking.checkin_reminder', 'channel.booking', 'channel.cancelled'].includes(event);
+  const own = event === 'booking.completed' && role === 'vendor' && ctx.commission !== undefined;
+  return [
     ['Booking ID', ctx.code],
     role !== 'customer' && ['Guest', ctx.guest],
+    ctx.channelRef && ['Channel reference', ctx.channelRef],
     ctx.hotel ? ['Property', ctx.property] : ['Journey', ctx.property],
     ctx.hotel && ['Room', ctx.room],
-    ctx.hotel ? ['Check-in', ctx.checkIn] : ['Departure', ctx.departure],
+    ctx.hotel ? ['Check-in', event === 'booking.checkin_reminder' && ctx.checkInTime ? `${ctx.checkIn} from ${ctx.checkInTime}` : ctx.checkIn] : ['Departure', ctx.departure],
     ctx.hotel && ['Check-out', ctx.checkOut],
     !ctx.hotel && ctx.pnr && ['PNR', ctx.pnr],
-    role === 'vendor' && !ended && ctx.payAtProperty && ['Collect from guest', `Rs ${ctx.total}`],
-    role !== 'vendor' && !ended && [ctx.payAtProperty ? 'To pay at the property' : 'Total amount', `Rs ${ctx.total}`],
+    role === 'vendor' && price && event !== 'booking.completed' && ctx.payAtProperty && ['Collect from guest', `Rs ${ctx.total}`],
+    role !== 'vendor' && price && [event === 'booking.payment_failed' ? 'Amount' : ctx.payAtProperty ? 'To pay at the property' : 'Total amount', `Rs ${ctx.total}`],
+    own && ['Guest total', `Rs ${ctx.total}`],
+    own && !ctx.payAtProperty && ['Commission', `Rs ${ctx.commission}`],
+    own && !ctx.payAtProperty && ['Your share', `Rs ${ctx.share}`],
+    own && ctx.payAtProperty && ['Payable to LexaTrip', `Rs ${ctx.payable}`],
+    event === 'booking.refund' && ['Refund amount', `Rs ${ctx.refundAmount}`],
     role !== 'vendor' && ended && ['Refund', ctx.refund],
     role === 'admin' && ended && ['Reason', ctx.reason],
-  ].filter(Boolean);
+  ];
+}
+
+export function emailMessage(event, role, ctx, { seller = '' } = {}) {
+  const intro = INTRO[role]?.[event];
+  if (!intro) return null;
+  const rows = detailRows(event, role, ctx).filter(Boolean);
   const attach = attachmentFor(event, role, ctx);
   return {
     ...(attach ? { attach } : {}),
-    subject: `${TITLE[event]} · ${ctx.code}`,
+    subject: `${TITLE[event]} · ${ctx.code || ctx.property || ctx.vendorName}`,
     html: `<div style="font-family:Arial,sans-serif;color:#14213D"><h2 style="color:#F26B1D">${TITLE[event]}</h2>
-<p>${role === 'customer' ? `Hello ${esc(ctx.guest)}, ` : ''}${INTRO[role][event]}</p>
+<p>${role === 'customer' ? `Hello ${esc(ctx.guest)}, ` : ''}${intro}</p>
 <table cellpadding="4">${rows.map(([k, v]) => `<tr><td style="color:#5B6478">${k}</td><td><b>${esc(v)}</b></td></tr>`).join('')}</table>
-${attach ? '<p>Your voucher is attached.</p>' : ''}
+${attach ? `<p>Your ${attach === 'invoice' ? 'invoice' : 'voucher'} is attached.</p>` : ''}
 ${role === 'customer' ? `<p>For help, contact ${esc(ctx.support)}.</p>` : ''}${seller ? `<p style="font-size:12px;color:#5B6478">${esc(seller)}</p>` : ''}</div>`,
   };
 }
@@ -113,11 +210,11 @@ export const vendorMoney = (financials, total) => (financials?.resolvedAt
   ? { commission: money(financials.commissionAmount), share: money(financials.vendorNetAmount), payable: money(Math.round((total - financials.vendorNetAmount) * 100) / 100) }
   : {});
 
-const money = (n) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(Number(n) || 0);
+export const money = (n) => new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(Number(n) || 0);
 const day = (d) => (d ? formatDay(d, { day: 'numeric', month: 'short', year: 'numeric' }) : '-');
 
 /** Everything a message may mention. Deliberately holds no commission or payout figure. */
-export function bookingContext(b, { guestName, support }) {
+export function bookingContext(b, { guestName, support, checkInTime }) {
   const hotel = b.type === 'hotel';
   const refunded = Number(b.cancellation?.refundAmount) || 0;
   const payAtProperty = b.paymentMethod === 'at_property';
@@ -140,5 +237,8 @@ export function bookingContext(b, { guestName, support }) {
     refund,
     reason: b.cancellation?.reason || 'Not given',
     support: support || 'our support team',
+    refundAmount: money(refunded),
+    checkInTime: checkInTime || '14:00',
+    channelRef: b.channelBookingRef,
   };
 }

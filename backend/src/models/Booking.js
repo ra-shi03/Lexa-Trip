@@ -102,6 +102,7 @@ bookingSchema.index({ type: 1, status: 1, createdAt: -1 }); // admin list filter
 bookingSchema.index({ createdAt: -1 }); // default admin sort / date ranges
 bookingSchema.index({ status: 1, holdExpiresAt: 1 }); // scheduler: expire unpaid holds (also covers status filter)
 bookingSchema.index({ status: 1, checkOut: 1 }); // scheduler: auto-complete stays
+bookingSchema.index({ status: 1, checkIn: 1 }); // scheduler: check-in reminders
 bookingSchema.index({ paymentStatus: 1, createdAt: -1 }); // finance reports
 bookingSchema.index({ channelBookingRef: 1 }, { sparse: true }); // OTA reservation lookup
 bookingSchema.index({ payout: 1 }, { sparse: true });

@@ -5,6 +5,7 @@ import { Payment, Payout } from '../models/Finance.js';
 import { gatewayByName } from './payment/gateway.js';
 import { eligiblePayoutMatch } from './payout.service.js';
 import { confirmBooking } from './booking.service.js';
+import { emitBookingEvent } from './messaging/booking.events.js';
 import { round2 } from '../utils/helpers.js';
 import { ApiError } from '../utils/ApiError.js';
 
@@ -121,6 +122,7 @@ async function settleRefund(booking, payment, amount) {
   booking.cancellation.processedAt = new Date();
   booking.paymentStatus = payment.status;
   await booking.save();
+  emitBookingEvent('booking.refund', booking); // one per booking however often this runs
 }
 
 /** Each repair re-reads the records first, so running it twice (or after a manual fix) does nothing. */
@@ -153,6 +155,7 @@ async function repairOne(issue) {
     booking.cancellation.processedAt ||= new Date();
     booking.paymentStatus = payment.status === 'success' ? booking.paymentStatus : payment.status;
     await booking.save();
+    emitBookingEvent('booking.refund', booking);
     return;
   }
   if (issue.code === 'refund_stuck') {

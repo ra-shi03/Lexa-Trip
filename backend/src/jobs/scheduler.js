@@ -1,4 +1,6 @@
 import { processQueue } from '../services/messaging/messaging.service.js';
+import { sendCheckinReminders } from '../services/messaging/reminders.js';
+import { emitBookingEvent } from '../services/messaging/booking.events.js';
 import { expireHolds } from '../services/booking.service.js';
 import { reconcile } from '../services/reconciliation.service.js';
 import { publishScheduled } from '../services/seo/content.service.js';
@@ -13,6 +15,7 @@ import { today } from '../utils/clock.js';
 const jobs = [
   { name: 'expire-payment-holds', everyMs: 60_000, run: expireHolds },
   { name: 'send-messages', everyMs: 10_000, run: processQueue }, // WhatsApp + email queue
+  { name: 'checkin-reminders', everyMs: 15 * 60_000, run: sendCheckinReminders },
   { name: 'publish-scheduled-seo', everyMs: 60_000, run: publishScheduled },
   // payment reconciliation: these jobs never move money (see services/reconciliation.service.js)
   { name: 'payments-self-heal', everyMs: 10 * 60_000, run: async () => (await reconcile({ type: 'selfheal', askGateway: true }))?.repaired },
@@ -22,12 +25,16 @@ const jobs = [
     everyMs: 60 * 60_000,
     run: async () => {
       // Stays whose checkout date has passed without a manual check-out are marked completed
+      const due = { type: 'hotel', status: { $in: ['confirmed', 'checked_in'] }, checkOut: { $lt: today() } };
+      const ending = await Booking.find(due).distinct('_id');
       const r = await Booking.updateMany(
-        { type: 'hotel', status: { $in: ['confirmed', 'checked_in'] }, checkOut: { $lt: today() } },
+        { ...due, _id: { $in: ending } },
         { $set: { status: 'completed' }, $push: { statusHistory: { status: 'completed', by: 'system', note: 'Auto-completed after checkout date', at: new Date() } } },
       );
       // stays paid at the property are taken as collected once completed (vendors mark no-shows before that)
       await Booking.updateMany({ paymentMethod: 'at_property', paymentStatus: 'pending', status: 'completed', vendorPayoutAmount: { $ne: 0 } }, { paymentStatus: 'paid' });
+      // channel bookings are completed too, but their guests hear from the channel
+      for await (const b of Booking.find({ _id: { $in: ending }, status: 'completed', source: { $ne: 'channel' } }).cursor()) await emitBookingEvent('booking.completed', b);
       return r.modifiedCount;
     },
   },

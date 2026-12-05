@@ -299,7 +299,9 @@ export async function failBooking(booking, reason = 'Payment failed') {
   }
   booking.paymentStatus = 'failed';
   booking.pushStatus('failed', 'system', reason);
-  return booking.save();
+  await booking.save();
+  emitBookingEvent('booking.payment_failed', booking);
+  return booking;
 }
 
 /** Scheduler: release inventory held by unpaid bookings. */
@@ -336,7 +338,7 @@ export async function computeHotelRefund(booking) {
  * Cancels a booking (user / vendor / admin / channel), releases inventory
  * and triggers the gateway refund.
  */
-export async function cancelBooking(booking, { by, reason, forceFullRefund = false, rejected = false }) {
+export async function cancelBooking(booking, { by, reason, forceFullRefund = false, rejected = false, replaced = false }) {
   if (['cancelled', 'failed', 'expired', 'checked_out', 'completed'].includes(booking.status)) {
     throw ApiError.conflict(`Booking is already ${booking.status}`);
   }
@@ -367,6 +369,7 @@ export async function cancelBooking(booking, { by, reason, forceFullRefund = fal
   };
   booking.pushStatus('cancelled', by, reason);
 
+  let refunded = false;
   if (refund.refundAmount > 0) {
     const payment = await Payment.findOne({ booking: booking._id, status: 'success' });
     if (payment) {
@@ -378,6 +381,7 @@ export async function cancelBooking(booking, { by, reason, forceFullRefund = fal
         booking.cancellation.refundStatus = 'processed';
         booking.cancellation.processedAt = new Date();
         booking.paymentStatus = payment.status;
+        refunded = true;
       } catch (e) {
         booking.cancellation.note = `Refund pending: ${e.message}`; // admin can retry from Refunds page
       }
@@ -387,7 +391,9 @@ export async function cancelBooking(booking, { by, reason, forceFullRefund = fal
   if (booking.commission) booking.commission.amount = round2(((booking.commission.amount || 0) * (refund.penaltyAmount || 0)) / (booking.pricing.totalAmount || 1));
   booking.vendorPayoutAmount = booking.type === 'hotel' ? round2((refund.penaltyAmount || 0) - (booking.commission?.amount || 0)) : undefined;
   await booking.save();
-  if (by !== 'channel') emitBookingEvent(rejected ? 'booking.rejected' : 'booking.cancelled', booking); // channel messages are a later phase
+  if (by !== 'channel') emitBookingEvent(rejected ? 'booking.rejected' : 'booking.cancelled', booking);
+  else if (!replaced) emitBookingEvent('channel.cancelled', booking); // a changed channel booking is announced as the new one
+  if (refunded) emitBookingEvent('booking.refund', booking);
 
   await notify({ recipientType: 'user', recipient: booking.user, title: `Booking cancelled · ${booking.bookingCode}`, body: refund.refundAmount ? `Refund of ₹${refund.refundAmount} initiated` : 'No refund applicable as per policy', type: 'booking_cancelled', data: { bookingId: booking._id } });
   if (booking.vendor) await notify({ recipientType: 'vendor', recipient: booking.vendor, title: `Booking cancelled · ${booking.bookingCode}`, body: reason || '', type: 'booking_cancelled', data: { bookingId: booking._id } });
@@ -427,7 +433,7 @@ export async function applyChannelEvent(property, evt) {
   }
   if (previous) {
     previous.inventoryReserved = false; // released above
-    await cancelBooking(previous, { by: 'channel', reason: 'Modified on OTA' });
+    await cancelBooking(previous, { by: 'channel', reason: 'Modified on OTA', replaced: true });
   }
   if (evt.kind === 'modification') await Booking.updateMany(byRef, { $unset: { idempotencyKey: 1 } }); // the key moves to the new version
   const record = {
@@ -460,5 +466,6 @@ export async function applyChannelEvent(property, evt) {
     if (e.code === 11000) return { ok: true, message: `${b.ref} was already received` };
     throw e;
   }
+  emitBookingEvent('channel.booking', booking);
   return { ok: true, message: `Created ${booking.bookingCode}` };
 }

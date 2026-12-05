@@ -1,7 +1,7 @@
 import { MessageJob } from '../../models/Messaging.js';
 import { enqueue, mode, providers } from '../../services/messaging/messaging.service.js';
 import { toE164, isEmail } from '../../services/messaging/recipients.js';
-import { BOOKING_EVENTS, ROLES, whatsappMessage } from '../../services/messaging/templates.js';
+import { EVENTS, hasWhatsapp } from '../../services/messaging/templates.js';
 import { getSettings } from '../../services/settings.service.js';
 import { audit } from '../../services/audit.service.js';
 import { env } from '../../config/env.js';
@@ -20,11 +20,7 @@ async function templates() {
   }
 }
 
-// which of the booking messages WhatsApp can send today (the rest wait for voucher PDFs)
-const sample = { hotel: true, commission: '0' };
-const rules = Object.entries(BOOKING_EVENTS).flatMap(([event, label]) => ROLES.map((role) => ({
-  event, label, role, whatsapp: Boolean(whatsappMessage(event, role, sample)),
-})));
+const rules = Object.entries(EVENTS).flatMap(([event, { label, roles }]) => roles.map((role) => ({ event, label, role, whatsapp: hasWhatsapp(event, role) })));
 
 /** Status (masked), switches, team recipients and the provider's templates */
 export async function overview(_req, res) {

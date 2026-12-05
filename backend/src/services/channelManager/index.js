@@ -1,6 +1,7 @@
 import Property from '../../models/Property.js';
 import RoomType from '../../models/RoomType.js';
 import { SyncLog } from '../../models/Misc.js';
+import { emitSyncFailure } from '../messaging/booking.events.js';
 import { toDay, isoDay, addDays } from '../../utils/helpers.js';
 import { today } from '../../utils/clock.js';
 
@@ -50,6 +51,8 @@ const adapterFor = (p) => ADAPTERS[p?.channelManager?.provider] || mockAdapter;
 
 async function log(property, provider, direction, kind, res, payload) {
   await SyncLog.create({ property, provider, direction, kind, status: res.ok ? 'success' : 'failed', message: res.message, payload });
+  // a failed connection test is already on the admin's screen
+  if (!res.ok && kind !== 'mapping') emitSyncFailure(property, res.message);
   await Property.updateOne({ _id: property }, { 'channelManager.lastSyncAt': new Date(), 'channelManager.lastSyncStatus': res.ok ? 'ok' : res.message });
 }
 
@@ -135,7 +138,14 @@ export const channelManager = {
       return { ok: false, message: 'Hotel not mapped' };
     }
     const { applyChannelEvent } = await import('../booking.service.js');
-    const result = await applyChannelEvent(property, evt);
+    let result;
+    try {
+      result = await applyChannelEvent(property, evt);
+    } catch (e) {
+      emitSyncFailure(property._id, `An incoming ${evt.kind} could not be applied: ${e.message}`);
+      throw e;
+    }
+    if (!result.ok) emitSyncFailure(property._id, result.message);
     await SyncLog.create({ property: property._id, provider, direction: 'webhook', kind: evt.kind, status: result.ok ? 'success' : 'failed', message: result.message, payload: evt });
     return result;
   },

@@ -133,7 +133,7 @@ export function MessagingSettings() {
 
       <section className="card mt-4">
         <div className="border-b border-line px-5 py-4">
-          <h2 className="font-extrabold">Booking messages</h2>
+          <h2 className="font-extrabold">Automatic messages</h2>
           <p className="text-xs text-muted">Untick a message to stop sending it. Save changes to apply.</p>
         </div>
         <div className="table-wrap">

@@ -557,6 +557,8 @@ export function propertyManager(mode) {
         default: throw ApiError.badRequest('Unknown action');
       }
       await b.save();
+      // channel guests hear from the channel that sold the stay (same rule as the auto-complete job)
+      if (action === 'check_out' && b.source !== 'channel') emitBookingEvent('booking.completed', b);
       if (action === 'approve') {
         await snapshotFinancials(b._id);
         emitBookingEvent('booking.confirmed', b);

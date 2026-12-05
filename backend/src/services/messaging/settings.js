@@ -1,10 +1,10 @@
 import { ApiError } from '../../utils/ApiError.js';
 import { toE164, isEmail } from './recipients.js';
-import { BOOKING_EVENTS, ROLES } from './templates.js';
+import { EVENTS } from './templates.js';
 
 const MAX = 10;
 /** Every switchable "event:role:channel" */
-const RULES = new Set(Object.keys(BOOKING_EVENTS).flatMap((e) => ROLES.flatMap((r) => ['whatsapp', 'email'].map((c) => `${e}:${r}:${c}`))));
+const RULES = new Set(Object.entries(EVENTS).flatMap(([e, { roles }]) => roles.flatMap((r) => ['whatsapp', 'email'].map((c) => `${e}:${r}:${c}`))));
 
 function list(values, clean, label) {
   const out = [...new Set((Array.isArray(values) ? values : []).map((v) => String(v).trim()).filter(Boolean).map((v) => {
