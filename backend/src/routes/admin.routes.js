@@ -8,7 +8,7 @@ import { validateObjectIdParams } from '../middlewares/security.js';
 import { requireAdmin } from '../middlewares/auth.js';
 import { can, masterOnly, stripRevenueForSubadmin } from '../middlewares/permission.js';
 import { documentUpload, imageUpload } from '../middlewares/upload.js';
-import { uploadLimiter } from '../middlewares/security.js';
+import { uploadLimiter, messageTestLimiter } from '../middlewares/security.js';
 import { crudFactory, mountCrud } from '../utils/crudFactory.js';
 import { cleanHtml } from '../utils/sanitizeHtml.js';
 import { Category, Amenity, Coupon, Banner, Page, Faq, CommissionRule } from '../models/Catalog.js';
@@ -17,6 +17,7 @@ import * as dash from '../controllers/admin/dashboard.controller.js';
 import * as people from '../controllers/admin/people.controller.js';
 import * as fin from '../controllers/admin/finance.controller.js';
 import * as sys from '../controllers/admin/system.controller.js';
+import * as messaging from '../controllers/admin/messaging.controller.js';
 import seoRoutes from './seo.routes.js';
 import { publishAdminWrites } from '../services/live.service.js';
 
@@ -132,6 +133,12 @@ r.post('/settings/upload', can('appearance', 'content'), imageUpload.single('fil
 r.get('/broadcasts', masterOnly, broadcast.broadcasts);
 r.post('/broadcasts', masterOnly, broadcast.send);
 r.delete('/broadcasts/:id', masterOnly, broadcast.remove);
+
+// ── WhatsApp & email (master only) ──
+r.get('/messaging', masterOnly, messaging.overview);
+r.get('/messaging/messages', masterOnly, messaging.messages);
+r.post('/messaging/test', masterOnly, messageTestLimiter, messaging.sendTest);
+r.post('/messaging/messages/:id/status', masterOnly, messaging.checkStatus);
 
 // ── Sub-admins (master only) ──
 r.get('/permissions', masterOnly, people.permissionCatalog);

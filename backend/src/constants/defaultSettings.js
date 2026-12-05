@@ -200,4 +200,11 @@ export const DEFAULT_SETTINGS = {
     flight: { provider: 'mock', status: 'sandbox' },
     channelManager: { provider: 'mock', status: 'sandbox' },
   },
+  /** WhatsApp + email messages — Admin → Developer → WhatsApp & email (master admin only, never public) */
+  messaging: {
+    whatsapp: { enabled: true },
+    email: { enabled: true },
+    adminPhones: [], // who in the team gets the admin copies
+    adminEmails: [],
+  },
 };

@@ -3,7 +3,7 @@ import { DEFAULT_SETTINGS } from '../constants/defaultSettings.js';
 import { publish, onLive } from './live.service.js';
 import { setPlatformTimezone, platformTimezone, offsetLabel } from '../utils/clock.js';
 
-const SECTIONS = ['brand', 'company', 'partnerTerms', 'theme', 'features', 'homeSections', 'home', 'popularDestinations', 'featuredStays', 'app', 'auth', 'regional', 'storage', 'booking', 'tax', 'commission', 'social', 'seo', 'integrations'];
+const SECTIONS = ['brand', 'company', 'partnerTerms', 'theme', 'features', 'homeSections', 'home', 'popularDestinations', 'featuredStays', 'app', 'auth', 'regional', 'storage', 'booking', 'tax', 'commission', 'social', 'seo', 'integrations', 'messaging'];
 let cache = null;
 let cachedAt = 0;
 const TTL = 30_000;

@@ -30,6 +30,7 @@ const settingSchema = new mongoose.Schema(
     social: { type: Object, default: {} },
     seo: { type: Object, default: {} },
     integrations: { type: Object, default: {} },
+    messaging: { type: Object, default: {} },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' },
   },
   { timestamps: true, minimize: false },

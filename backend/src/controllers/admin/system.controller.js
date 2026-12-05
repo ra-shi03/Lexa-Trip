@@ -10,6 +10,7 @@ import { saveFeaturedStays } from '../../services/featured.service.js';
 import { pushConfigured } from '../../services/push.service.js';
 import { cleanPopularSettings } from '../../services/destination.service.js';
 import { gscConfigured } from '../../services/seo/gsc.service.js';
+import { cleanMessaging } from '../../services/messaging/settings.js';
 import { cleanCompany, cleanSupport } from '../../services/company.service.js';
 import { removePrivateFile } from '../../services/privateStorage.service.js';
 import { audit } from '../../services/audit.service.js';
@@ -25,6 +26,7 @@ export const SECTION_PERMISSION = {
   popularDestinations: 'catalog',
   featuredStays: 'properties',
   booking: 'integrations', company: 'integrations', regional: 'integrations', storage: 'integrations', integrations: 'integrations', seo: 'seo', tax: 'finance', commission: 'commission',
+  messaging: 'integrations',
 };
 
 export async function getAllSettings(req, res) {
@@ -35,6 +37,7 @@ export async function getAllSettings(req, res) {
     delete out.commission;
     delete out.tax;
     delete out.storage;
+    delete out.messaging; // holds the team's phone numbers and addresses
   } else {
     out.storageStatus = await storageStatus();
   }
@@ -100,6 +103,10 @@ export async function updateSettings(req, res) {
     req.body = cleanCompany(req.body);
   }
   if (section === 'brand') req.body = cleanSupport(req.body);
+  if (section === 'messaging') {
+    if (req.admin.role !== 'master') throw ApiError.forbidden('Only the master admin can change message settings');
+    req.body = cleanMessaging(req.body);
+  }
   if (section === 'commission') {
     const rates = {};
     for (const key of ['defaultRate', 'hotel', 'bus', 'flight']) {

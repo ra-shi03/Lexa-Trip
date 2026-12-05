@@ -1,0 +1,181 @@
+import { useEffect, useState } from 'react';
+import { Save, Send, RefreshCw, MessageCircle, Mail } from 'lucide-react';
+import { PageHeader, Button, Input, Select, Toggle, TagInput, Badge, Alert, DataTable, ConfirmDialog, PageLoader, ErrorState } from '../../../components/ui';
+import { useApi } from '../../../hooks/useApi';
+import { api } from '../../../lib/api';
+import { dateTime } from '../../../lib/format';
+import { useToast } from '../../../context/ToastContext';
+
+const TONE = { sent: 'success', failed: 'danger', queued: 'warning', sending: 'warning', skipped: 'neutral' };
+const TEMPLATE_TONE = { APPROVED: 'success', REJECTED: 'danger', PENDING: 'warning' };
+
+function ProviderCard({ icon: Icon, title, status, rows, settings, onToggle }) {
+  return (
+    <section className="card card-pad space-y-3">
+      <div className="flex items-center gap-3">
+        <span className="grid h-11 w-11 flex-none place-items-center rounded-xl bg-secondary text-white"><Icon size={20} /></span>
+        <h2 className="min-w-0 flex-1 font-extrabold">{title}</h2>
+        <Badge tone={status.configured ? 'success' : 'warning'}>{status.configured ? 'Set up' : 'Not set up'}</Badge>
+      </div>
+      <dl className="space-y-1 text-sm">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex justify-between gap-3"><dt className="text-muted">{label}</dt><dd className="truncate font-semibold">{value || '—'}</dd></div>
+        ))}
+      </dl>
+      <div className="border-t border-line pt-3"><Toggle label={`Send ${title} messages`} checked={settings.enabled !== false} onChange={onToggle} /></div>
+    </section>
+  );
+}
+
+/** Admin → Developer → WhatsApp & email (master only). Keys live in the server's .env; only masked values arrive here. */
+export function MessagingSettings() {
+  const toast = useToast();
+  const info = useApi(() => api.get('/admin/messaging'), []);
+  const [filter, setFilter] = useState({ page: 1, channel: '', status: '' });
+  const log = useApi(() => api.get('/admin/messaging/messages', filter), [filter.page, filter.channel, filter.status]);
+  const [form, setForm] = useState(null);
+  const [saved, setSaved] = useState(null);
+  const [test, setTest] = useState({ channel: 'whatsapp', to: '', templateCode: '' });
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState('');
+
+  useEffect(() => {
+    if (info.data && !form) { setForm(info.data.settings); setSaved(info.data.settings); }
+  }, [info.data, form]);
+
+  // waiting messages are sent in the background: refresh until none are left
+  const waiting = log.data?.some((m) => m.status === 'queued' && !m.attempts) || log.data?.some((m) => m.status === 'sending');
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const timer = setInterval(() => api.get('/admin/messaging/messages', filter).then(({ data }) => log.setData(data)).catch(() => {}), 4000);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [waiting, filter]);
+
+  if (info.error && !info.data) return <ErrorState error={info.error} onRetry={info.reload} />;
+  if (!info.data || !form) return <PageLoader />;
+  const { mode, whatsapp, email, templates, templateError, retentionDays } = info.data;
+  const live = mode === 'live';
+  const dirty = JSON.stringify(form) !== JSON.stringify(saved);
+  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  const testable = templates.filter((t) => t.category === 'UTILITY' && t.type === 'TEXT' && (!live || t.status === 'APPROVED'));
+
+  const save = async () => {
+    setBusy('save');
+    try {
+      const { data } = await api.put('/admin/settings/messaging', form);
+      setForm(data.messaging);
+      setSaved(data.messaging);
+      toast.success('Settings saved');
+    } catch (e) { toast.error(e); } finally { setBusy(''); }
+  };
+  const sendTest = async () => {
+    setBusy('test');
+    try {
+      const { message } = await api.post('/admin/messaging/test', test);
+      toast.success(message);
+      await log.reload();
+    } catch (e) { toast.error(e); } finally { setBusy(''); setConfirm(false); }
+  };
+  const check = async (m) => {
+    try {
+      const { message } = await api.post(`/admin/messaging/messages/${m._id}/status`);
+      toast.success(message);
+      await log.reload();
+    } catch (e) { toast.error(e); }
+  };
+
+  const columns = [
+    { key: 'createdAt', label: 'When', render: (m) => dateTime(m.createdAt) },
+    { key: 'channel', label: 'Channel', render: (m) => (m.channel === 'email' ? 'Email' : 'WhatsApp') },
+    { key: 'to', label: 'To' },
+    { key: 'what', label: 'Message', render: (m) => m.payload?.templateName || m.payload?.subject || m.event },
+    {
+      key: 'status', label: 'Status', render: (m) => (
+        <div className="max-w-[260px]">
+          <div className="flex flex-wrap gap-1">
+            {m.status === 'sent' && m.mode === 'test' ? <Badge tone="neutral">test only, not sent</Badge> : <Badge tone={TONE[m.status]}>{m.status}</Badge>}
+            {m.providerStatus && <Badge tone="primary">{m.providerStatus}</Badge>}
+          </div>
+          {m.error && <p className="mt-1 text-xs text-danger">{m.error}</p>}
+        </div>
+      ),
+    },
+    { key: 'actions', label: '', align: 'right', render: (m) => (m.channel === 'whatsapp' && m.mode === 'live' && m.providerRef ? <Button size="xs" variant="ghost" icon={RefreshCw} onClick={() => check(m)}>Check delivery</Button> : null) },
+  ];
+
+  return (
+    <div>
+      <PageHeader
+        title="WhatsApp & email"
+        subtitle="Provider status, test messages and the record of what was sent."
+        actions={(
+          <div className="flex items-center gap-2 whitespace-nowrap">
+            {dirty && <Badge tone="warning">Unsaved</Badge>}
+            {dirty && <Button variant="ghost" onClick={() => setForm(saved)}>Discard</Button>}
+            <Button icon={Save} loading={busy === 'save'} disabled={!dirty} onClick={save}>Save changes</Button>
+          </div>
+        )}
+      />
+
+      <Alert tone={live ? 'success' : 'warning'} title={live ? 'Live: messages are really sent' : 'Test mode: nothing is sent'} className="mb-4">
+        {live ? 'WhatsApp messages use your Bhash wallet balance.' : 'Messages are queued and recorded, but never leave the server. To send for real, set NOTIFY_MODE=live in the server’s .env and restart.'}
+        {' '}Booking messages are not connected yet; booking emails work as before.
+      </Alert>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <ProviderCard icon={MessageCircle} title="WhatsApp" status={whatsapp} settings={form.whatsapp} onToggle={(enabled) => set({ whatsapp: { enabled } })}
+          rows={[['Provider', whatsapp.provider], ['Business code', whatsapp.businessCode], ['API key', whatsapp.apiKey]]} />
+        <ProviderCard icon={Mail} title="Email" status={email} settings={form.email} onToggle={(enabled) => set({ email: { enabled } })}
+          rows={[['Server', email.host], ['From', email.from], ['Reply to', email.replyTo]]} />
+      </div>
+
+      <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
+        <section className="card card-pad space-y-4">
+          <h2 className="font-extrabold">Team who gets admin messages</h2>
+          <TagInput label="WhatsApp numbers" hint="10-digit numbers are taken as Indian (+91)." max={10} value={form.adminPhones} onChange={(adminPhones) => set({ adminPhones })} />
+          <TagInput label="Email addresses" max={10} value={form.adminEmails} onChange={(adminEmails) => set({ adminEmails })} />
+        </section>
+
+        <form className="card card-pad space-y-4" onSubmit={(e) => { e.preventDefault(); if (live) setConfirm(true); else sendTest(); }}>
+          <h2 className="font-extrabold">Send a test message</h2>
+          <Select label="Channel" value={test.channel} onChange={(e) => setTest({ channel: e.target.value, to: '', templateCode: '' })} options={[{ value: 'whatsapp', label: 'WhatsApp' }, { value: 'email', label: 'Email' }]} />
+          <Input label={test.channel === 'email' ? 'Email address' : 'WhatsApp number'} type={test.channel === 'email' ? 'email' : 'tel'} required value={test.to} onChange={(e) => setTest({ ...test, to: e.target.value })} />
+          {test.channel === 'whatsapp' && (
+            <Select label="Template" placeholder="Choose a template" required value={test.templateCode} onChange={(e) => setTest({ ...test, templateCode: e.target.value })}
+              options={testable.map((t) => ({ value: t.code, label: `${t.name} (${t.status.toLowerCase()})` }))}
+              hint={templateError || (!testable.length ? 'No template can be used yet.' : undefined)} />
+          )}
+          <Button type="submit" icon={Send} loading={busy === 'test'} disabled={!test.to || (test.channel === 'whatsapp' && !test.templateCode)}>Send test</Button>
+        </form>
+      </div>
+
+      {templates.length > 0 && (
+        <section className="card card-pad mt-4">
+          <h2 className="font-extrabold">WhatsApp templates</h2>
+          <ul className="mt-3 grid gap-2 md:grid-cols-2 xl:grid-cols-3">
+            {templates.map((t) => (
+              <li key={t.code} className="flex items-center justify-between gap-2 rounded-brand border border-line px-3 py-2 text-sm">
+                <span className="min-w-0 truncate" title={t.content}>{t.name}</span>
+                <Badge tone={TEMPLATE_TONE[t.status] || 'neutral'}>{t.status.toLowerCase()}</Badge>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <div className="mb-2 mt-6 flex flex-wrap items-end gap-3">
+        <div className="min-w-0 flex-1">
+          <h2 className="font-extrabold">Message record</h2>
+          <p className="text-xs text-muted">Kept for {retentionDays} days.</p>
+        </div>
+        <Select size="sm" aria-label="Channel filter" placeholder="All channels" value={filter.channel} onChange={(e) => setFilter({ ...filter, channel: e.target.value, page: 1 })} options={[{ value: 'whatsapp', label: 'WhatsApp' }, { value: 'email', label: 'Email' }]} />
+        <Select size="sm" aria-label="Status filter" placeholder="All statuses" value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value, page: 1 })} options={Object.keys(TONE)} />
+        <Button size="sm" variant="outline" icon={RefreshCw} onClick={log.reload}>Refresh</Button>
+      </div>
+      <DataTable columns={columns} rows={log.data} loading={log.loading} error={log.error} onRetry={log.reload} meta={log.meta} onPage={(page) => setFilter({ ...filter, page })} />
+
+      <ConfirmDialog open={confirm} onClose={() => setConfirm(false)} onConfirm={sendTest} loading={busy === 'test'} tone="primary" title="Send a real message?" confirmLabel="Send" message={`This sends a real ${test.channel === 'email' ? 'email' : 'WhatsApp message'} to ${test.to}.`} />
+    </div>
+  );
+}

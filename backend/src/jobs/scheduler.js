@@ -1,3 +1,4 @@
+import { processQueue } from '../services/messaging/messaging.service.js';
 import { expireHolds } from '../services/booking.service.js';
 import { reconcile } from '../services/reconciliation.service.js';
 import { publishScheduled } from '../services/seo/content.service.js';
@@ -11,6 +12,7 @@ import { today } from '../utils/clock.js';
  */
 const jobs = [
   { name: 'expire-payment-holds', everyMs: 60_000, run: expireHolds },
+  { name: 'send-messages', everyMs: 10_000, run: processQueue }, // WhatsApp + email queue
   { name: 'publish-scheduled-seo', everyMs: 60_000, run: publishScheduled },
   // payment reconciliation: these jobs never move money (see services/reconciliation.service.js)
   { name: 'payments-self-heal', everyMs: 10 * 60_000, run: async () => (await reconcile({ type: 'selfheal', askGateway: true }))?.repaired },

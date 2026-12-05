@@ -35,6 +35,7 @@ export const env = {
     placesMax: num('RATE_LIMIT_PLACES_MAX', 90), // address / city / pincode lookups per window (paid Google API)
     refreshMax: num('RATE_LIMIT_REFRESH_MAX', 60), // token refreshes per 15 min per IP
     liveMax: num('RATE_LIMIT_LIVE_MAX', 30), // live-update stream (re)connections per window per IP
+    messageTestMax: num('RATE_LIMIT_MESSAGE_TEST', 10), // admin test WhatsApp / email per 10 min
   },
   /** MongoDB connection pool & index behaviour */
   db: {
@@ -61,6 +62,18 @@ export const env = {
     user: process.env.SMTP_USER,
     pass: process.env.SMTP_PASS,
     from: process.env.MAIL_FROM || 'LexaTrip <no-reply@lexatrip.com>',
+    replyTo: process.env.MAIL_REPLY_TO || '',
+  },
+
+  /** WhatsApp + email queue (services/messaging). Nothing leaves the server unless NOTIFY_MODE=live */
+  messaging: {
+    mode: process.env.NOTIFY_MODE === 'live' ? 'live' : 'test',
+    retentionDays: num('NOTIFY_RETENTION_DAYS', 90),
+    bhash: {
+      base: (process.env.BHASH_API_BASE || 'https://apiv2.bhashsms.com').replace(/\/$/, ''),
+      apiKey: process.env.BHASH_API_KEY || '',
+      businessCode: process.env.BHASH_BUSINESS_CODE || '',
+    },
   },
 
   payment: {
