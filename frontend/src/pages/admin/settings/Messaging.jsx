@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Save, Send, RefreshCw, MessageCircle, Mail } from 'lucide-react';
-import { PageHeader, Button, Input, Select, Toggle, TagInput, Badge, Alert, DataTable, ConfirmDialog, PageLoader, ErrorState } from '../../../components/ui';
+import { PageHeader, Button, Input, Select, Toggle, Checkbox, TagInput, Badge, Alert, DataTable, ConfirmDialog, PageLoader, ErrorState } from '../../../components/ui';
 import { useApi } from '../../../hooks/useApi';
 import { api } from '../../../lib/api';
 import { dateTime } from '../../../lib/format';
 import { useToast } from '../../../context/ToastContext';
 
 const TONE = { sent: 'success', failed: 'danger', queued: 'warning', sending: 'warning', skipped: 'neutral' };
+const WHO = { customer: 'Guest', vendor: 'Hotel', admin: 'LexaTrip team' };
 const TEMPLATE_TONE = { APPROVED: 'success', REJECTED: 'danger', PENDING: 'warning' };
 
 function ProviderCard({ icon: Icon, title, status, rows, settings, onToggle }) {
@@ -54,7 +55,7 @@ export function MessagingSettings() {
 
   if (info.error && !info.data) return <ErrorState error={info.error} onRetry={info.reload} />;
   if (!info.data || !form) return <PageLoader />;
-  const { mode, whatsapp, email, templates, templateError, retentionDays } = info.data;
+  const { mode, whatsapp, email, templates, templateError, retentionDays, rules } = info.data;
   const live = mode === 'live';
   const dirty = JSON.stringify(form) !== JSON.stringify(saved);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
@@ -88,7 +89,7 @@ export function MessagingSettings() {
   const columns = [
     { key: 'createdAt', label: 'When', render: (m) => dateTime(m.createdAt) },
     { key: 'channel', label: 'Channel', render: (m) => (m.channel === 'email' ? 'Email' : 'WhatsApp') },
-    { key: 'to', label: 'To' },
+    { key: 'to', label: 'To', render: (m) => <><span className="block">{m.to}</span><span className="text-xs text-muted">{WHO[m.recipientType]}</span></> },
     { key: 'what', label: 'Message', render: (m) => m.payload?.templateName || m.payload?.subject || m.event },
     {
       key: 'status', label: 'Status', render: (m) => (
@@ -120,7 +121,7 @@ export function MessagingSettings() {
 
       <Alert tone={live ? 'success' : 'warning'} title={live ? 'Live: messages are really sent' : 'Test mode: nothing is sent'} className="mb-4">
         {live ? 'WhatsApp messages use your Bhash wallet balance.' : 'Messages are queued and recorded, but never leave the server. To send for real, set NOTIFY_MODE=live in the server’s .env and restart.'}
-        {' '}Booking messages are not connected yet; booking emails work as before.
+        {' '}Until then, guests get the same booking email as before.
       </Alert>
 
       <div className="grid gap-4 lg:grid-cols-2">
@@ -129,6 +130,32 @@ export function MessagingSettings() {
         <ProviderCard icon={Mail} title="Email" status={email} settings={form.email} onToggle={(enabled) => set({ email: { enabled } })}
           rows={[['Server', email.host], ['From', email.from], ['Reply to', email.replyTo]]} />
       </div>
+
+      <section className="card mt-4">
+        <div className="border-b border-line px-5 py-4">
+          <h2 className="font-extrabold">Booking messages</h2>
+          <p className="text-xs text-muted">Untick a message to stop sending it. Save changes to apply.</p>
+        </div>
+        <div className="table-wrap">
+          <table className="table">
+            <thead><tr><th>When</th><th>To</th><th>WhatsApp</th><th>Email</th></tr></thead>
+            <tbody>
+              {rules.map((r) => (
+                <tr key={`${r.event}:${r.role}`}>
+                  <td>{r.label}</td>
+                  <td>{WHO[r.role]}</td>
+                  {['whatsapp', 'email'].map((channel) => {
+                    const key = `${r.event}:${r.role}:${channel}`;
+                    if (channel === 'whatsapp' && !r.whatsapp) return <td key={channel} className="text-xs text-muted">Needs voucher PDF</td>;
+                    const off = form.disabled || [];
+                    return <td key={channel}><Checkbox label={<span className="sr-only">{`${r.label} to ${WHO[r.role]} by ${channel}`}</span>} checked={!off.includes(key)} onChange={(on) => set({ disabled: on ? off.filter((k) => k !== key) : [...off, key] })} /></td>;
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
         <section className="card card-pad space-y-4">

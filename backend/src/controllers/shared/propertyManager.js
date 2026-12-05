@@ -10,6 +10,7 @@ import { SyncLog } from '../../models/Misc.js';
 import { inventoryGrid, bulkUpdate, cloneInventory, updateRatePlanFromInventory, exportInventoryWorkbook } from '../../services/inventory.service.js';
 import { channelManager } from '../../services/channelManager/index.js';
 import { cancelBooking } from '../../services/booking.service.js';
+import { emitBookingEvent } from '../../services/messaging/booking.events.js';
 import { notify } from '../../services/notification/notification.service.js';
 import { audit } from '../../services/audit.service.js';
 import { ok, created } from '../../utils/response.js';
@@ -520,7 +521,7 @@ export function propertyManager(mode) {
         case 'approve': need(['pending_approval']); b.pushStatus('confirmed', by, note); break;
         case 'reject':
           need(['pending_approval']);
-          await cancelBooking(b, { by, reason: note || 'Declined by property', forceFullRefund: true });
+          await cancelBooking(b, { by, reason: note || 'Declined by property', forceFullRefund: true, rejected: true });
           broadcast();
           return ok(res, b, undefined, 'Booking declined & refunded');
         case 'check_in': {
@@ -555,6 +556,7 @@ export function propertyManager(mode) {
         default: throw ApiError.badRequest('Unknown action');
       }
       await b.save();
+      if (action === 'approve') emitBookingEvent('booking.confirmed', b);
       if (['approve', 'check_in', 'check_out', 'mark_paid'].includes(action)) {
         const title = action === 'mark_paid'
           ? `Payment received · ${b.bookingCode}`

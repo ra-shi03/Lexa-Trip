@@ -206,5 +206,6 @@ export const DEFAULT_SETTINGS = {
     email: { enabled: true },
     adminPhones: [], // who in the team gets the admin copies
     adminEmails: [],
+    disabled: [], // booking messages switched off, as "event:role:channel"
   },
 };

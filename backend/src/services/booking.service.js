@@ -12,6 +12,7 @@ import { busProvider } from './providers/bus/index.js';
 import { flightProvider } from './providers/flight/index.js';
 import { notify, sendEmail, bookingEmailHtml } from './notification/notification.service.js';
 import { sellerLine } from './company.service.js';
+import { emitBookingEvent, emailsGuest } from './messaging/booking.events.js';
 import { ApiError } from '../utils/ApiError.js';
 import { randomCode, round2, toDay } from '../utils/helpers.js';
 
@@ -256,7 +257,9 @@ export async function confirmBooking(booking, { paid = true } = {}) {
 
   const email = booking.primaryGuest?.email;
   await notify({ recipientType: 'user', recipient: booking.user, title: `Booking ${booking.status === 'confirmed' ? 'confirmed' : 'received'} · ${booking.bookingCode}`, body: booking.type === 'hotel' ? `${booking.snapshot.propertyName}, ${booking.snapshot.city}` : `${booking.trip.from} → ${booking.trip.to}`, type: 'booking_confirmed', data: { bookingId: booking._id } });
-  if (email) await sendEmail({ to: email, subject: `Your LexaTrip booking ${booking.bookingCode}`, html: bookingEmailHtml(booking, await emailFooter()) });
+  const event = booking.status === 'pending_approval' ? 'booking.pending' : 'booking.confirmed';
+  emitBookingEvent(event, booking); // WhatsApp + email queue; not awaited on purpose
+  if (email && !(await emailsGuest(event))) await sendEmail({ to: email, subject: `Your LexaTrip booking ${booking.bookingCode}`, html: bookingEmailHtml(booking, await emailFooter()) });
   if (booking.vendor) await notify({ recipientType: 'vendor', recipient: booking.vendor, title: `New booking ${booking.bookingCode}`, body: `${booking.snapshot.roomName} · ${booking.nights} night(s)${paid ? '' : ` · collect ₹${booking.pricing.totalAmount.toLocaleString('en-IN')} from the guest`}`, type: 'new_booking', data: { bookingId: booking._id } });
   return booking;
 }
@@ -331,7 +334,7 @@ export async function computeHotelRefund(booking) {
  * Cancels a booking (user / vendor / admin / channel), releases inventory
  * and triggers the gateway refund.
  */
-export async function cancelBooking(booking, { by, reason, forceFullRefund = false }) {
+export async function cancelBooking(booking, { by, reason, forceFullRefund = false, rejected = false }) {
   if (['cancelled', 'failed', 'expired', 'checked_out', 'completed'].includes(booking.status)) {
     throw ApiError.conflict(`Booking is already ${booking.status}`);
   }
@@ -382,6 +385,7 @@ export async function cancelBooking(booking, { by, reason, forceFullRefund = fal
   if (booking.commission) booking.commission.amount = round2(((booking.commission.amount || 0) * (refund.penaltyAmount || 0)) / (booking.pricing.totalAmount || 1));
   booking.vendorPayoutAmount = booking.type === 'hotel' ? round2((refund.penaltyAmount || 0) - (booking.commission?.amount || 0)) : undefined;
   await booking.save();
+  if (by !== 'channel') emitBookingEvent(rejected ? 'booking.rejected' : 'booking.cancelled', booking); // channel messages are a later phase
 
   await notify({ recipientType: 'user', recipient: booking.user, title: `Booking cancelled · ${booking.bookingCode}`, body: refund.refundAmount ? `Refund of ₹${refund.refundAmount} initiated` : 'No refund applicable as per policy', type: 'booking_cancelled', data: { bookingId: booking._id } });
   if (booking.vendor) await notify({ recipientType: 'vendor', recipient: booking.vendor, title: `Booking cancelled · ${booking.bookingCode}`, body: reason || '', type: 'booking_cancelled', data: { bookingId: booking._id } });

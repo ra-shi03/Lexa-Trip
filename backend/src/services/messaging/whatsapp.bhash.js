@@ -72,12 +72,33 @@ export async function listTemplates() {
   }));
 }
 
+let known = null;
+let knownUntil = 0;
+
+/** Booking messages name their template; the provider's code for it is looked up (and approval checked) here */
+async function codeFor(name) {
+  if (!known || Date.now() > knownUntil || !known.some((t) => t.name === name)) {
+    known = await listTemplates();
+    knownUntil = Date.now() + 10 * 60_000;
+  }
+  const t = known.find((x) => x.name === name);
+  if (!t) throw new SendError(`Template ${name} does not exist on the WhatsApp account`, 'permanent');
+  if (t.status !== 'APPROVED') throw new SendError(`Template ${name} is not approved (${t.status})`, 'permanent');
+  return t.code;
+}
+
 export async function send({ to, payload }) {
+  let { templateCode } = payload;
+  try {
+    templateCode ||= await codeFor(payload.templateName);
+  } catch (e) {
+    throw new SendError(e.message, e.kind === 'permanent' ? 'permanent' : 'retry'); // the message itself was not sent
+  }
   const r = await authed('/customer/api/v1/campaign/sendMessage', {
     method: 'POST',
     body: JSON.stringify({
       businessCode: cfg().businessCode,
-      templateCode: payload.templateCode,
+      templateCode,
       mobileNumbers: to.replace(/^\+/, ''),
       values: (payload.values || []).map((value, i) => ({ variable: String(i + 1), value: String(value) })),
       ...(payload.document ? { header: { type: 'DOCUMENT', value: payload.document } } : {}),
