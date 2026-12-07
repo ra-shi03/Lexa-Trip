@@ -1,5 +1,5 @@
 import nodemailer from 'nodemailer';
-import { env } from '../../config/env.js';
+import { env, onEnvChange } from '../../config/env.js';
 import { SendError } from './errors.js';
 
 /** Email provider: any SMTP service (SES, Zoho, Brevo …). Same shape as the WhatsApp provider. */
@@ -14,6 +14,7 @@ export const status = () => ({
 });
 
 let transporter = null;
+onEnvChange(() => { transporter = null; });
 const mailer = () => {
   transporter ||= nodemailer.createTransport({
     host: env.smtp.host,

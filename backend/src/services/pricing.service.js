@@ -7,6 +7,7 @@ import Vendor from '../models/Vendor.js';
 import { getSettings } from './settings.service.js';
 import { getAvailability } from './inventory.service.js';
 import { dealsFor, applyDealsToNights, publicDeal } from './deal.service.js';
+import { liveRate } from './supplierHotels.service.js';
 import { ApiError } from '../utils/ApiError.js';
 import { dayRange, nightsBetween, round2, toDay } from '../utils/helpers.js';
 
@@ -137,9 +138,15 @@ export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn
   if (children > rooms * roomType.maxChildren) throw ApiError.badRequest(`Max ${roomType.maxChildren} children per room — add more rooms`);
   if (adults + children > rooms * roomType.maxOccupancy) throw ApiError.badRequest(`Max ${roomType.maxOccupancy} guests per room`);
 
-  const avail = (await getAvailability([roomType], checkIn, checkOut))[String(roomType._id)];
-  const deals = await dealsFor(propertyId, checkIn, checkOut);
-  const nightlyNoDeal = await nightlyRates(roomType, checkIn, checkOut, avail.nights, deals, undefined, true);
+  // API hotels: price and availability come live from the supplier (markup included); no inventory, rules or deals
+  const api = property.source === 'api'
+    ? await liveRate({ property, roomTypeId, planCode: ratePlan.code, checkIn, checkOut, rooms, adults, children })
+    : null;
+  const avail = api
+    ? { minAvailable: api.roomsLeft, minStay: 1, nights: [] }
+    : (await getAvailability([roomType], checkIn, checkOut))[String(roomType._id)];
+  const deals = api ? [] : await dealsFor(propertyId, checkIn, checkOut);
+  const nightlyNoDeal = api ? api.nightly : await nightlyRates(roomType, checkIn, checkOut, avail.nights, deals, undefined, true);
   const nightlyWithDeal = applyDealsToNights(nightlyNoDeal, roomType._id, deals);
 
   const preDealBaseAmount = round2(nightlyNoDeal.reduce((s, n) => s + n.amount, 0) * rooms);
@@ -148,9 +155,10 @@ export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn
   const dealNightsCount = potentialDealSavings > 0 ? nightlyWithDeal.filter((n) => n.original).length : 0;
 
   const extraAdults = Math.max(0, adults - rooms * roomType.baseOccupancy);
-  const fallbackExtraAdult = ratePlan.extraPersonCharge !== null && ratePlan.extraPersonCharge !== undefined
-    ? Number(ratePlan.extraPersonCharge)
-    : (roomType.extraAdultCharge || 0);
+  const fallbackExtraAdult = api ? 0 // the supplier's price already covers the guests asked for
+    : ratePlan.extraPersonCharge !== null && ratePlan.extraPersonCharge !== undefined
+      ? Number(ratePlan.extraPersonCharge)
+      : (roomType.extraAdultCharge || 0);
   // What one extra adult pays on each night (date override → plan → room). Sent to guests so screens match the bill.
   const extraAdultByNight = nightlyNoDeal.map((n) => {
     const av = avail.nights?.find((x) => +toDay(x.date) === +toDay(n.date));
@@ -223,7 +231,7 @@ export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn
     reason = `Maximum stay is ${avail.maxStay} nights for these dates`;
   }
 
-  return {
+  const quote = {
     property: { _id: property._id, name: property.name, slug: property.slug, city: property.address?.city?.name, image: property.images?.[0]?.url, vendor: property.vendor, category: property.category, cancellationPolicy: property.cancellationPolicy, checkInTime: property.checkInTime, checkOutTime: property.checkOutTime },
     roomType: {
       _id: roomType._id,
@@ -268,4 +276,7 @@ export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn
       totalAmount,
     },
   };
+  // supplier cost and markup are for the booking record only: not enumerable, so never in an API response
+  if (api) Object.defineProperty(quote, 'supplier', { value: api, enumerable: false });
+  return quote;
 }

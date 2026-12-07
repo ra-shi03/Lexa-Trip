@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { env } from './env.js';
+import { env, onEnvChange } from './env.js';
 
 /**
  * Firebase connection for the server (used for Cloud Messaging), without the admin SDK.
@@ -9,6 +9,7 @@ import { env } from './env.js';
 const SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
 let key;
 let access = null;
+onEnvChange(() => { key = undefined; access = null; });
 
 function loadKey() {
   if (key !== undefined) return key;

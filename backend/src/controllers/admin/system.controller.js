@@ -11,10 +11,15 @@ import { pushConfigured } from '../../services/push.service.js';
 import { cleanPopularSettings } from '../../services/destination.service.js';
 import { gscConfigured } from '../../services/seo/gsc.service.js';
 import { cleanMessaging } from '../../services/messaging/settings.js';
+import { MARKUP_SERVICES } from '../../services/markup.service.js';
+import { applyMarkupToListings, applyVisibility, syncHotels } from '../../services/supplierHotels.service.js';
+import { hotelProvider } from '../../services/providers/hotel/index.js';
 import { cleanCompany, cleanSupport } from '../../services/company.service.js';
 import { removePrivateFile } from '../../services/privateStorage.service.js';
 import { audit } from '../../services/audit.service.js';
 import { env } from '../../config/env.js';
+import { describeEnvSettings, saveEnvSettings, resetEnvSetting, onSettingsApplied } from '../../services/envSettings.service.js';
+import { publish } from '../../services/live.service.js';
 import { ok } from '../../utils/response.js';
 import { isValidTimezone } from '../../utils/clock.js';
 import { ApiError } from '../../utils/ApiError.js';
@@ -27,6 +32,7 @@ export const SECTION_PERMISSION = {
   featuredStays: 'properties',
   booking: 'integrations', company: 'integrations', regional: 'integrations', storage: 'integrations', integrations: 'integrations', seo: 'seo', tax: 'finance', commission: 'commission',
   messaging: 'integrations',
+  markup: 'commission',
 };
 
 export async function getAllSettings(req, res) {
@@ -38,10 +44,11 @@ export async function getAllSettings(req, res) {
     delete out.tax;
     delete out.storage;
     delete out.messaging; // holds the team's phone numbers and addresses
+    delete out.markup;
   } else {
     out.storageStatus = await storageStatus();
   }
-  // Integration *status* (keys live in .env and are never returned)
+  // Integration *status* (keys come from .env or Env management and are never returned)
   out.integrationStatus = {
     payment: { provider: env.payment.provider, configured: env.payment.provider === 'mock' || Boolean(env.payment.razorpayKeyId) },
     ai: { provider: env.ai.provider, configured: await isAiConfigured() },
@@ -107,6 +114,19 @@ export async function updateSettings(req, res) {
     if (req.admin.role !== 'master') throw ApiError.forbidden('Only the master admin can change message settings');
     req.body = cleanMessaging(req.body);
   }
+  if (section === 'markup') {
+    if (req.admin.role !== 'master') throw ApiError.forbidden('Only the master admin can change the markup');
+    const current = (await getSettings({ fresh: true })).markup;
+    const next = {};
+    for (const service of MARKUP_SERVICES) {
+      const rule = req.body?.[service] ?? current[service];
+      const value = Number(rule?.value);
+      const max = rule?.type === 'flat' ? 100000 : 200;
+      if (!['percent', 'flat'].includes(rule?.type) || rule.value === '' || !(value >= 0 && value <= max)) throw ApiError.badRequest(`${service} markup: choose percent (0–200) or a flat amount (0–1,00,000)`);
+      next[service] = { type: rule.type, value };
+    }
+    req.body = next;
+  }
   if (section === 'commission') {
     const rates = {};
     for (const key of ['defaultRate', 'hotel', 'bus', 'flight']) {
@@ -120,8 +140,33 @@ export async function updateSettings(req, res) {
   if (section === 'featuredStays') req.body = await saveFeaturedStays(req.body);
   if (section === 'popularDestinations') req.body = cleanPopularSettings(req.body);
   const { partnerTerms, ...s } = await updateSettingsSection(section, req.body, req.admin._id);
+  if (section === 'markup') await applyMarkupToListings();
+  if (section === 'features') await applyVisibility();
   audit(req, `settings.${section}`, 'Setting', null);
   ok(res, section === 'storage' ? { ...s, storageStatus: await storageStatus() } : s, undefined, 'Settings saved');
+}
+
+// ─── Hotel API (master only) ───
+export async function hotelApiStatus(_req, res) {
+  const provider = hotelProvider();
+  const [total, visible, last] = await Promise.all([
+    Property.countDocuments({ source: 'api' }),
+    Property.countDocuments({ source: 'api', isVisible: true }),
+    Property.findOne({ source: 'api' }).sort({ updatedAt: -1 }).select('updatedAt').lean(),
+  ]);
+  ok(res, {
+    provider: provider?.name || null,
+    sandbox: Boolean(provider?.sandbox),
+    enabled: (await getSettings({ fresh: true })).features.apiHotels === true,
+    hotels: total, visible, updatedAt: last?.updatedAt || null,
+    bus: { provider: env.busProvider, sandbox: env.busProvider === 'mock' },
+    flight: { provider: env.flightProvider, sandbox: env.flightProvider === 'mock' },
+  });
+}
+export async function hotelApiSync(req, res) {
+  const result = await syncHotels();
+  audit(req, 'hotelApi.sync', 'Property', null, result);
+  ok(res, result, undefined, `${result.hotels} hotels updated${result.failedCities ? `, ${result.failedCities} destination(s) could not be read` : ''}`);
 }
 
 // ─── Partner terms PDF (Business setup, master only) ───
@@ -206,4 +251,26 @@ export async function markNotificationsRead(_req, res) {
 }
 export async function aiConversations(_req, res) {
   ok(res, await AiConversation.find().sort({ updatedAt: -1 }).limit(100).populate('user', 'name phone').lean());
+}
+
+// ── Developer → Env management (master only). Audit entries name the keys, never the values. ──
+onSettingsApplied(async () => {
+  await applyVisibility(); // the hotel API may have been switched on or off
+  publish('settings'); // push config and feature status for open screens
+});
+
+export async function envList(_req, res) {
+  ok(res, await describeEnvSettings());
+}
+
+export async function envSave(req, res) {
+  const keys = await saveEnvSettings(req.body.values, req.admin._id);
+  audit(req, 'env.update', 'EnvSetting', null, { keys });
+  ok(res, await describeEnvSettings(), undefined, 'Saved');
+}
+
+export async function envReset(req, res) {
+  await resetEnvSetting(req.params.key);
+  audit(req, 'env.reset', 'EnvSetting', null, { key: req.params.key });
+  ok(res, await describeEnvSettings(), undefined, 'Now using the server’s .env value');
 }

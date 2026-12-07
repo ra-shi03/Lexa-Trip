@@ -127,6 +127,12 @@ r.post('/support/:id', can('support'), sys.replyTicket);
 
 // ── Settings (theme, features, integrations, SEO, tax, commission) ──
 r.get('/settings', sys.getAllSettings);
+r.get('/env', masterOnly, sys.envList);
+r.put('/env', masterOnly, sys.envSave);
+r.delete('/env/:key', masterOnly, sys.envReset);
+
+r.get('/hotel-api', masterOnly, sys.hotelApiStatus);
+r.post('/hotel-api/sync', masterOnly, sys.hotelApiSync);
 r.put('/settings/:section', sys.updateSettings);
 r.post('/settings/partner-terms', masterOnly, uploadLimiter, documentUpload.single('file'), sys.uploadPartnerTerms);
 r.delete('/settings/partner-terms', masterOnly, sys.removePartnerTerms);
@@ -140,6 +146,8 @@ r.delete('/broadcasts/:id', masterOnly, broadcast.remove);
 // ── WhatsApp & email (master only) ──
 r.get('/messaging', masterOnly, messaging.overview);
 r.get('/messaging/messages', masterOnly, messaging.messages);
+r.get('/messaging/messages/:id', masterOnly, messaging.messageDetail);
+r.post('/messaging/messages/:id/resend', masterOnly, messageTestLimiter, messaging.resend);
 r.get('/messaging/webhook-events', masterOnly, messaging.webhookEvents);
 r.post('/messaging/test', masterOnly, messageTestLimiter, messaging.sendTest);
 r.post('/messaging/messages/:id/status', masterOnly, messaging.checkStatus);

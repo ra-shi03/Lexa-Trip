@@ -5,6 +5,7 @@ import { Category, Amenity } from '../models/Catalog.js';
 import { PricingRule } from '../models/Inventory.js';
 import { getAvailability } from './inventory.service.js';
 import { nightlyRates } from './pricing.service.js';
+import { liveOffers } from './supplierHotels.service.js';
 import { dealsForMany, liveDealPropertyIds, liveDealsByProperty, publicDeal } from './deal.service.js';
 import { escapeRegex, addDays, toDay, round2 } from '../utils/helpers.js';
 import { pageMeta } from '../utils/queryBuilder.js';
@@ -99,14 +100,16 @@ export async function searchProperties(params) {
     PricingRule.find({ property: { $in: ids }, isActive: true }).sort({ priority: -1 }).lean(),
   ]);
   const availability = roomTypes.length ? await getAvailability(roomTypes, ci, co) : {};
+  const apiIds = items.filter((p) => p.source === 'api').map((p) => p._id);
+  const live = await liveOffers(apiIds, roomTypes.filter((r) => apiIds.some((id) => String(id) === String(r.property))), { checkIn: ci, checkOut: co, rooms: Number(rooms), adults: Number(adults), children: Number(children) });
   const results = await Promise.all(
     items.map(async (p) => {
       const rts = roomTypes.filter((r) => String(r.property) === String(p._id));
       const deal = publicDeal(liveDeals[String(p._id)]);
       if (!rts.length) return { ...p, available: false, nightlyFrom: p.minPrice, roomsLeft: 0, deal };
       const stayDeals = stayDealsAll.filter((d) => String(d.property) === String(p._id));
-      let best = null;
-      for (const rt of rts) {
+      let best = p.source === 'api' && live[p._id] ? { ...live[p._id], avgOriginal: live[p._id].avg } : null;
+      for (const rt of p.source === 'api' ? [] : rts) {
         const a = availability[String(rt._id)];
         const activePlans = (rt.ratePlans || []).filter((rp) => rp.isActive !== false);
         if (a.minAvailable < Number(rooms) || (rt.ratePlans?.length && !activePlans.length)) continue;

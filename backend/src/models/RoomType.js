@@ -43,6 +43,8 @@ const roomTypeSchema = new mongoose.Schema(
     ratePlans: [ratePlanSchema],
     isActive: { type: Boolean, default: true },
     channelRoomId: String,
+    supplierCode: { type: String, select: false }, // hotel API rooms only
+    supplierNet: { type: Number, select: false },
   },
   { timestamps: true },
 );

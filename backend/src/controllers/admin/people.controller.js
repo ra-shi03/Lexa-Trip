@@ -121,6 +121,11 @@ export async function propertyAction(req, res) {
     hide: { isVisible: false },
   }[action];
   if (!updates) throw ApiError.badRequest('Unknown action');
+  if (p.source === 'api') {
+    if (!['feature', 'unfeature', 'show', 'hide'].includes(action)) throw ApiError.badRequest('This hotel comes from the hotel API: it can only be shown, hidden or featured');
+    // remembered so the next sync or switch-on does not show it again
+    if (['show', 'hide'].includes(action)) await Property.updateOne({ _id: p._id }, { 'supplier.hidden': action === 'hide' });
+  }
   if (action === 'reject' && p.status !== 'pending') throw ApiError.conflict('Only a property waiting for approval can be rejected');
   if (action === 'approve') {
     // a draft hasn't been submitted by the vendor yet, so there is nothing to approve

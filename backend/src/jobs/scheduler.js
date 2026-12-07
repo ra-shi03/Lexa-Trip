@@ -1,4 +1,4 @@
-import { processQueue } from '../services/messaging/messaging.service.js';
+import { processQueue, checkSentStatuses } from '../services/messaging/messaging.service.js';
 import { sendCheckinReminders } from '../services/messaging/reminders.js';
 import { sendAbandonedReminders } from '../services/messaging/abandoned.js';
 import { emitBookingEvent } from '../services/messaging/booking.events.js';
@@ -16,6 +16,7 @@ import { today } from '../utils/clock.js';
 const jobs = [
   { name: 'expire-payment-holds', everyMs: 60_000, run: expireHolds },
   { name: 'send-messages', everyMs: 10_000, run: processQueue }, // WhatsApp + email queue
+  { name: 'message-status', everyMs: 60_000, run: checkSentStatuses }, // rejected WhatsApp messages → failed (+ email backup)
   { name: 'checkin-reminders', everyMs: 15 * 60_000, run: sendCheckinReminders },
   { name: 'abandoned-visits', everyMs: 5 * 60_000, run: sendAbandonedReminders },
   { name: 'publish-scheduled-seo', everyMs: 60_000, run: publishScheduled },

@@ -1,6 +1,5 @@
 import 'dotenv/config';
 
-const num = (k, d) => { const v = Number(process.env[k]); return Number.isFinite(v) && v > 0 ? v : d; };
 const list = (v, d = '') => (v || d).split(',').map((s) => s.trim()).filter(Boolean);
 
 const jwtSecret = process.env.JWT_SECRET || 'dev-only-secret-change-me';
@@ -8,20 +7,27 @@ if (process.env.NODE_ENV === 'production' && (jwtSecret.length < 32 || jwtSecret
   throw new Error('JWT_SECRET must be a random string of at least 32 characters in production');
 }
 
-export const env = {
-  nodeEnv: process.env.NODE_ENV || 'development',
-  isProd: process.env.NODE_ENV === 'production',
-  port: Number(process.env.PORT || 5001),
-  mongoUri: process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/lexatrip',
+/**
+ * Builds the settings from a set of variables: .env, plus the values saved in Admin → Developer → Env management
+ * (services/envSettings.service.js). Anything that panel can change must be read from `env` when it is used,
+ * not copied into a constant at import time.
+ */
+function build(source) {
+  const num = (k, d) => { const v = Number(source[k]); return Number.isFinite(v) && v > 0 ? v : d; };
+  return {
+  nodeEnv: source.NODE_ENV || 'development',
+  isProd: source.NODE_ENV === 'production',
+  port: Number(source.PORT || 5001),
+  mongoUri: source.MONGO_URI || 'mongodb://127.0.0.1:27017/lexatrip',
   jwtSecret,
   /** Number of proxies in front of Node (Nginx/LB = 1). Needed for correct client IPs in rate limiting. */
-  trustProxy: Number(process.env.TRUST_PROXY ?? 1),
-  clusterWorkers: Number(process.env.CLUSTER_WORKERS || 0), // 0 = single process, -1 = one per CPU
+  trustProxy: Number(source.TRUST_PROXY ?? 1),
+  clusterWorkers: Number(source.CLUSTER_WORKERS || 0), // 0 = single process, -1 = one per CPU
   /** Rate limiting — every number is tunable from .env (see .env.example) */
   /** Google Places + Geocoding, called only from the server (services/places.service.js) */
-  googleMapsKey: process.env.GOOGLE_MAPS_API_KEY || '',
+  googleMapsKey: source.GOOGLE_MAPS_API_KEY || '',
   rateLimit: {
-    enabled: process.env.RATE_LIMIT_ENABLED !== 'false',
+    enabled: source.RATE_LIMIT_ENABLED !== 'false',
     windowSec: num('RATE_LIMIT_WINDOW_SEC', 60),
     global: num('RATE_LIMIT_GLOBAL', 300), // all API calls / window / IP
     write: num('RATE_LIMIT_WRITE', 90), // POST/PUT/PATCH/DELETE / window / IP
@@ -43,84 +49,116 @@ export const env = {
     maxPoolSize: num('MONGO_MAX_POOL', 20),
     minPoolSize: num('MONGO_MIN_POOL', 2),
     // Build indexes on boot in dev; in production run `npm run indexes` during deploys instead
-    autoIndex: process.env.MONGO_AUTO_INDEX ? process.env.MONGO_AUTO_INDEX === 'true' : process.env.NODE_ENV !== 'production',
+    autoIndex: source.MONGO_AUTO_INDEX ? source.MONGO_AUTO_INDEX === 'true' : source.NODE_ENV !== 'production',
   },
   /** Access tokens are short-lived JWTs; refresh tokens are opaque, stored hashed, rotated on every use. */
   auth: {
-    accessTtl: process.env.JWT_ACCESS_EXPIRES_IN || '15m',
+    accessTtl: source.JWT_ACCESS_EXPIRES_IN || '15m',
     refreshDays: { user: num('REFRESH_TTL_DAYS_USER', 30), vendor: num('REFRESH_TTL_DAYS_VENDOR', 30), admin: num('REFRESH_TTL_DAYS_ADMIN', 1) },
   },
-  siteUrl: (process.env.SITE_URL || 'http://localhost:5173').replace(/\/$/, ''),
-  clientOrigins: list(process.env.CLIENT_ORIGINS, 'http://localhost:5173'),
-  serveFrontend: process.env.SERVE_FRONTEND === 'true',
+  siteUrl: (source.SITE_URL || 'http://localhost:5173').replace(/\/$/, ''),
+  clientOrigins: list(source.CLIENT_ORIGINS, 'http://localhost:5173'),
+  serveFrontend: source.SERVE_FRONTEND === 'true',
 
-  devOtp: process.env.DEV_OTP || '123456',
-  otpProvider: process.env.OTP_PROVIDER || 'console',
+  devOtp: source.DEV_OTP || '123456',
+  otpProvider: source.OTP_PROVIDER || 'console',
 
   smtp: {
-    host: process.env.SMTP_HOST,
-    port: Number(process.env.SMTP_PORT || 587),
-    user: process.env.SMTP_USER,
-    pass: process.env.SMTP_PASS,
-    from: process.env.MAIL_FROM || 'LexaTrip <no-reply@lexatrip.com>',
-    replyTo: process.env.MAIL_REPLY_TO || '',
+    host: source.SMTP_HOST,
+    port: Number(source.SMTP_PORT || 587),
+    user: source.SMTP_USER,
+    pass: source.SMTP_PASS,
+    from: source.MAIL_FROM || 'LexaTrip <no-reply@lexatrip.com>',
+    replyTo: source.MAIL_REPLY_TO || '',
   },
 
   /** WhatsApp + email queue (services/messaging). Test or live is the admin's switch; NOTIFY_MODE=test locks this server to test */
   messaging: {
-    forceTest: process.env.NOTIFY_MODE === 'test',
+    forceTest: source.NOTIFY_MODE === 'test',
     retentionDays: num('NOTIFY_RETENTION_DAYS', 90),
     /** Where the internet reaches this API, for voucher links (WhatsApp needs https) */
-    publicUrl: (process.env.PUBLIC_API_URL || process.env.SITE_URL || 'http://localhost:5001').replace(/\/$/, ''),
+    publicUrl: (source.PUBLIC_API_URL || source.SITE_URL || 'http://localhost:5001').replace(/\/$/, ''),
     bhash: {
-      base: (process.env.BHASH_API_BASE || 'https://apiv2.bhashsms.com').replace(/\/$/, ''),
-      apiKey: process.env.BHASH_API_KEY || '',
-      businessCode: process.env.BHASH_BUSINESS_CODE || '',
+      base: (source.BHASH_API_BASE || 'https://apiv2.bhashsms.com').replace(/\/$/, ''),
+      apiKey: source.BHASH_API_KEY || '',
+      businessCode: source.BHASH_BUSINESS_CODE || '',
       /** Part of the webhook address given to Bhash; the address is off while this is shorter than 16 characters */
-      webhookSecret: process.env.BHASH_WEBHOOK_SECRET || '',
+      webhookSecret: source.BHASH_WEBHOOK_SECRET || '',
     },
   },
 
   payment: {
-    provider: (process.env.PAYMENT_PROVIDER && process.env.PAYMENT_PROVIDER !== 'mock')
-      ? process.env.PAYMENT_PROVIDER
-      : (process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET)
+    provider: (source.PAYMENT_PROVIDER && source.PAYMENT_PROVIDER !== 'mock')
+      ? source.PAYMENT_PROVIDER
+      : (source.RAZORPAY_KEY_ID && source.RAZORPAY_KEY_SECRET)
         ? 'razorpay'
         : 'mock',
-    razorpayKeyId: process.env.RAZORPAY_KEY_ID,
-    razorpayKeySecret: process.env.RAZORPAY_KEY_SECRET,
-    razorpayWebhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET,
+    razorpayKeyId: source.RAZORPAY_KEY_ID,
+    razorpayKeySecret: source.RAZORPAY_KEY_SECRET,
+    razorpayWebhookSecret: source.RAZORPAY_WEBHOOK_SECRET,
   },
 
   ai: {
-    provider: process.env.AI_PROVIDER || 'gemini',
-    geminiKey: process.env.GEMINI_API_KEY,
-    geminiModel: process.env.GEMINI_MODEL || 'gemini-2.5-flash',
+    provider: source.AI_PROVIDER || 'gemini',
+    geminiKey: source.GEMINI_API_KEY,
+    geminiModel: source.GEMINI_MODEL || 'gemini-2.5-flash',
   },
 
   /** Used when Admin → Developer → Image setting is set to Cloudinary */
   cloudinary: {
-    cloudName: process.env.CLOUDINARY_CLOUD_NAME,
-    apiKey: process.env.CLOUDINARY_API_KEY,
-    apiSecret: process.env.CLOUDINARY_API_SECRET,
+    cloudName: source.CLOUDINARY_CLOUD_NAME,
+    apiKey: source.CLOUDINARY_API_KEY,
+    apiSecret: source.CLOUDINARY_API_SECRET,
   },
 
   /** Push notifications (Firebase Cloud Messaging): inline JSON, base64 JSON or a file path */
-  firebase: { serviceAccount: process.env.FIREBASE_SERVICE_ACCOUNT },
+  firebase: { serviceAccount: source.FIREBASE_SERVICE_ACCOUNT },
+  /** Public browser config for push. Empty here = the website uses its own VITE_FIREBASE_* build values */
+  firebaseWeb: {
+    apiKey: source.FIREBASE_WEB_API_KEY || '',
+    authDomain: source.FIREBASE_WEB_AUTH_DOMAIN || '',
+    projectId: source.FIREBASE_WEB_PROJECT_ID || '',
+    storageBucket: source.FIREBASE_WEB_STORAGE_BUCKET || '',
+    messagingSenderId: source.FIREBASE_WEB_SENDER_ID || '',
+    appId: source.FIREBASE_WEB_APP_ID || '',
+    vapidKey: source.FIREBASE_WEB_VAPID_KEY || '',
+  },
 
-  busProvider: process.env.BUS_PROVIDER || 'mock',
-  flightProvider: process.env.FLIGHT_PROVIDER || 'mock',
+  hotelProvider: source.HOTEL_PROVIDER || '', // empty = no hotel API; 'mock' = sandbox hotels
+  busProvider: source.BUS_PROVIDER || 'mock',
+  flightProvider: source.FLIGHT_PROVIDER || 'mock',
   /** Shared secret the channel manager sends in `x-channel-secret`; the webhook is off while empty */
-  channelWebhookSecret: process.env.CHANNEL_WEBHOOK_SECRET || '',
-  channelManagerProvider: process.env.CHANNEL_MANAGER_PROVIDER || 'mock',
+  channelWebhookSecret: source.CHANNEL_WEBHOOK_SECRET || '',
+  channelManagerProvider: source.CHANNEL_MANAGER_PROVIDER || 'mock',
 
   gsc: {
-    serviceAccountFile: process.env.GSC_SERVICE_ACCOUNT_FILE,
-    siteUrl: process.env.GSC_SITE_URL,
+    serviceAccount: source.GSC_SERVICE_ACCOUNT, // key pasted as JSON
+    serviceAccountFile: source.GSC_SERVICE_ACCOUNT_FILE,
+    siteUrl: source.GSC_SITE_URL,
   },
 
   seed: {
-    adminEmail: process.env.SEED_ADMIN_EMAIL || 'admin@lexatrip.com',
-    adminPassword: process.env.SEED_ADMIN_PASSWORD || 'Admin@123',
+    adminEmail: source.SEED_ADMIN_EMAIL || 'admin@lexatrip.com',
+    adminPassword: source.SEED_ADMIN_PASSWORD || 'Admin@123',
   },
+  };
+}
+
+export const env = build(process.env);
+
+const isGroup = (v) => v && typeof v === 'object' && !Array.isArray(v);
+/** Writes new values into the same objects, so modules holding e.g. `env.rateLimit` see them */
+const assign = (target, next) => {
+  for (const [k, v] of Object.entries(next)) {
+    if (isGroup(v) && isGroup(target[k])) assign(target[k], v);
+    else target[k] = v;
+  }
 };
+
+const listeners = [];
+/** For modules that cache something made from a setting (mail transport, access token …) */
+export const onEnvChange = (fn) => listeners.push(fn);
+export function applyEnv(overrides) {
+  assign(env, build({ ...process.env, ...overrides }));
+  for (const fn of listeners) fn();
+}

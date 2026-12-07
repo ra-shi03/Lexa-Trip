@@ -31,6 +31,7 @@ const settingSchema = new mongoose.Schema(
     seo: { type: Object, default: {} },
     integrations: { type: Object, default: {} },
     messaging: { type: Object, default: {} },
+    markup: { type: Object, default: {} },
     updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' },
   },
   { timestamps: true, minimize: false },

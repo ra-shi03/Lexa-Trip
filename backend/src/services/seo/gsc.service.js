@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import { env } from '../../config/env.js';
+import { env, onEnvChange } from '../../config/env.js';
 import { SitemapLog } from '../../models/seo/Revision.js';
 
 /**
@@ -13,11 +13,13 @@ import { SitemapLog } from '../../models/seo/Revision.js';
  */
 const SCOPE = 'https://www.googleapis.com/auth/webmasters';
 let token = null;
+onEnvChange(() => { token = null; });
 
 function loadKey() {
-  if (!env.gsc.serviceAccountFile || !env.gsc.siteUrl) return null;
+  const { serviceAccount, serviceAccountFile, siteUrl } = env.gsc;
+  if ((!serviceAccount && !serviceAccountFile) || !siteUrl) return null;
   try {
-    return JSON.parse(fs.readFileSync(env.gsc.serviceAccountFile, 'utf8'));
+    return JSON.parse(serviceAccount || fs.readFileSync(serviceAccountFile, 'utf8'));
   } catch {
     return null;
   }

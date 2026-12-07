@@ -2,8 +2,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router';
 import {
   LayoutDashboard, Users, Store, Building2, CalendarDays, CalendarCheck, Receipt, RotateCcw, Wallet, Percent, BarChart3, Layers, MapPin, Tag, Image, FileText,
   HelpCircle, Star, LifeBuoy, Palette, ToggleLeft, Plug, UserCog, ScrollText, Globe, FolderOpen, FileSpreadsheet, Network, ArrowLeftRight, Images, Bot, Settings, Smartphone, LogIn, Globe2,
-  TrendingUp, MessagesSquare, HardDriveUpload, ThumbsUp, Sparkles, BedDouble, ClipboardList, TicketPercent, HandCoins, LayoutTemplate, Monitor, Info, Lock, ReceiptText, CircleX, Mail, ListChecks, Megaphone, Briefcase,
-} from 'lucide-react';
+  TrendingUp, MessagesSquare, HardDriveUpload, ThumbsUp, Sparkles, BedDouble, ClipboardList, TicketPercent, HandCoins, LayoutTemplate, Monitor, Info, Lock, ReceiptText, CircleX, Mail, ListChecks, Megaphone, Briefcase, Cable, Database } from 'lucide-react';
 import { PanelLayout } from '../../components/layout/PanelLayout';
 import { PanelLogin } from '../../components/panel/PanelLogin';
 import { PageLoader } from '../../components/ui';
@@ -95,6 +94,7 @@ export function AdminShell() {
       { to: '/admin/finance/payouts', label: 'Vendor payouts', icon: Wallet, perm: 'payouts' },
       { to: '/admin/finance/commission', label: 'Commission rules', icon: HandCoins, perm: 'commission' },
       { to: '/admin/settings/business', label: 'Tax & commission', icon: Settings, perm: 'finance' },
+      { to: '/admin/settings/api-markup', label: 'API & markup', icon: Cable, master: true },
       { to: '/admin/reports', label: 'Reports', icon: BarChart3, perm: 'revenue_reports' },
     ] },
     { section: 'Team & system', items: [
@@ -106,6 +106,7 @@ export function AdminShell() {
       { to: '/admin/settings/region', label: 'Region & time', icon: Globe2, master: true },
     ] },
     { section: 'Developer', items: [
+      { to: '/admin/settings/env', label: 'Env management', icon: Database, master: true },
       { to: '/admin/settings/integrations', label: 'Integrations', icon: Plug, perm: 'integrations' },
       { to: '/admin/settings/image-storage', label: 'Image setting', icon: HardDriveUpload, master: true },
       { to: '/admin/settings/messaging', label: 'WhatsApp & email', icon: MessagesSquare, master: true },

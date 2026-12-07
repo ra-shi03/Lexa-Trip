@@ -1,11 +1,12 @@
 import { api } from './api';
 
 /**
- * Browser push (Firebase Cloud Messaging). Public web config comes from frontend/.env (VITE_FIREBASE_*);
- * the notification itself is drawn by public/sw.js. Needs https (or localhost).
+ * Browser push (Firebase Cloud Messaging). The public web config comes from the server (Admin → Developer →
+ * Env management) or else from frontend/.env (VITE_FIREBASE_*); the notification itself is drawn by public/sw.js.
+ * Needs https (or localhost).
  */
 // Read each variable by name: referencing `import.meta.env` as a whole would put every VITE_* value into the bundle
-const CONFIG = {
+let CONFIG = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
   authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
   projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
@@ -13,7 +14,15 @@ const CONFIG = {
   messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
-const VAPID = import.meta.env.VITE_FIREBASE_VAPID_KEY;
+let VAPID = import.meta.env.VITE_FIREBASE_VAPID_KEY;
+
+let settingsArrived;
+const settingsReady = new Promise((resolve) => { settingsArrived = resolve; });
+/** Called with `settings.push` once the public settings are loaded (undefined when the server has none) */
+export function setPushConfig(push) {
+  if (push) ({ vapidKey: VAPID, ...CONFIG } = push);
+  settingsArrived();
+}
 const BASE = { user: '/me', vendor: '/vendor', admin: '/admin' };
 export const pushKey = (role) => `lt_push_${role}`; // token registered for this audience on this browser
 
@@ -52,5 +61,5 @@ export async function disablePush(role) {
 
 /** On app start for a signed-in account that turned push on: tokens can rotate, so register again */
 export function syncPush(role) {
-  if (pushEnabled(role)) register(role).catch(() => {});
+  settingsReady.then(() => { if (pushEnabled(role)) return register(role); }).catch(() => {});
 }

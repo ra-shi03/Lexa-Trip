@@ -31,7 +31,7 @@ export function PaymentStep({ booking, onPaid, onLeave }) {
   // Admin → Toggle management. Buses and flights are ticketed by the provider, so they are always paid online.
   const stay = booking.type === 'hotel';
   const online = !stay || features?.onlinePayment !== false;
-  const cashOn = stay && features?.cashPayment === true;
+  const cashOn = stay && !booking.provider && features?.cashPayment === true; // supplier (API) stays are paid online
   const overLimit = cashOn && rules?.maxCashAmount > 0 && booking.pricing.totalAmount > rules.maxCashAmount;
   const cash = cashOn && !overLimit;
   const [choice, setChoice] = useState('online');

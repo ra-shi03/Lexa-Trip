@@ -78,7 +78,7 @@ export function ImageSettings() {
 
         {choice === 'cloudinary' && !status.cloudinaryReady && (
           <Alert tone="warning" title="Cloudinary is not connected yet">
-            Add <Code>CLOUDINARY_CLOUD_NAME</Code> <Code>CLOUDINARY_API_KEY</Code> <Code>CLOUDINARY_API_SECRET</Code> to the server’s <Code>.env</Code> and restart it. Until then uploads are saved to <Code>{status.folder}</Code>.
+            Add <Code>CLOUDINARY_CLOUD_NAME</Code> <Code>CLOUDINARY_API_KEY</Code> <Code>CLOUDINARY_API_SECRET</Code> under Developer → Env management (or to the server’s <Code>.env</Code>). Until then uploads are saved to <Code>{status.folder}</Code>.
           </Alert>
         )}
         {status.active === 'local' && !status.folderWritable && (

@@ -102,7 +102,7 @@ export function CommissionRules() {
   return (
     <ResourcePage
       title="Commission rules"
-      subtitle="Precedence: vendor override → vendor rule → category rule → service rule → global rule"
+      subtitle="For vendor stays only. Precedence: vendor override → vendor rule → category rule → service rule → global rule"
       endpoint="/admin/commission-rules"
       searchable={false}
       defaults={{ scope: 'global', type: 'percent', value: 15, isActive: true }}
@@ -115,7 +115,7 @@ export function CommissionRules() {
       ]}
       fields={[
         { name: 'scope', label: 'Applies to', type: 'select', full: true, options: [{ value: 'global', label: 'All bookings' }, { value: 'service', label: 'One service' }, { value: 'category', label: 'One property type' }, { value: 'vendor', label: 'One vendor' }] },
-        { name: 'service', label: 'Service', type: 'select', full: true, required: true, placeholder: 'Choose a service', options: SERVICES, when: (r) => r.scope === 'service' },
+        { name: 'service', label: 'Service', type: 'select', full: true, required: true, placeholder: 'Choose a service', options: SERVICES.filter((x) => (x.value ?? x) === 'hotel'), when: (r) => r.scope === 'service' },
         { name: 'category', label: 'Property type', type: 'select', full: true, required: true, placeholder: 'Choose a property type', options: (cats || []).filter((c) => c.kind !== 'deals').map((c) => ({ value: c._id, label: c.name })), when: (r) => r.scope === 'category' },
         { name: 'vendor', label: 'Vendor', type: 'select', full: true, required: true, placeholder: 'Choose a vendor', options: (vendors || []).map((v) => ({ value: v._id, label: v.businessName })), when: (r) => r.scope === 'vendor' },
         { name: 'type', label: 'Type', type: 'select', options: [{ value: 'percent', label: 'Percent' }, { value: 'flat', label: 'Flat ₹ per booking' }] },

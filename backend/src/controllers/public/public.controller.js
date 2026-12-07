@@ -10,6 +10,7 @@ import { Category, Amenity, Banner, Coupon, Page, Faq } from '../../models/Catal
 import { Review } from '../../models/Misc.js';
 import { ratingBreakdown } from '../../services/review.service.js';
 import { getPublicSettings } from '../../services/settings.service.js';
+import { env } from '../../config/env.js';
 import { searchProperties } from '../../services/search.service.js';
 import { quoteHotel } from '../../services/pricing.service.js';
 import { validateCoupon } from '../../services/pricing.service.js';
@@ -43,7 +44,9 @@ const activeWindow = () => {
 
 /** Theme + feature flags + home layout for web and app (drives the dynamic UI) */
 export async function settings(_req, res) {
-  ok(res, await getPublicSettings());
+  // the browser's push config is public by design; sent only when it was filled in on the server side
+  const w = env.firebaseWeb;
+  ok(res, { ...(await getPublicSettings()), push: w.apiKey && w.appId && w.vapidKey ? w : undefined });
 }
 
 /** Everything the home screen needs in one round-trip (fast first paint on mobile) */

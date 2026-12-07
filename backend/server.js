@@ -7,6 +7,7 @@ import { createApp } from './src/app.js';
 import { attachSocket, closeSockets } from './src/services/socket.service.js';
 import { startScheduler } from './src/jobs/scheduler.js';
 import { getSettings } from './src/services/settings.service.js';
+import { loadEnvSettings, watchEnvSettings } from './src/services/envSettings.service.js';
 
 /**
  * Process model
@@ -17,6 +18,8 @@ import { getSettings } from './src/services/settings.service.js';
  */
 async function startWorker(runJobs) {
   await connectDB();
+  await loadEnvSettings(); // values saved in Admin → Developer → Env management win over .env
+  watchEnvSettings();
   await getSettings(); // loads the platform timezone (Admin → Region & time) before serving requests
   const app = createApp();
   const server = app.listen(env.port, () => {

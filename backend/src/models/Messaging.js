@@ -22,6 +22,11 @@ const queueSchema = new mongoose.Schema(
     sentAt: Date,
     providerRef: String, // the provider's request / message id
     providerStatus: String,
+    statusChecks: { type: Number, default: 0 },
+    nextCheckAt: Date, // set while the provider should still be asked what happened
+    // email to send instead if this WhatsApp message fails: { to: [], payload }
+    fallback: Object,
+    resendOf: { type: ObjectId, ref: 'MessageJob' },
     error: String,
     expireAt: Date, // personal data is deleted after the retention period
   },
@@ -32,6 +37,7 @@ queueSchema.index({ status: 1, runAt: 1 }); // the worker
 queueSchema.index({ channel: 1, createdAt: -1 });
 queueSchema.index({ createdAt: -1 });
 queueSchema.index({ booking: 1, createdAt: -1 });
+queueSchema.index({ nextCheckAt: 1 }, { sparse: true }); // the status checker
 queueSchema.index({ expireAt: 1 }, { expireAfterSeconds: 0 });
 
 /** One line per send attempt. Holds no message body and only a masked recipient. */

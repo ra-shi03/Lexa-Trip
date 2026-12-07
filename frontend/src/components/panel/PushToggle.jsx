@@ -3,6 +3,7 @@ import { BellRing, BellOff } from 'lucide-react';
 import { Button } from '../ui';
 import { pushSupported, pushEnabled, enablePush, disablePush } from '../../lib/push';
 import { useToast } from '../../context/ToastContext';
+import { useSettings } from '../../context/SettingsContext';
 
 /**
  * "Push notifications on this device" card, shown above every notifications list.
@@ -10,6 +11,7 @@ import { useToast } from '../../context/ToastContext';
  */
 export function PushToggle({ role, onMessage }) {
   const toast = useToast();
+  useSettings(); // re-check support when the server's push config arrives
   const [on, setOn] = useState(() => pushEnabled(role));
   const [busy, setBusy] = useState('');
   // a push arrived while this screen is open → refresh the list

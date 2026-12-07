@@ -3,10 +3,13 @@ import { PROPERTY_STATUS } from '../constants/enums.js';
 
 const imageSchema = new mongoose.Schema({ url: { type: String, required: true }, alt: String, caption: String }, { _id: true });
 
-/** Bookable accommodation managed by a vendor (hotel, villa, resort, hostel …) */
+/** Bookable accommodation: listed by a vendor, or copied from the hotel API (`source: 'api'`, see services/supplierHotels.service.js) */
 const propertySchema = new mongoose.Schema(
   {
-    vendor: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', required: true },
+    vendor: { type: mongoose.Schema.Types.ObjectId, ref: 'Vendor', required() { return this.source !== 'api'; } },
+    source: { type: String, enum: ['vendor', 'api'], default: 'vendor' },
+    /** API hotels only; never sent to clients (holds supplier prices) */
+    supplier: { type: new mongoose.Schema({ name: String, code: String, fromNet: Number, hidden: Boolean, removed: Boolean }, { _id: false }), select: false },
     name: { type: String, required: true, trim: true },
     slug: { type: String, required: true, unique: true, lowercase: true },
     category: { type: mongoose.Schema.Types.ObjectId, ref: 'Category', required: true, index: true },
@@ -68,5 +71,6 @@ propertySchema.index({ status: 1, isVisible: 1, starRating: 1 });
 propertySchema.index({ vendor: 1, status: 1, createdAt: -1 }); // vendor list & admin approval queue
 propertySchema.index({ 'channelManager.hotelCode': 1 }, { sparse: true }); // webhook mapping
 propertySchema.index({ amenities: 1 });
+propertySchema.index({ source: 1, 'supplier.name': 1, 'supplier.code': 1 }); // hotel API sync
 
 export default mongoose.model('Property', propertySchema);

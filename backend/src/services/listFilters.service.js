@@ -89,6 +89,7 @@ export async function propertyFilters(query, vendorId) {
   if (id(query.category)) filter.category = id(query.category);
   if (query.flag === 'featured' || query.isFeatured === 'true') filter.isFeatured = true;
   if (query.flag === 'hidden') filter.isVisible = false;
+  if (query.flag === 'api') filter.source = 'api';
   const added = range(query, dayStart);
   if (added) filter.createdAt = added;
 

@@ -47,6 +47,7 @@ export const DEFAULT_SETTINGS = {
     hotels: true,
     buses: true,
     flights: true,
+    apiHotels: false, // hotels from the supplier API beside vendor stays (Admin → Finance → API & markup)
     aiAssistant: true,
     aiSmartSearch: true,
     aiTripPlanner: true,
@@ -201,6 +202,8 @@ export const DEFAULT_SETTINGS = {
     channelManager: { provider: 'mock', status: 'sandbox' },
   },
   /** WhatsApp + email messages — Admin → Developer → WhatsApp & email (master admin only, never public) */
+  /** Added on top of supplier (API) prices; master admin only. type: percent | flat (₹ per room-night / seat / passenger) */
+  markup: { hotel: { type: 'percent', value: 0 }, bus: { type: 'percent', value: 0 }, flight: { type: 'percent', value: 0 } },
   messaging: {
     testMode: true, // nothing leaves the server until the master admin switches this off
     whatsapp: { enabled: true },

@@ -3,6 +3,7 @@ import { api } from '../lib/api';
 import { useLive } from '../lib/live';
 
 import { setPlatformTimezone } from '../lib/format';
+import { setPushConfig } from '../lib/push';
 /**
  * Dynamic platform configuration from Master Admin:
  *  - theme tokens  → applied as CSS variables (re-themes Tailwind + vanilla CSS instantly)
@@ -83,9 +84,11 @@ export function SettingsProvider({ children }) {
       setSettings({ ...FALLBACK, ...data, features: { ...FALLBACK.features, ...data.features } });
       applyTheme(data.theme);
       applyBrand(data);
+      setPushConfig(data.push);
     } catch {
       /* offline / API down: keep fallback theme */
     } finally {
+      setPushConfig(); // never leave push waiting when the API is down
       setLoading(false);
     }
   }, []);

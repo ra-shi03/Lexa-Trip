@@ -59,6 +59,10 @@ export function propertyManager(mode) {
   async function ownProperty(req, id = req.params.id) {
     const p = await Property.findOne({ _id: id, ...scope(req) });
     if (!p) throw ApiError.notFound('Property not found');
+    // API hotels are managed by the supplier (a sync overwrites them): only show/hide and featured can be changed
+    if (p.source === 'api' && req.method !== 'GET' && !Object.keys(req.body || {}).every((k) => ['isVisible', 'isFeatured'].includes(k))) {
+      throw ApiError.badRequest('This hotel comes from the hotel API and can’t be edited here');
+    }
     return p;
   }
 
@@ -154,6 +158,7 @@ export function propertyManager(mode) {
         delete body.isVisible;
       }
       if (body.slug) body.slug = slugify(body.slug);
+      if (p.source === 'api' && body.isVisible !== undefined) await Property.updateOne({ _id: p._id }, { 'supplier.hidden': body.isVisible === false });
       if (await needsReview(p)) {
         const change = await review.stageProperty(p, body);
         return ok(res, p, undefined, change ? STAGED : 'No changes');
@@ -165,6 +170,7 @@ export function propertyManager(mode) {
     },
     async remove(req, res) {
       const p = await ownProperty(req);
+      if (p.source === 'api') throw ApiError.badRequest('This hotel comes from the hotel API. Hide it instead.');
       if (isVendor) await review.assertEditable(p);
       const active = await Booking.exists({ property: p._id, status: { $in: ['confirmed', 'pending_approval', 'checked_in'] } });
       if (active) throw ApiError.conflict('This property has active bookings. Hide it instead of deleting.');

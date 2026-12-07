@@ -36,4 +36,4 @@ export const SUBADMIN_ASSIGNABLE = Object.keys(PERMISSIONS).filter(
 );
 
 /** Fields removed from any payload served to a sub-admin. */
-export const REVENUE_FIELDS = ['commission', 'vendorPayoutAmount', 'platformEarning', 'payout', 'financials'];
+export const REVENUE_FIELDS = ['commission', 'vendorPayoutAmount', 'platformEarning', 'payout', 'financials', 'supplierCost'];

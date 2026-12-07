@@ -1171,7 +1171,7 @@ function PropertySearchPicker({ apiBase, props = [], selected, activeProp, onSel
     });
     if (!remote?.length) return local;
     const seen = new Set(local.map((p) => p._id));
-    return [...local, ...remote.filter((p) => !seen.has(p._id))];
+    return [...local, ...remote.filter((p) => !seen.has(p._id) && p.source !== 'api')];
   }, [props, remote, q]);
 
   useEffect(() => { setCursor(0); }, [q, open]);
@@ -1319,8 +1319,9 @@ export function InventoryPage({ apiBase }) {
 
   const allProps = useMemo(() => {
     if (!props) return [];
-    if (directProp && !props.some((p) => p._id === directProp._id)) return [directProp, ...props];
-    return props;
+    const own = props.filter((p) => p.source !== 'api'); // API hotels have no inventory here
+    if (directProp && directProp.source !== 'api' && !own.some((p) => p._id === directProp._id)) return [directProp, ...own];
+    return own;
   }, [props, directProp]);
 
   const selected = (allProps.some((p) => p._id === pid) ? pid : allProps[0]?._id) || '';

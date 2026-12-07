@@ -1,0 +1,208 @@
+import crypto from 'node:crypto';
+import EnvSetting from '../models/EnvSetting.js';
+import { env, applyEnv } from '../config/env.js';
+import { ApiError } from '../utils/ApiError.js';
+
+/**
+ * Admin → Developer → Env management. Only the keys listed here can be changed from the panel; they are stored
+ * encrypted and win over .env. Everything the server needs before it can read the database (MONGO_URI, JWT_SECRET,
+ * PORT …), the backend address (PUBLIC_API_URL), CORS origins and the map key stay in .env only.
+ */
+
+// ── checks: return the value to store, or throw a message for that field ──
+const bad = (m) => { throw new Error(m); };
+const line = (v) => (/[\r\n]/.test(v) ? bad('Must be a single line') : v);
+const match = (re, message) => (v) => (re.test(line(v)) ? v : bad(message));
+const whole = (min, max) => (v) => {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= min && n <= max ? String(n) : bad(`Enter a whole number from ${min} to ${max}`);
+};
+const webAddress = (v) => (/^https?:\/\/[^\s/]+(\/\S*)?$/.test(v) ? v.replace(/\/$/, '') : bad('Enter a full address, e.g. https://example.com'));
+const keyFile = (v) => {
+  let k;
+  try { k = JSON.parse(v); } catch { bad('Paste the whole JSON key file'); }
+  return k?.client_email && k?.private_key ? JSON.stringify(k) : bad('This is not a service account key (client_email and private_key are missing)');
+};
+const accessLife = (v) => {
+  const m = /^(\d+)([mhd])$/.exec(v);
+  const minutes = m ? Number(m[1]) * { m: 1, h: 60, d: 1440 }[m[2]] : 0;
+  return minutes >= 5 && minutes <= 1440 ? v : bad('From 5m to 1d, e.g. 15m');
+};
+
+const text = (key, label, extra = {}) => ({ key, label, check: line, ...extra });
+const secret = (key, label, extra = {}) => text(key, label, { secret: true, ...extra });
+const number = (key, label, min, max, extra = {}) => text(key, label, { type: 'number', check: whole(min, max), ...extra });
+const select = (key, label, options, extra = {}) => text(key, label, {
+  type: 'select', options, check: (v) => (options.some((o) => o.value === v) ? v : bad('Choose one of the options')), ...extra,
+});
+
+export const ENV_GROUPS = [
+  { title: 'Website', fields: [
+    text('SITE_URL', 'Website address', { check: webAddress, hint: 'Used in links, emails and the sitemap', current: () => env.siteUrl }),
+  ] },
+  { title: 'Payment (Razorpay)', fields: [
+    select('PAYMENT_PROVIDER', 'Payment provider', [{ value: 'mock', label: 'Automatic' }, { value: 'razorpay', label: 'Razorpay' }], { hint: 'Automatic uses Razorpay when both keys are set' }),
+    secret('RAZORPAY_KEY_ID', 'Key ID'),
+    secret('RAZORPAY_KEY_SECRET', 'Key secret'),
+    secret('RAZORPAY_WEBHOOK_SECRET', 'Webhook secret'),
+  ] },
+  { title: 'Email (SMTP)', fields: [
+    text('SMTP_HOST', 'Host'),
+    number('SMTP_PORT', 'Port', 1, 65535),
+    text('SMTP_USER', 'User'),
+    secret('SMTP_PASS', 'Password'),
+    text('MAIL_FROM', 'From', { hint: 'Name <address@example.com>' }),
+    text('MAIL_REPLY_TO', 'Reply to'),
+  ] },
+  { title: 'WhatsApp (Bhash)', fields: [
+    secret('BHASH_API_KEY', 'API key'),
+    text('BHASH_BUSINESS_CODE', 'Business code'),
+    secret('BHASH_WEBHOOK_SECRET', 'Webhook secret', { check: match(/^[\w-]{16,100}$/, 'At least 16 letters or numbers') }),
+    number('NOTIFY_RETENTION_DAYS', 'Keep message records (days)', 7, 3650, { current: () => env.messaging.retentionDays }),
+  ] },
+  { title: 'Login OTP', fields: [
+    secret('DEV_OTP', 'Default OTP', { check: match(/^\d{6}$/, 'Enter 6 digits'), hint: 'Every guest logs in with this code until an SMS provider is connected' }),
+  ] },
+  { title: 'Push notifications (Firebase)', fields: [
+    secret('FIREBASE_SERVICE_ACCOUNT', 'Service account key (JSON)', { type: 'textarea', check: keyFile }),
+    text('FIREBASE_WEB_API_KEY', 'Web API key'),
+    text('FIREBASE_WEB_AUTH_DOMAIN', 'Auth domain'),
+    text('FIREBASE_WEB_PROJECT_ID', 'Project ID'),
+    text('FIREBASE_WEB_STORAGE_BUCKET', 'Storage bucket'),
+    text('FIREBASE_WEB_SENDER_ID', 'Messaging sender ID'),
+    text('FIREBASE_WEB_APP_ID', 'App ID'),
+    text('FIREBASE_WEB_VAPID_KEY', 'Web push (VAPID) key'),
+  ] },
+  { title: 'Image uploads (Cloudinary)', fields: [
+    text('CLOUDINARY_CLOUD_NAME', 'Cloud name'),
+    secret('CLOUDINARY_API_KEY', 'API key'),
+    secret('CLOUDINARY_API_SECRET', 'API secret'),
+  ] },
+  { title: 'Lexa AI (Gemini)', fields: [
+    secret('GEMINI_API_KEY', 'API key'),
+    text('GEMINI_MODEL', 'Model', { hint: 'A model chosen under Integrations wins over this', current: () => env.ai.geminiModel }),
+  ] },
+  { title: 'Travel and channel APIs', fields: [
+    select('HOTEL_PROVIDER', 'Hotel API', [{ value: 'none', label: 'None (vendor hotels only)' }, { value: 'mock', label: 'Sandbox (made-up hotels, testing only)' }]),
+    secret('CHANNEL_WEBHOOK_SECRET', 'Channel manager webhook secret', { check: match(/^\S{16,200}$/, 'At least 16 characters, no spaces') }),
+  ] },
+  { title: 'Google Search Console', fields: [
+    text('GSC_SITE_URL', 'Property', { hint: 'e.g. sc-domain:example.com' }),
+    secret('GSC_SERVICE_ACCOUNT', 'Service account key (JSON)', { type: 'textarea', check: keyFile }),
+  ] },
+  { title: 'Login sessions', fields: [
+    text('JWT_ACCESS_EXPIRES_IN', 'Access token life', { check: accessLife, current: () => env.auth.accessTtl }),
+    number('REFRESH_TTL_DAYS_USER', 'Stay signed in: guests (days)', 1, 365, { current: () => env.auth.refreshDays.user }),
+    number('REFRESH_TTL_DAYS_VENDOR', 'Stay signed in: vendors (days)', 1, 365, { current: () => env.auth.refreshDays.vendor }),
+    number('REFRESH_TTL_DAYS_ADMIN', 'Stay signed in: admins (days)', 1, 30, { current: () => env.auth.refreshDays.admin }),
+  ] },
+  // lower limits are kept high enough that the admin can't lock themselves out
+  { title: 'Rate limiting', fields: [
+    select('RATE_LIMIT_ENABLED', 'Rate limiting', [{ value: 'true', label: 'On' }, { value: 'false', label: 'Off' }], { current: () => String(env.rateLimit.enabled) }),
+    number('RATE_LIMIT_GLOBAL', 'All requests per window', 100, 100000, { current: () => env.rateLimit.global }),
+    number('RATE_LIMIT_WRITE', 'Changes per window', 30, 100000, { current: () => env.rateLimit.write }),
+    number('RATE_LIMIT_LOGIN_MAX', 'Failed logins allowed', 3, 1000, { current: () => env.rateLimit.loginMax }),
+    number('RATE_LIMIT_OTP_MAX', 'OTP requests per phone', 3, 1000, { current: () => env.rateLimit.otpMax }),
+    number('RATE_LIMIT_OTP_IP_MAX', 'OTP requests per hour per network', 5, 10000, { current: () => env.rateLimit.otpIpMax }),
+    number('RATE_LIMIT_UPLOAD_MAX', 'Uploads per 10 minutes', 10, 10000, { current: () => env.rateLimit.uploadMax }),
+    number('RATE_LIMIT_AI_MAX', 'AI questions per window', 5, 10000, { current: () => env.rateLimit.aiMax }),
+  ] },
+];
+
+const FIELDS = new Map(ENV_GROUPS.flatMap((g) => g.fields).map((f) => [f.key, f]));
+
+// ── encryption: the key comes from JWT_SECRET, which never leaves .env ──
+const cipherKey = () => Buffer.from(crypto.hkdfSync('sha256', env.jwtSecret, 'lexatrip', 'env-settings', 32));
+function encrypt(plain) {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', cipherKey(), iv);
+  const body = Buffer.concat([c.update(plain, 'utf8'), c.final()]);
+  return [iv, c.getAuthTag(), body].map((b) => b.toString('base64')).join('.');
+}
+/** null when it can't be read (JWT_SECRET changed): the .env value is used then */
+function decrypt(stored) {
+  try {
+    const [iv, tag, body] = stored.split('.').map((x) => Buffer.from(x, 'base64'));
+    const d = crypto.createDecipheriv('aes-256-gcm', cipherKey(), iv);
+    d.setAuthTag(tag);
+    return Buffer.concat([d.update(body), d.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
+let applied = '{}';
+const hooks = [];
+/** Runs after the values in use have changed */
+export const onSettingsApplied = (fn) => hooks.push(fn);
+
+/** Reads the saved values and puts them into use. Safe to call often: nothing happens when nothing changed. */
+export async function loadEnvSettings() {
+  const overrides = {};
+  for (const row of await EnvSetting.find().lean()) {
+    const value = FIELDS.has(row.key) ? decrypt(row.value) : null;
+    if (value !== null) overrides[row.key] = value;
+  }
+  const signature = JSON.stringify(Object.entries(overrides).sort());
+  if (signature === applied || (applied === '{}' && signature === '[]')) return false;
+  applied = signature;
+  applyEnv(overrides);
+  return true;
+}
+
+/** Other processes of the same server pick up a change within half a minute */
+export function watchEnvSettings() {
+  setInterval(() => loadEnvSettings().catch((e) => console.error('[env] reload', e.message)), 30_000).unref();
+}
+
+async function apply() {
+  if (await loadEnvSettings()) for (const fn of hooks) await fn();
+}
+
+/** For the panel. Secret values are never returned, only whether one is set and where it comes from. */
+export async function describeEnvSettings() {
+  const rows = new Map((await EnvSetting.find().lean()).map((r) => [r.key, r]));
+  return ENV_GROUPS.map((g) => ({
+    title: g.title,
+    fields: g.fields.map(({ check, current, ...f }) => {
+      const row = rows.get(f.key);
+      const saved = row ? decrypt(row.value) : null;
+      const value = saved ?? process.env[f.key] ?? '';
+      return {
+        ...f,
+        source: saved !== null ? 'panel' : value ? 'env' : 'unset',
+        unreadable: Boolean(row) && saved === null,
+        value: f.secret ? '' : String(value || current?.() || ''),
+      };
+    }),
+  }));
+}
+
+/** Saves the given values. All are checked first: one bad value saves nothing. */
+export async function saveEnvSettings(values, adminId) {
+  const entries = Object.entries(values || {}).filter(([, v]) => String(v ?? '').trim() !== '');
+  if (!entries.length) throw ApiError.badRequest('Nothing to save');
+  const clean = entries.map(([key, raw]) => {
+    const field = FIELDS.get(key);
+    if (!field) throw ApiError.badRequest(`${key.slice(0, 60)} can't be changed here`);
+    const value = String(raw).trim();
+    if (value.length > 8000) throw ApiError.badRequest(`${field.label}: too long`);
+    try {
+      return [key, field.check(value)];
+    } catch (e) {
+      throw ApiError.badRequest(`${field.label}: ${e.message}`);
+    }
+  });
+  for (const [key, value] of clean) {
+    await EnvSetting.updateOne({ key }, { value: encrypt(value), updatedBy: adminId }, { upsert: true });
+  }
+  await apply();
+  return clean.map(([key]) => key);
+}
+
+/** Back to the .env value */
+export async function resetEnvSetting(key) {
+  if (!FIELDS.has(key)) throw ApiError.notFound('Unknown setting');
+  await EnvSetting.deleteOne({ key });
+  await apply();
+}

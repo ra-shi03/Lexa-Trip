@@ -1,6 +1,8 @@
-import { MessageJob } from '../../models/Messaging.js';
+import { MessageJob, MessageLog } from '../../models/Messaging.js';
+import Booking from '../../models/Booking.js';
+import { escapeRegex } from '../../utils/helpers.js';
 import WebhookEvent from '../../models/WebhookEvent.js';
-import { enqueue, mode, providers } from '../../services/messaging/messaging.service.js';
+import { enqueue, mode, providers, refreshStatus } from '../../services/messaging/messaging.service.js';
 import { toE164, isEmail } from '../../services/messaging/recipients.js';
 import { EVENTS, hasWhatsapp } from '../../services/messaging/templates.js';
 import { getSettings } from '../../services/settings.service.js';
@@ -37,13 +39,49 @@ export async function overview(_req, res) {
   });
 }
 
+const LIST_FIELDS = 'event channel recipientType to status mode attempts runAt sentAt providerRef providerStatus error createdAt resendOf booking payload.templateName payload.subject';
+
+/** `q` finds by booking code, phone number or email address */
 export async function messages(req, res) {
-  const { filter, page, limit, skip } = buildListQuery(req.query, { filterFields: ['channel', 'status'] });
+  const { filter, page, limit, skip } = buildListQuery(req.query, { filterFields: ['channel', 'status', 'event'] });
+  const q = String(req.query.q || '').trim().slice(0, 80);
+  if (q) {
+    const text = new RegExp(escapeRegex(q), 'i');
+    const bookings = await Booking.find({ bookingCode: q.toUpperCase() }).distinct('_id');
+    filter.$or = [{ to: text }, { booking: { $in: bookings } }];
+  }
   const [items, total] = await Promise.all([
-    MessageJob.find(filter).select('event channel recipientType to status mode attempts runAt sentAt providerRef providerStatus error createdAt payload.templateName payload.subject').sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+    MessageJob.find(filter).select(LIST_FIELDS).populate('booking', 'bookingCode').sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
     MessageJob.countDocuments(filter),
   ]);
   ok(res, items, pageMeta(total, page, limit));
+}
+
+/** One message with what it said and every attempt. Email HTML is not sent to the browser. */
+export async function messageDetail(req, res) {
+  const job = await MessageJob.findById(req.params.id).select(`${LIST_FIELDS} payload.values payload.attach`).populate('booking', 'bookingCode').lean();
+  if (!job) throw ApiError.notFound('Message not found');
+  const attempts = await MessageLog.find({ job: job._id }).select('attempt outcome mode error providerRef createdAt').sort({ createdAt: 1 }).lean();
+  ok(res, { ...job, history: attempts });
+}
+
+/** Sends the same message to the same person again, as a new record */
+export async function resend(req, res) {
+  const old = await MessageJob.findById(req.params.id).lean();
+  if (!old) throw ApiError.notFound('Message not found');
+  if (['queued', 'sending'].includes(old.status)) throw ApiError.conflict('This message is still waiting to be sent');
+  // consent may have been withdrawn since: a reminder is only ever made by the reminder job
+  if (old.event === 'visit.abandoned') throw ApiError.badRequest('Marketing reminders cannot be sent again');
+  const settings = (await getSettings({ fresh: true })).messaging;
+  if (old.event !== 'admin.test' && settings[old.channel]?.enabled === false) throw ApiError.badRequest(`${old.channel === 'email' ? 'Email' : 'WhatsApp'} messages are switched off`);
+  const live = (await mode()) === 'live';
+  if (live && !providers[old.channel].configured()) throw ApiError.badRequest(`${old.channel === 'email' ? 'Email' : 'WhatsApp'} is not set up on the server`);
+  // a second click while the first copy is still waiting adds nothing
+  if (await MessageJob.exists({ resendOf: old._id, status: { $in: ['queued', 'sending'] } })) throw ApiError.conflict('It is already waiting to be sent again');
+  const job = await enqueue({ event: old.event, channel: old.channel, recipientType: old.recipientType, to: old.to, payload: old.payload, booking: old.booking, resendOf: old._id, test: old.event === 'admin.test' });
+  if (!job) throw ApiError.badRequest('Could not queue the message');
+  audit(req, 'messaging.resend', 'MessageJob', job._id, { of: old._id, channel: old.channel });
+  created(res, { _id: job._id }, live ? 'Queued — it goes out within a few seconds' : 'Queued in test mode — nothing will actually be sent');
 }
 
 /** One test message through the real queue and worker */
@@ -82,12 +120,9 @@ export async function checkStatus(req, res) {
   if (job.channel !== 'whatsapp' || job.mode !== 'live' || !job.providerRef) throw ApiError.badRequest('Only a WhatsApp message that was really sent can be checked');
   let result;
   try {
-    result = await whatsapp.deliveryStatus(job.providerRef);
+    result = await refreshStatus(job);
   } catch (e) {
     throw new ApiError(502, e.message);
   }
-  job.providerStatus = result.status;
-  if (result.error) job.error = result.error;
-  await job.save();
   ok(res, { providerStatus: result.status }, undefined, `Provider says: ${result.status}`);
 }

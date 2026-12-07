@@ -34,7 +34,7 @@ const bookingSchema = new mongoose.Schema(
     guests: { adults: Number, children: Number },
     snapshot: { propertyName: String, roomName: String, city: String, address: String, image: String },
 
-    // ── Bus / Flight (provider-backed) ──
+    // ── Supplier-backed: every bus / flight, and API hotels ──
     provider: String,
     providerRef: String, // provider booking id
     pnr: String,
@@ -60,7 +60,8 @@ const bookingSchema = new mongoose.Schema(
       fees: Number,
       totalAmount: { type: Number, required: true },
     },
-    commission: { rate: Number, type: { type: String }, amount: Number }, // revenue field
+    commission: { rate: Number, type: { type: String }, amount: Number, markup: Number }, // revenue field; `amount` includes any markup
+    supplierCost: Number, // revenue field: what the API supplier charges, without markup
     vendorPayoutAmount: Number, // revenue field
     payout: { type: mongoose.Schema.Types.ObjectId, ref: 'Payout' }, // revenue field
     /** Commission and tax as agreed at confirmation (services/documents/snapshot.js). Loaded only with select('+financials') */

@@ -18,6 +18,9 @@ export const MAX_ATTEMPTS = 4; // first try + 3 retries
 const BACKOFF_MIN = [1, 5, 25];
 const STUCK_AFTER = 5 * 60_000;
 const BATCH = 20; // per run, which also caps the sending rate
+// when to ask again (minutes after the previous answer); a rejection shows up here, not in the send reply
+const STATUS_CHECK_MIN = [1, 10, 60];
+const REJECTED = /reject|fail|undeliver/i;
 
 /** 'live' only when the admin has switched test mode off (and the server isn't locked to test). Read fresh: switching back must stop at once */
 export async function mode() {
@@ -31,7 +34,7 @@ const expiry = () => new Date(Date.now() + env.messaging.retentionDays * 8640000
  * Queues one message. Returns the job, or null when it was not queued (duplicate, bad recipient, error).
  * `dedupeKey` should be event + booking + recipient type + (version); the channel and address are added here.
  */
-export async function enqueue({ event, channel, recipientType, to, payload, booking, dedupeKey, test = false }) {
+export async function enqueue({ event, channel, recipientType, to, payload, booking, dedupeKey, fallback, resendOf, testOnly = false, test = false }) {
   try {
     const address = channel === 'whatsapp' ? toE164(to) : isEmail(to) ? String(to).trim().toLowerCase() : null;
     if (!providers[channel] || !address) return null;
@@ -41,7 +44,8 @@ export async function enqueue({ event, channel, recipientType, to, payload, book
       dedupeKey: dedupeKey ? `${dedupeKey}:${channel}:${address}` : crypto.randomUUID(),
       event, channel, recipientType, to: address, payload, booking,
       // what was queued during test mode stays a test, even if it is still waiting when real sending is switched on
-      queuedLive: (await mode()) === 'live',
+      queuedLive: !testOnly && (await mode()) === 'live',
+      fallback, resendOf,
       status: off ? 'skipped' : 'queued',
       error: off ? `${channel} messages are switched off` : undefined,
       expireAt: expiry(),
@@ -72,6 +76,52 @@ const log = (job, mode, outcome, extra = {}) => MessageLog.create({
   attempt: job.attempts, outcome, mode, expireAt: expiry(), ...extra,
 }).catch((e) => console.error('[messaging] log', e.message));
 
+/** A WhatsApp message that failed goes by email instead, when no email was going out with it. Safe to call twice. */
+async function emailInstead(job) {
+  const { to, payload } = job.fallback || {};
+  if (job.channel !== 'whatsapp' || !payload) return;
+  const key = job.dedupeKey.slice(0, job.dedupeKey.lastIndexOf(':whatsapp:'));
+  for (const address of to) {
+    await enqueue({ event: job.event, channel: 'email', recipientType: job.recipientType, to: address, payload, booking: job.booking, dedupeKey: key, testOnly: !job.queuedLive });
+  }
+}
+
+/** Asks the provider about one sent WhatsApp message and acts on a rejection */
+export async function refreshStatus(job) {
+  const result = await providers.whatsapp.deliveryStatus(job.providerRef);
+  const rejected = REJECTED.test(result.status);
+  const error = result.error || (rejected ? `WhatsApp rejected the message (${result.status})` : undefined);
+  await MessageJob.updateOne({ _id: job._id }, {
+    providerStatus: result.status,
+    ...(error ? { error } : {}),
+    ...(rejected ? { status: 'failed', $unset: { nextCheckAt: 1 } } : {}),
+  });
+  if (rejected && job.status !== 'failed') {
+    await log(job, job.mode, 'failed', { providerRef: job.providerRef, error });
+    await emailInstead(job);
+  }
+  return result;
+}
+
+/** The automatic version of the admin's "Check delivery" button */
+export async function checkSentStatuses() {
+  let done = 0;
+  while (done < BATCH) {
+    // claim by moving the next check on first, so no other process asks about the same message
+    const job = await MessageJob.findOneAndUpdate(
+      { nextCheckAt: { $lte: new Date() }, status: 'sent' },
+      { $inc: { statusChecks: 1 }, nextCheckAt: new Date(Date.now() + 60 * 60_000) },
+      { sort: { nextCheckAt: 1 }, returnDocument: 'after' },
+    );
+    if (!job) break;
+    const wait = STATUS_CHECK_MIN[job.statusChecks]; // none left = this was the last
+    await MessageJob.updateOne({ _id: job._id }, wait ? { nextCheckAt: new Date(Date.now() + wait * 60_000) } : { $unset: { nextCheckAt: 1 } });
+    await refreshStatus(job).catch((e) => console.error('[messaging] status check', e.message));
+    done += 1;
+  }
+  return done;
+}
+
 async function deliver(job) {
   // a reminder (or its retry) that reaches the quiet hours waits for them to end; booking messages go any time
   if (job.event === 'visit.abandoned' && isQuiet((await getSettings()).messaging.abandoned)) {
@@ -86,7 +136,8 @@ async function deliver(job) {
     const payload = await withAttachment(job, live);
     // test mode: everything is prepared, nothing is sent
     const result = live ? await provider.send({ to: job.to, payload }) : { ref: `test-${job._id}` };
-    await MessageJob.updateOne({ _id: job._id }, { status: 'sent', mode: sendMode, sentAt: new Date(), providerRef: result.ref, $unset: { lockedAt: 1, error: 1 } });
+    const checkAt = live && job.channel === 'whatsapp' && result.ref ? { nextCheckAt: new Date(Date.now() + STATUS_CHECK_MIN[0] * 60_000) } : {};
+    await MessageJob.updateOne({ _id: job._id }, { status: 'sent', mode: sendMode, sentAt: new Date(), providerRef: result.ref, ...checkAt, $unset: { lockedAt: 1, error: 1 } });
     await log(job, sendMode, 'sent', { providerRef: result.ref });
   } catch (e) {
     const retry = e.kind === 'retry' && job.attempts < MAX_ATTEMPTS;
@@ -97,6 +148,7 @@ async function deliver(job) {
       $unset: { lockedAt: 1 },
     });
     await log(job, sendMode, retry ? 'retry' : 'failed', { error: message });
+    if (!retry) await emailInstead(job);
   }
 }
 
@@ -108,10 +160,15 @@ export async function processQueue() {
   running = true;
   try {
     // a job left "sending" by a crash may already have reached the provider
-    await MessageJob.updateMany(
-      { status: 'sending', lockedAt: { $lt: new Date(Date.now() - STUCK_AFTER) } },
-      { status: 'failed', error: 'Sending was interrupted — it may have been delivered, so it was not sent again', $unset: { lockedAt: 1 } },
-    );
+    for (;;) {
+      const stuck = await MessageJob.findOneAndUpdate(
+        { status: 'sending', lockedAt: { $lt: new Date(Date.now() - STUCK_AFTER) } },
+        { status: 'failed', error: 'Sending was interrupted — it may have been delivered, so it was not sent again', $unset: { lockedAt: 1 } },
+        { returnDocument: 'after' },
+      );
+      if (!stuck) break;
+      await emailInstead(stuck);
+    }
     let done = 0;
     while (done < BATCH) {
       const job = await MessageJob.findOneAndUpdate(

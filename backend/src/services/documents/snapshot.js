@@ -9,7 +9,7 @@ import { round2 } from '../../utils/helpers.js';
 export async function snapshotFinancials(bookingId) {
   try {
     const b = await Booking.findById(bookingId).lean();
-    if (!b || b.type !== 'hotel' || b.source === 'channel' || b.commission?.amount === undefined) return;
+    if (!b || b.type !== 'hotel' || b.source === 'channel' || b.provider || b.commission?.amount === undefined) return; // API stays have no vendor
     const taxAmount = round2(b.pricing.taxes || 0);
     const base = round2(b.pricing.totalAmount - taxAmount - (b.pricing.fees || 0));
     await Booking.updateOne({ _id: b._id, 'financials.resolvedAt': { $exists: false } }, {

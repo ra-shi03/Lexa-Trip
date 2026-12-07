@@ -174,7 +174,7 @@ export function PropertiesPage() {
           <FilterSelect label="City" all="All cities" value={v.city} onChange={(city) => f.set({ city })} options={choices(options?.cities)} />
           <FilterSelect label="Type" all="All types" value={v.category} onChange={(category) => f.set({ category })} options={choices(options?.categories)} />
           <FilterSelect label="Vendor" all="All vendors" value={v.vendor} onChange={(vendor) => f.set({ vendor })} options={choices(options?.vendors, 'businessName')} />
-          <FilterSelect label="Flag" all="Any" value={v.flag} onChange={(flag) => f.set({ flag })} options={[{ value: 'featured', label: 'Featured' }, { value: 'hidden', label: 'Hidden' }]} />
+          <FilterSelect label="Flag" all="Any" value={v.flag} onChange={(flag) => f.set({ flag })} options={[{ value: 'featured', label: 'Featured' }, { value: 'hidden', label: 'Hidden' }, { value: 'api', label: 'From hotel API' }]} />
           <DateRange from={v.from} to={v.to} onChange={(range) => f.set(range)} />
         </div>
       </div>
@@ -182,7 +182,7 @@ export function PropertiesPage() {
         tabs={[['', 'All', 'all'], ['pending', 'Waiting for approval'], ['changes', 'Changes to review'], ['approved', 'Live'], ['draft', 'Draft (not submitted)'], ['rejected', 'Rejected'], ['suspended', 'Suspended']].map(([value, label, key]) => ({ value, label, count: meta?.counts?.[key || value] }))} />
       <DataTable rows={data} meta={meta} onPage={f.setPage} loading={loading} empty={<EmptyState title={filtered || v.status ? 'No properties match these filters' : 'No properties yet'} />} columns={[
         { key: 'name', label: 'Property', render: (p) => <button onClick={() => navigate(`/admin/properties/${p._id}`)} className="flex items-center gap-3 text-left"><Img src={p.images?.[0]?.url} className="h-10 w-14 rounded-md" /><div><p className="font-semibold">{p.name}</p><p className="text-xs text-muted">{p.category?.name} · {p.address?.city?.name}</p></div></button> },
-        { key: 'vendor', label: 'Vendor', render: (p) => p.vendor?.businessName }, { key: 'minPrice', label: 'From', render: (p) => money(p.minPrice) },
+        { key: 'vendor', label: 'Vendor', render: (p) => (p.source === 'api' ? <Badge tone="neutral">Hotel API</Badge> : p.vendor?.businessName) }, { key: 'minPrice', label: 'From', render: (p) => money(p.minPrice) },
         { key: 'createdAt', label: 'Added', render: (p) => dateLabel(p.createdAt) },
         { key: 'flags', label: 'Flags', render: (p) => <div className="flex flex-wrap gap-1">{p.isFeatured && <Badge tone="primary">Featured</Badge>}{!p.isVisible && <Badge tone="warning">Hidden</Badge>}{p.channelManager?.enabled && <Badge tone="success">CM: {(p.channelManager.provider || 'mock').toUpperCase()}</Badge>}</div> },
         { key: 'status', label: 'Status', render: (p) => <div className="flex flex-col items-start gap-1"><StatusBadge status={p.status} />{p.changeStatus === 'pending' && <Badge tone="warning">Changes to review</Badge>}</div> },
@@ -194,9 +194,9 @@ export function PropertiesPage() {
               : <Button size="xs" variant="ghost" icon={Eye} onClick={() => setViewing(p._id)}>View</Button>}
             {p.status === 'approved' && <Button size="xs" variant="outline" onClick={() => run(p, p.isFeatured ? 'unfeature' : 'feature')}>{p.isFeatured ? 'Unfeature' : 'Feature'}</Button>}
             {p.status === 'approved' && <Button size="xs" variant="ghost" onClick={() => run(p, p.isVisible ? 'hide' : 'show')}>{p.isVisible ? 'Hide' : 'Show'}</Button>}
-            {['approved', 'pending'].includes(p.status) && <Button size="xs" variant="ghost" className="text-danger" onClick={() => setAct({ p, action: 'suspend' })}>Suspend</Button>}
+            {p.source !== 'api' && ['approved', 'pending'].includes(p.status) && <Button size="xs" variant="ghost" className="text-danger" onClick={() => setAct({ p, action: 'suspend' })}>Suspend</Button>}
             {['suspended', 'rejected'].includes(p.status) && <Button size="xs" variant="outline" onClick={() => run(p, 'approve')}>Restore</Button>}
-            <Button size="xs" variant="outline" to={`/admin/inventory?property=${p._id}`}>Inventory</Button>
+            {p.source !== 'api' && <Button size="xs" variant="outline" to={`/admin/inventory?property=${p._id}`}>Inventory</Button>}
           </div>
         ) },
       ]} />

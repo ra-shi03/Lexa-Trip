@@ -87,8 +87,10 @@ export function PropertyReviewModal({ propertyId, onClose, onDecide, onDecideCha
 
   const footer = ready && (
     <>
-      <Button variant="ghost" icon={Pencil} onClick={() => onEdit(p)}>Open editor</Button>
-      <Button variant="outline" icon={CalendarDays} to={`/admin/inventory?property=${p._id}`} onClick={onClose}>Inventory</Button>
+      {p.source !== 'api' && <>
+        <Button variant="ghost" icon={Pencil} onClick={() => onEdit(p)}>Open editor</Button>
+        <Button variant="outline" icon={CalendarDays} to={`/admin/inventory?property=${p._id}`} onClick={onClose}>Inventory</Button>
+      </>}
       <span className="flex-1" />
       {p.status === 'pending' && <><Button variant="outline" icon={X} onClick={() => onDecide(p, 'reject')}>Reject</Button><Button icon={Check} disabled={vendorWaiting} onClick={() => onDecide(p, 'approve')}>Approve property</Button></>}
       {changes && <><Button variant="outline" icon={X} onClick={() => onDecideChanges(p, 'reject')}>Reject changes</Button><Button icon={Check} onClick={() => onDecideChanges(p, 'approve')}>Approve changes</Button></>}
@@ -116,9 +118,11 @@ export function PropertyReviewModal({ propertyId, onClose, onDecide, onDecideCha
           <Section title="About">
             <Facts items={[['Short summary', p.shortDescription, true], ['Description', htmlToText(p.description), true]]} />
           </Section>
-          <Section title="Vendor">
-            <Facts items={[['Business', p.vendor?.businessName], ['Account status', titleCase(p.vendor?.status || '')], ['Email', p.vendor?.email], ['Phone', p.vendor?.phone]]} />
-          </Section>
+          {p.source === 'api' ? <Alert title="From the hotel API">The supplier controls this hotel’s details, rooms and prices. You can show, hide or feature it.</Alert> : (
+            <Section title="Vendor">
+              <Facts items={[['Business', p.vendor?.businessName], ['Account status', titleCase(p.vendor?.status || '')], ['Email', p.vendor?.email], ['Phone', p.vendor?.phone]]} />
+            </Section>
+          )}
           <Section title="Location & contact">
             <Facts items={[['Address', [p.address?.line1, p.address?.area, p.address?.landmark].filter(Boolean).join(', '), true], ['City', p.address?.city?.name], ['State', p.address?.state?.name], ['Country', p.address?.state?.country || 'India'], ['Pincode', p.address?.pincode], ['Property phone', p.contact?.phone], ['Property email', p.contact?.email]]} />
             {p.geo?.lat && <a href={`https://www.google.com/maps?q=${p.geo.lat},${p.geo.lng}`} target="_blank" rel="noreferrer" className="mt-3 inline-flex items-center gap-1.5 text-sm font-bold text-primary"><MapPin size={15} />View on map<ExternalLink size={13} /></a>}

@@ -1,10 +1,11 @@
 import nodemailer from 'nodemailer';
-import { env } from '../../config/env.js';
+import { env, onEnvChange } from '../../config/env.js';
 import { Notification } from '../../models/Misc.js';
 import { sendPush } from '../push.service.js';
 
 import { formatDay, formatDateTime } from '../../utils/clock.js';
 let transporter = null;
+onEnvChange(() => { transporter = null; });
 function mailer() {
   if (!env.smtp.host) return null;
   if (!transporter) {

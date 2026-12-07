@@ -31,10 +31,14 @@ async function fanOut(event, { contextFor, vendor, customer, booking, key }) {
   for (const role of EVENTS[event].roles) {
     const ctx = contextFor(role);
     const payload = { whatsapp: whatsappMessage(event, role, ctx), email: emailMessage(event, role, ctx, { seller: sellerLine(company) }) };
+    // email switched off for this message but still available: keep it as the backup for a failed WhatsApp
+    const emails = to[role].email.filter(Boolean);
+    const fallback = payload.email && emails.length && messaging.email?.enabled !== false && ruleOff(settings, event, role, 'email')
+      ? { to: emails, payload: payload.email } : undefined;
     for (const channel of ['whatsapp', 'email']) {
       if (!payload[channel] || ruleOff(settings, event, role, channel)) continue;
       for (const address of to[role][channel].filter(Boolean)) {
-        jobs.push(enqueue({ event, channel, recipientType: role, to: address, payload: payload[channel], booking, dedupeKey: `${event}:${key}:${role}` }));
+        jobs.push(enqueue({ event, channel, recipientType: role, to: address, payload: payload[channel], booking, dedupeKey: `${event}:${key}:${role}`, ...(channel === 'whatsapp' ? { fallback } : {}) }));
       }
     }
   }

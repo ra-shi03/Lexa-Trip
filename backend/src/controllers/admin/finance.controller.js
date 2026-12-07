@@ -165,7 +165,7 @@ export async function revenueReport(req, res) {
   const match = { createdAt: { $gte: from, $lt: to }, paymentStatus: { $in: ['paid', 'partially_refunded', 'refunded'] } };
   const [byService, byVendor, daily] = await Promise.all([
     Booking.aggregate([{ $match: match }, { $group: { _id: '$type', bookings: { $sum: 1 }, gross: { $sum: '$pricing.totalAmount' }, taxes: { $sum: '$pricing.taxes' }, discount: { $sum: '$pricing.discount' }, commission: { $sum: '$commission.amount' }, refunds: { $sum: { $ifNull: ['$cancellation.refundAmount', 0] } } } }]),
-    Booking.aggregate([{ $match: { ...match, type: 'hotel' } }, { $group: { _id: '$vendor', bookings: { $sum: 1 }, gross: { $sum: '$pricing.totalAmount' }, commission: { $sum: '$commission.amount' }, payout: { $sum: '$vendorPayoutAmount' } } }, { $sort: { gross: -1 } }, { $limit: 50 }]),
+    Booking.aggregate([{ $match: { ...match, type: 'hotel', vendor: { $ne: null } } }, { $group: { _id: '$vendor', bookings: { $sum: 1 }, gross: { $sum: '$pricing.totalAmount' }, commission: { $sum: '$commission.amount' }, payout: { $sum: '$vendorPayoutAmount' } } }, { $sort: { gross: -1 } }, { $limit: 50 }]),
     Booking.aggregate([{ $match: match }, { $group: { _id: { $dateToString: { format: '%Y-%m-%d', date: '$createdAt', timezone: platformTimezone() } }, gross: { $sum: '$pricing.totalAmount' }, commission: { $sum: '$commission.amount' } } }, { $sort: { _id: 1 } }]),
   ]);
   const vendors = await Vendor.find({ _id: { $in: byVendor.map((v) => v._id) } }).select('businessName').lean();

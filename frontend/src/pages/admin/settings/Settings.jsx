@@ -121,7 +121,7 @@ export function IntegrationSettings() {
   const Row = ({ name, ok, detail }) => <div className="flex items-center justify-between gap-3 py-2.5 text-sm"><span className="font-semibold">{name}</span><span className="flex items-center gap-2 text-muted">{detail}{ok ? <CheckCircle2 size={17} className="text-success" /> : <XCircle size={17} className="text-warning" />}</span></div>;
   return (
     <div>
-      <PageHeader title="Integrations" subtitle="Third-party providers. API keys are stored in the server .env file — never in the database or browser." actions={<Button icon={Save} onClick={() => saveSection('integrations', i, toast, reload)}>Save</Button>} />
+      <PageHeader title="Integrations" subtitle="Third-party providers. API keys are set under Developer → Env management or in the server’s .env file." actions={<Button icon={Save} onClick={() => saveSection('integrations', i, toast, reload)}>Save</Button>} />
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="card card-pad">
           <h2 className="mb-2 font-extrabold">Connection status</h2>
@@ -137,13 +137,13 @@ export function IntegrationSettings() {
             <Row name="Cloudinary" ok={st.storage.configured} detail={st.storage.configured ? 'keys set' : 'not configured'} />
             <Row name="Google Search Console" ok={st.searchConsole.configured} detail={st.searchConsole.configured ? 'service account' : 'not configured'} />
           </div>
-          <Alert className="mt-4">Sandbox providers let you test complete flows. Live APIs (Razorpay, MSG91, STAAH/AxisRooms, bus & flight aggregators) are enabled by adding credentials to <code>backend/.env</code> once the client’s accounts are approved.</Alert>
+          <Alert className="mt-4">Sandbox providers let you test complete flows. Live APIs (Razorpay, MSG91, STAAH/AxisRooms, bus & flight aggregators) are enabled by adding credentials under <b>Env management</b> or in <code>backend/.env</code> once the client’s accounts are approved.</Alert>
         </section>
         <section className="card card-pad space-y-4">
           <h2 className="font-extrabold">Lexa AI</h2>
           <Input label="Assistant name" value={i.ai?.assistantName || ''} onChange={(e) => setI('ai', { assistantName: e.target.value })} />
           <Select label="Provider" value={i.ai?.provider || 'gemini'} onChange={(e) => setI('ai', { provider: e.target.value })} options={[{ value: 'gemini', label: 'Google Gemini' }, { value: 'none', label: 'Off (rule-based only)' }]} />
-          <Input label="Model" value={i.ai?.model || ''} onChange={(e) => setI('ai', { model: e.target.value })} hint="e.g. gemini-2.5-flash — key: GEMINI_API_KEY in .env" />
+          <Input label="Model" value={i.ai?.model || ''} onChange={(e) => setI('ai', { model: e.target.value })} hint="e.g. gemini-2.5-flash — key: set in Env management" />
           <h2 className="pt-2 font-extrabold">Payments</h2>
           <div><p className="field-label">Enabled payment methods</p><div className="flex flex-wrap gap-2">{['upi', 'card', 'netbanking', 'wallet'].map((m) => { const on = (i.payment?.enabledMethods || []).includes(m); return <button key={m} type="button" className={`chip h-8 text-xs ${on ? 'active' : ''}`} onClick={() => setI('payment', { enabledMethods: on ? i.payment.enabledMethods.filter((x) => x !== m) : [...(i.payment?.enabledMethods || []), m] })}>{titleCase(m)}</button>; })}</div></div>
           <h2 className="pt-2 font-extrabold">Maps</h2>
@@ -164,7 +164,7 @@ export function BusinessSettings() {
   const tax = s.tax;
   return (
     <div>
-      <PageHeader title="Tax & commission" subtitle="GST rates and the default commission for each service" />
+      <PageHeader title="Tax & commission" subtitle="GST rates and the default commission on vendor stays" />
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="card card-pad space-y-4">
           <h2 className="font-extrabold">Hotel GST slabs</h2>
@@ -194,13 +194,9 @@ export function BusinessSettings() {
         </section>
         <section className="card card-pad space-y-4">
           <h2 className="font-extrabold">Default commission</h2>
-          <p className="text-sm text-muted">The share you keep from each booking, set separately for each service.</p>
-          <div className="grid gap-3 sm:grid-cols-3">
-            {[['hotel', 'Hotels & stays %'], ['bus', 'Buses %'], ['flight', 'Flights %']].map(([key, label]) => (
-              <Input key={key} label={label} type="number" min={0} max={100} value={s.commission[key] ?? s.commission.defaultRate ?? ''} onChange={(e) => setS({ ...s, commission: { ...s.commission, [key]: e.target.value === '' ? '' : Number(e.target.value) } })} />
-            ))}
-          </div>
-          <Button size="sm" onClick={() => saveSection('commission', { ...s.commission, ...Object.fromEntries(['hotel', 'bus', 'flight'].map((k) => [k, s.commission[k] ?? s.commission.defaultRate])) }, toast, reload)}>Save commission</Button>
+          <p className="text-sm text-muted">The share you keep from each vendor stay. API hotels, buses and flights have no commission; you earn the markup set in <Link to="/admin/settings/api-markup" className="font-bold text-primary">API & markup</Link>.</p>
+          <Input label="Hotels & stays %" type="number" min={0} max={100} value={s.commission.hotel ?? s.commission.defaultRate ?? ''} onChange={(e) => setS({ ...s, commission: { ...s.commission, hotel: e.target.value === '' ? '' : Number(e.target.value) } })} />
+          <Button size="sm" onClick={() => saveSection('commission', { ...s.commission, hotel: s.commission.hotel ?? s.commission.defaultRate }, toast, reload)}>Save commission</Button>
           <p className="text-sm text-muted">A rate set on a vendor’s page, or a rule in <Link to="/admin/finance/commission" className="font-bold text-primary">Commission rules</Link>, wins over these.</p>
         </section>
       </div>

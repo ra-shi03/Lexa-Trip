@@ -8,6 +8,7 @@
     "dev": "nodemon server.js",
     "start": "node server.js",
     "seed": "node src/seed/seed.js",
+    "seed:env": "node src/seed/seedEnv.js",
     "seed:pages": "node src/seed/sitePages.js",
     "start:cluster": "CLUSTER_WORKERS=-1 NODE_ENV=production node server.js",
     "indexes": "node src/seed/syncIndexes.js",

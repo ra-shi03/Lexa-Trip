@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Save, Send, RefreshCw, MessageCircle, Mail } from 'lucide-react';
-import { PageHeader, Button, Input, Select, Toggle, Checkbox, TagInput, Badge, Alert, DataTable, ConfirmDialog, PageLoader, ErrorState } from '../../../components/ui';
+import { Save, Send, RefreshCw, MessageCircle, Mail, Eye, RotateCcw, Search } from 'lucide-react';
+import { PageHeader, Button, Input, Select, Toggle, Checkbox, TagInput, Badge, Alert, DataTable, ConfirmDialog, Modal, PageLoader, ErrorState } from '../../../components/ui';
 import { useApi } from '../../../hooks/useApi';
 import { api } from '../../../lib/api';
 import { dateTime } from '../../../lib/format';
@@ -29,12 +29,15 @@ function ProviderCard({ icon: Icon, title, status, rows, settings, onToggle }) {
   );
 }
 
-/** Admin → Developer → WhatsApp & email (master only). Keys live in the server's .env; only masked values arrive here. */
+/** Admin → Developer → WhatsApp & email (master only). Keys come from Env management or the server's .env; only masked values arrive here. */
 export function MessagingSettings() {
   const toast = useToast();
   const info = useApi(() => api.get('/admin/messaging'), []);
-  const [filter, setFilter] = useState({ page: 1, channel: '', status: '' });
-  const log = useApi(() => api.get('/admin/messaging/messages', filter), [filter.page, filter.channel, filter.status]);
+  const [filter, setFilter] = useState({ page: 1, channel: '', status: '', event: '', q: '' });
+  const [search, setSearch] = useState('');
+  const [detail, setDetail] = useState(null);
+  const [again, setAgain] = useState(null);
+  const log = useApi(() => api.get('/admin/messaging/messages', filter), [filter.page, filter.channel, filter.status, filter.event, filter.q]);
   const hooks = useApi(() => api.get('/admin/messaging/webhook-events'), []);
   const [form, setForm] = useState(null);
   const [saved, setSaved] = useState(null);
@@ -100,11 +103,34 @@ export function MessagingSettings() {
     } catch (e) { toast.error(e); }
   };
 
+  const open = async (m) => {
+    try {
+      const { data } = await api.get(`/admin/messaging/messages/${m._id}`);
+      setDetail(data);
+    } catch (e) { toast.error(e); }
+  };
+  const resend = async () => {
+    setBusy('resend');
+    try {
+      const { message } = await api.post(`/admin/messaging/messages/${again._id}/resend`);
+      toast.success(message);
+      await log.reload();
+    } catch (e) { toast.error(e); } finally { setBusy(''); setAgain(null); }
+  };
+  const eventLabel = (event) => rules.find((r) => r.event === event)?.label || (event === 'admin.test' ? 'Test message' : event);
+
   const columns = [
     { key: 'createdAt', label: 'When', render: (m) => dateTime(m.createdAt) },
     { key: 'channel', label: 'Channel', render: (m) => (m.channel === 'email' ? 'Email' : 'WhatsApp') },
     { key: 'to', label: 'To', render: (m) => <><span className="block">{m.to}</span><span className="text-xs text-muted">{WHO[m.recipientType]}</span></> },
-    { key: 'what', label: 'Message', render: (m) => m.payload?.templateName || m.payload?.subject || m.event },
+    {
+      key: 'what', label: 'Message', render: (m) => (
+        <>
+          <span className="block">{eventLabel(m.event)}</span>
+          <span className="text-xs text-muted">{[m.booking?.bookingCode, m.resendOf && 'sent again'].filter(Boolean).join(' · ')}</span>
+        </>
+      ),
+    },
     {
       key: 'status', label: 'Status', render: (m) => (
         <div className="max-w-[260px]">
@@ -116,7 +142,15 @@ export function MessagingSettings() {
         </div>
       ),
     },
-    { key: 'actions', label: '', align: 'right', render: (m) => (m.channel === 'whatsapp' && m.mode === 'live' && m.providerRef ? <Button size="xs" variant="ghost" icon={RefreshCw} onClick={() => check(m)}>Check delivery</Button> : null) },
+    {
+      key: 'actions', label: '', align: 'right', render: (m) => (
+        <div className="flex justify-end gap-1 whitespace-nowrap">
+          <Button size="xs" variant="ghost" icon={Eye} onClick={() => open(m)}>Details</Button>
+          {!['queued', 'sending'].includes(m.status) && m.event !== 'visit.abandoned' && <Button size="xs" variant="ghost" icon={RotateCcw} onClick={() => setAgain(m)}>Resend</Button>}
+          {m.channel === 'whatsapp' && m.mode === 'live' && m.providerRef && <Button size="xs" variant="ghost" icon={RefreshCw} onClick={() => check(m)}>Check status</Button>}
+        </div>
+      ),
+    },
   ];
 
   return (
@@ -231,10 +265,15 @@ export function MessagingSettings() {
       )}
 
       <div className="mb-2 mt-6 flex flex-wrap items-end gap-3">
-        <div className="min-w-0 flex-1">
+        <div className="w-full">
           <h2 className="font-extrabold">Message record</h2>
-          <p className="text-xs text-muted">Kept for {retentionDays} days.</p>
+          <p className="text-xs text-muted">Kept for {retentionDays} days. WhatsApp status is checked automatically: it shows sent or rejected, not delivered or read.</p>
         </div>
+        <form className="flex gap-1" onSubmit={(e) => { e.preventDefault(); setFilter({ ...filter, q: search.trim(), page: 1 }); }}>
+          <Input aria-label="Search messages" placeholder="Booking ID, number or email" value={search} onChange={(e) => setSearch(e.target.value)} />
+          <Button type="submit" size="sm" variant="outline" icon={Search}>Search</Button>
+        </form>
+        <Select size="sm" aria-label="Message filter" placeholder="All messages" value={filter.event} onChange={(e) => setFilter({ ...filter, event: e.target.value, page: 1 })} options={[...new Map(rules.map((r) => [r.event, { value: r.event, label: r.label }])).values()]} />
         <Select size="sm" aria-label="Channel filter" placeholder="All channels" value={filter.channel} onChange={(e) => setFilter({ ...filter, channel: e.target.value, page: 1 })} options={[{ value: 'whatsapp', label: 'WhatsApp' }, { value: 'email', label: 'Email' }]} />
         <Select size="sm" aria-label="Status filter" placeholder="All statuses" value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value, page: 1 })} options={Object.keys(TONE)} />
         <Button size="sm" variant="outline" icon={RefreshCw} onClick={log.reload}>Refresh</Button>
@@ -249,7 +288,7 @@ export function MessagingSettings() {
           </div>
           <Button size="sm" variant="outline" icon={RefreshCw} onClick={hooks.reload}>Refresh</Button>
         </div>
-        {hooks.data && !hooks.data.configured && <Alert tone="warning" className="mt-3" title="Webhook is off">Add BHASH_WEBHOOK_SECRET to this server’s .env and restart.</Alert>}
+        {hooks.data && !hooks.data.configured && <Alert tone="warning" className="mt-3" title="Webhook is off">Set the webhook secret under Developer → Env management.</Alert>}
         {hooks.data?.configured && !hooks.data.items.length && <p className="mt-3 text-sm text-muted">Nothing received yet.</p>}
         <ul className="mt-3 space-y-2">
           {hooks.data?.items.map((h) => (
@@ -262,6 +301,34 @@ export function MessagingSettings() {
         </ul>
       </section>
 
+      <Modal open={Boolean(detail)} onClose={() => setDetail(null)} title="Message details">
+        {detail && (
+          <div className="space-y-3 text-sm">
+            <dl className="space-y-1">
+              {[
+                ['Message', eventLabel(detail.event)],
+                ['Booking', detail.booking?.bookingCode],
+                ['Channel', detail.channel === 'email' ? 'Email' : 'WhatsApp'],
+                ['To', `${detail.to} (${WHO[detail.recipientType]})`],
+                ['Template or subject', detail.payload?.templateName || detail.payload?.subject],
+                ['Filled-in values', detail.payload?.values?.join(' | ')],
+                ['Attached', detail.payload?.attach && (detail.payload.attach === 'invoice' ? 'Invoice PDF' : 'Voucher PDF')],
+                ['Status', detail.status === 'sent' && detail.mode === 'test' ? 'test only, not sent' : detail.status],
+                ['WhatsApp says', detail.providerStatus],
+                ['Problem', detail.error],
+              ].filter(([, v]) => v).map(([k, v]) => <div key={k} className="flex justify-between gap-4"><dt className="flex-none text-muted">{k}</dt><dd className="min-w-0 break-words text-right font-semibold">{v}</dd></div>)}
+            </dl>
+            <div className="border-t border-line pt-3">
+              <h3 className="font-bold">Attempts</h3>
+              {!detail.history.length && <p className="text-muted">None yet.</p>}
+              <ul className="mt-1 space-y-1">
+                {detail.history.map((a) => <li key={a._id}>{dateTime(a.createdAt)} · {a.outcome}{a.mode === 'test' ? ' (test)' : ''}{a.error ? `: ${a.error}` : ''}</li>)}
+              </ul>
+            </div>
+          </div>
+        )}
+      </Modal>
+      <ConfirmDialog open={Boolean(again)} onClose={() => setAgain(null)} onConfirm={resend} loading={busy === 'resend'} tone="primary" title="Send this message again?" confirmLabel="Send again" message={again && (live ? `A real ${again.channel === 'email' ? 'email' : 'WhatsApp message'} goes to ${again.to}.` : 'Test mode is on, so nothing is really sent.')} />
       <ConfirmDialog open={goLive} onClose={() => setGoLive(false)} onConfirm={() => setTestMode(false)} loading={busy === 'mode'} tone="primary" title="Send real messages?" confirmLabel="Turn off test mode" message="From now on, real guests, hotels and your team get WhatsApp messages and emails for bookings. WhatsApp messages cost money from your Bhash wallet." />
       <ConfirmDialog open={confirm} onClose={() => setConfirm(false)} onConfirm={sendTest} loading={busy === 'test'} tone="primary" title="Send a real message?" confirmLabel="Send" message={`This sends a real ${test.channel === 'email' ? 'email' : 'WhatsApp message'} to ${test.to}.`} />
     </div>

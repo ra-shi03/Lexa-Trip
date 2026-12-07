@@ -149,7 +149,7 @@ export function SitemapPage() {
           <div className="card card-pad space-y-4">
             <h3 className="font-extrabold">2 · Submit sitemap</h3>
             <p className="text-sm text-muted">Status: {data.gscConfigured ? <Badge tone="success">Service account connected</Badge> : <Badge tone="warning">Not configured</Badge>}</p>
-            {!data.gscConfigured && <Alert tone="warning">Add a Google Cloud service account (Search Console API enabled, added as Owner in GSC) and set <code>GSC_SERVICE_ACCOUNT_FILE</code> + <code>GSC_SITE_URL</code> in backend/.env. You can also submit <code>{data.indexUrl}</code> manually in Search Console.</Alert>}
+            {!data.gscConfigured && <Alert tone="warning">Add a Google Cloud service account (Search Console API enabled, added as Owner in GSC) and add the property and key file under Developer → Env management. You can also submit <code>{data.indexUrl}</code> manually in Search Console.</Alert>}
             <Button icon={Send} disabled={!data.gscConfigured} onClick={submit}>Submit sitemap to Google</Button>
           </div>
         </div>
