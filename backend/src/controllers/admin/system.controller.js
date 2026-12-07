@@ -4,7 +4,7 @@ import Property from '../../models/Property.js';
 import { Review, SupportTicket, AuditLog, Notification, AiConversation } from '../../models/Misc.js';
 import { pushTicket } from '../../services/support.service.js';
 import { getSettings, updateSettingsSection, SETTINGS_SECTIONS } from '../../services/settings.service.js';
-import { isAiConfigured } from '../../services/ai/gemini.js';
+import { isAiConfigured, generate, aiProvider, AI_PROVIDERS } from '../../services/ai/llm.js';
 import { storageStatus, cloudinaryConfigured, SERVER_MODE, STORAGE_PROVIDERS } from '../../services/storage.service.js';
 import { saveFeaturedStays } from '../../services/featured.service.js';
 import { pushConfigured } from '../../services/push.service.js';
@@ -85,6 +85,10 @@ export async function updateSettings(req, res) {
     if (req.admin.role !== 'master') throw ApiError.forbidden('Only the master admin can change file storage');
     if (!STORAGE_PROVIDERS.includes(req.body?.provider)) throw ApiError.badRequest('Choose Local storage or Cloudinary');
     req.body = { ...(await getSettings({ fresh: true })).storage, [SERVER_MODE]: req.body.provider };
+  }
+  // Which AI company and model is paid for is chosen on the AI model page (master only)
+  if (section === 'integrations' && req.admin.role !== 'master') {
+    req.body = { ...req.body, ai: (await getSettings({ fresh: true })).integrations.ai };
   }
   // Toggle management → master admin only (maintenance and registration switches affect everyone)
   if (section === 'features' || section === 'booking') {
@@ -274,3 +278,69 @@ export async function envReset(req, res) {
   audit(req, 'env.reset', 'EnvSetting', null, { key: req.params.key });
   ok(res, await describeEnvSettings(), undefined, 'Now using the server’s .env value');
 }
+
+// ── Developer → AI model (master only) ──
+async function aiOverview() {
+  const [settings, groups] = await Promise.all([getSettings({ fresh: true }), describeEnvSettings()]);
+  const keys = new Map(groups.flatMap((g) => g.fields).map((f) => [f.key, f.source]));
+  const chosen = settings.integrations.ai || {};
+  return {
+    provider: chosen.provider || 'gemini',
+    model: chosen.model || '',
+    assistantName: chosen.assistantName || 'Lexa AI',
+    working: await isAiConfigured(),
+    providers: AI_PROVIDERS.map((p) => ({ id: p.id, label: p.label, keyName: p.keyName, keySet: Boolean(p.key()), keySource: keys.get(p.keyName), defaultModel: p.defaultModel() })),
+  };
+}
+
+/** The provider, model and key to try: what was typed, else what is saved. The key is never sent back. */
+function aiChoice({ provider: id, model, key }) {
+  const provider = aiProvider(id);
+  if (!provider) throw ApiError.badRequest('Choose an AI company');
+  const use = String(key || '').trim() || provider.key();
+  if (!use) throw ApiError.badRequest(`Enter the ${provider.label} API key first`);
+  return { provider, model: String(model || '').trim(), key: use };
+}
+const aiError = (e, key) => ApiError.badRequest(String(e.name === 'TimeoutError' ? 'The AI service took too long to answer' : e.message).replaceAll(key, '<key>').slice(0, 300));
+
+export async function aiGet(_req, res) {
+  ok(res, await aiOverview());
+}
+
+export async function aiModels(req, res) {
+  const choice = aiChoice(req.body);
+  try {
+    ok(res, await choice.provider.models(choice.key));
+  } catch (e) {
+    throw aiError(e, choice.key);
+  }
+}
+
+export async function aiTest(req, res) {
+  const choice = aiChoice(req.body);
+  if (!choice.model) throw ApiError.badRequest('Choose a model');
+  const started = Date.now();
+  try {
+    // the same JSON style the app asks for, so a model that can't do it is caught here
+    const out = await generate({ system: 'You are a test. Return ONLY JSON: {"reply": string}', messages: [{ role: 'user', content: 'Say hello from LexaTrip in under 10 words.' }], json: true, maxTokens: 200 }, choice);
+    ok(res, { reply: String(out.reply || '').slice(0, 200), ms: Date.now() - started });
+  } catch (e) {
+    throw aiError(e, choice.key);
+  }
+}
+
+export async function aiSave(req, res) {
+  const provider = String(req.body.provider || '');
+  const model = String(req.body.model || '').trim();
+  const assistantName = String(req.body.assistantName || '').trim().slice(0, 40) || 'Lexa AI';
+  const adapter = aiProvider(provider);
+  if (!adapter && provider !== 'none') throw ApiError.badRequest('Choose an AI company, or switch AI off');
+  if (adapter && !/^[\w.:-]{2,100}$/.test(model)) throw ApiError.badRequest('Choose a model');
+  const key = String(req.body.key || '').trim();
+  if (adapter && key) await saveEnvSettings({ [adapter.keyName]: key }, req.admin._id);
+  const current = (await getSettings({ fresh: true })).integrations;
+  await updateSettingsSection('integrations', { ...current, ai: { ...current.ai, provider, model: adapter ? model : current.ai?.model, assistantName } }, req.admin._id);
+  audit(req, 'ai.update', 'Setting', null, { provider, model, keyChanged: Boolean(key) });
+  ok(res, await aiOverview(), undefined, 'Saved');
+}
+

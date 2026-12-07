@@ -78,10 +78,11 @@ export const ENV_GROUPS = [
     secret('CLOUDINARY_API_KEY', 'API key'),
     secret('CLOUDINARY_API_SECRET', 'API secret'),
   ] },
-  { title: 'Lexa AI (Gemini)', fields: [
-    secret('GEMINI_API_KEY', 'API key'),
-    text('GEMINI_MODEL', 'Model', { hint: 'A model chosen under Integrations wins over this', current: () => env.ai.geminiModel }),
-  ] },
+  { title: 'Lexa AI keys', fields: [
+    secret('GEMINI_API_KEY', 'Google Gemini API key'),
+    secret('OPENAI_API_KEY', 'OpenAI API key'),
+    secret('ANTHROPIC_API_KEY', 'Anthropic (Claude) API key'),
+  ] }, // which company and model is used: Admin → Developer → AI model
   { title: 'Travel and channel APIs', fields: [
     select('HOTEL_PROVIDER', 'Hotel API', [{ value: 'none', label: 'None (vendor hotels only)' }, { value: 'mock', label: 'Sandbox (made-up hotels, testing only)' }]),
     secret('CHANNEL_WEBHOOK_SECRET', 'Channel manager webhook secret', { check: match(/^\S{16,200}$/, 'At least 16 characters, no spaces') }),

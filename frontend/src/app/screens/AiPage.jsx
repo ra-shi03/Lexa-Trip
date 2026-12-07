@@ -67,7 +67,7 @@ function TripPlanner() {
           <div className="card card-pad animate-fade-up">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div><h2 className="text-xl font-extrabold">{plan.title}</h2><p className="mt-1 text-[15px] text-muted">{plan.summary}</p>{plan.bestTimeToVisit && <p className="mt-1 text-xs text-muted">Best time: {plan.bestTimeToVisit}</p>}</div>
-              <Badge tone={plan.engine === 'gemini' ? 'primary' : 'neutral'}>{plan.engine === 'gemini' ? 'AI generated' : 'Template plan'}</Badge>
+              <Badge tone={plan.engine === 'ai' ? 'primary' : 'neutral'}>{plan.engine === 'ai' ? 'AI generated' : 'Template plan'}</Badge>
             </div>
             <ol className="mt-6 space-y-5 border-l-2 border-primary-soft pl-5">
               {plan.days?.map((d) => (

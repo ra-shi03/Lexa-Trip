@@ -3,7 +3,7 @@ import { z } from 'zod';
 import * as ai from '../../services/ai/ai.service.js';
 import { AiConversation } from '../../models/Misc.js';
 import { ok } from '../../utils/response.js';
-import { isAiConfigured } from '../../services/ai/gemini.js';
+import { isAiConfigured } from '../../services/ai/llm.js';
 import { getSettings } from '../../services/settings.service.js';
 
 export const schemas = {

@@ -127,7 +127,7 @@ export function IntegrationSettings() {
           <h2 className="mb-2 font-extrabold">Connection status</h2>
           <div className="divide-y divide-line">
             <Row name="Payment gateway" ok={st.payment.configured} detail={st.payment.provider} />
-            <Row name="AI (Gemini)" ok={st.ai.configured} detail={st.ai.configured ? 'connected' : 'rule-based fallback'} />
+            <Row name="AI" ok={st.ai.configured} detail={st.ai.configured ? 'connected' : 'rule-based fallback'} />
             <Row name="SMS / OTP" ok={st.sms.configured} detail={st.sms.provider} />
             <Row name="Email (SMTP)" ok={st.email.configured} detail={st.email.configured ? 'configured' : 'console log'} />
             <Row name="Bus API" ok={!st.bus.sandbox} detail={st.bus.provider} />
@@ -141,9 +141,7 @@ export function IntegrationSettings() {
         </section>
         <section className="card card-pad space-y-4">
           <h2 className="font-extrabold">Lexa AI</h2>
-          <Input label="Assistant name" value={i.ai?.assistantName || ''} onChange={(e) => setI('ai', { assistantName: e.target.value })} />
-          <Select label="Provider" value={i.ai?.provider || 'gemini'} onChange={(e) => setI('ai', { provider: e.target.value })} options={[{ value: 'gemini', label: 'Google Gemini' }, { value: 'none', label: 'Off (rule-based only)' }]} />
-          <Input label="Model" value={i.ai?.model || ''} onChange={(e) => setI('ai', { model: e.target.value })} hint="e.g. gemini-2.5-flash — key: set in Env management" />
+          <p className="text-sm text-muted">The AI company, model, key and assistant name are set in <Link to="/admin/settings/ai" className="font-bold text-primary">AI model</Link> (master admin).</p>
           <h2 className="pt-2 font-extrabold">Payments</h2>
           <div><p className="field-label">Enabled payment methods</p><div className="flex flex-wrap gap-2">{['upi', 'card', 'netbanking', 'wallet'].map((m) => { const on = (i.payment?.enabledMethods || []).includes(m); return <button key={m} type="button" className={`chip h-8 text-xs ${on ? 'active' : ''}`} onClick={() => setI('payment', { enabledMethods: on ? i.payment.enabledMethods.filter((x) => x !== m) : [...(i.payment?.enabledMethods || []), m] })}>{titleCase(m)}</button>; })}</div></div>
           <h2 className="pt-2 font-extrabold">Maps</h2>

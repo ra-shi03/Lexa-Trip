@@ -8,7 +8,7 @@ import { validateObjectIdParams } from '../middlewares/security.js';
 import { requireAdmin } from '../middlewares/auth.js';
 import { can, masterOnly, stripRevenueForSubadmin } from '../middlewares/permission.js';
 import { documentUpload, imageUpload } from '../middlewares/upload.js';
-import { uploadLimiter, messageTestLimiter } from '../middlewares/security.js';
+import { uploadLimiter, messageTestLimiter, aiLimiter } from '../middlewares/security.js';
 import { crudFactory, mountCrud } from '../utils/crudFactory.js';
 import { cleanHtml } from '../utils/sanitizeHtml.js';
 import { Category, Amenity, Coupon, Banner, Page, Faq, CommissionRule } from '../models/Catalog.js';
@@ -127,6 +127,11 @@ r.post('/support/:id', can('support'), sys.replyTicket);
 
 // ── Settings (theme, features, integrations, SEO, tax, commission) ──
 r.get('/settings', sys.getAllSettings);
+r.get('/ai', masterOnly, sys.aiGet);
+r.put('/ai', masterOnly, sys.aiSave);
+r.post('/ai/models', masterOnly, aiLimiter, sys.aiModels);
+r.post('/ai/test', masterOnly, aiLimiter, sys.aiTest);
+
 r.get('/env', masterOnly, sys.envList);
 r.put('/env', masterOnly, sys.envSave);
 r.delete('/env/:key', masterOnly, sys.envReset);

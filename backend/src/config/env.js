@@ -101,6 +101,8 @@ function build(source) {
   ai: {
     provider: source.AI_PROVIDER || 'gemini',
     geminiKey: source.GEMINI_API_KEY,
+    openaiKey: source.OPENAI_API_KEY,
+    anthropicKey: source.ANTHROPIC_API_KEY,
     geminiModel: source.GEMINI_MODEL || 'gemini-2.5-flash',
   },
 

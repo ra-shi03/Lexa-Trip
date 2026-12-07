@@ -7,7 +7,7 @@ import { money, cx } from '../../lib/format';
 import { Img } from '../ui';
 
 /**
- * Lexa AI conversational assistant (Gemini-backed with rule-based fallback).
+ * Lexa AI conversational assistant (model chosen in Admin → AI model, with rule-based fallback).
  * Renders matching LexaTrip stays inline — the model never invents listings.
  */
 export function AiChat({ className, autoFocus }) {

@@ -2,7 +2,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router';
 import {
   LayoutDashboard, Users, Store, Building2, CalendarDays, CalendarCheck, Receipt, RotateCcw, Wallet, Percent, BarChart3, Layers, MapPin, Tag, Image, FileText,
   HelpCircle, Star, LifeBuoy, Palette, ToggleLeft, Plug, UserCog, ScrollText, Globe, FolderOpen, FileSpreadsheet, Network, ArrowLeftRight, Images, Bot, Settings, Smartphone, LogIn, Globe2,
-  TrendingUp, MessagesSquare, HardDriveUpload, ThumbsUp, Sparkles, BedDouble, ClipboardList, TicketPercent, HandCoins, LayoutTemplate, Monitor, Info, Lock, ReceiptText, CircleX, Mail, ListChecks, Megaphone, Briefcase, Cable, Database } from 'lucide-react';
+  TrendingUp, MessagesSquare, HardDriveUpload, ThumbsUp, Sparkles, BedDouble, ClipboardList, TicketPercent, HandCoins, LayoutTemplate, Monitor, Info, Lock, ReceiptText, CircleX, Mail, ListChecks, Megaphone, Briefcase, Cable, Database, BrainCircuit } from 'lucide-react';
 import { PanelLayout } from '../../components/layout/PanelLayout';
 import { PanelLogin } from '../../components/panel/PanelLogin';
 import { PageLoader } from '../../components/ui';
@@ -107,6 +107,7 @@ export function AdminShell() {
     ] },
     { section: 'Developer', items: [
       { to: '/admin/settings/env', label: 'Env management', icon: Database, master: true },
+      { to: '/admin/settings/ai', label: 'AI model', icon: BrainCircuit, master: true },
       { to: '/admin/settings/integrations', label: 'Integrations', icon: Plug, perm: 'integrations' },
       { to: '/admin/settings/image-storage', label: 'Image setting', icon: HardDriveUpload, master: true },
       { to: '/admin/settings/messaging', label: 'WhatsApp & email', icon: MessagesSquare, master: true },
