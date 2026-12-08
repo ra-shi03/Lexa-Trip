@@ -9,6 +9,7 @@ import { PriceBreakdown } from '@/components/stay/StayComponents';
 import { PolicyPoints } from '@/components/stay/PolicyPoints';
 import { CheckoutCoupons } from '@/components/stay/CheckoutCoupons';
 import { ExtraMembers } from '@/components/stay/ExtraMembers';
+import { OtherGuests } from '@/components/stay/OtherGuests';
 import { PaymentStep } from '@/components/travel/PaymentStep';
 import { PaymentExitPopup } from '@/components/travel/PaymentExitPopup';
 import { Button, Img, Alert, ErrorState, Badge } from '@/components/ui';
@@ -47,6 +48,7 @@ export default function Checkout() {
   const [editOfferOpen, setEditOfferOpen] = useState(false);
 
   const [guest, setGuest] = useState({ name: user?.name || '', email: user?.email || '', phone: cleanPhone(user?.phone) });
+  const [others, setOthers] = useState([]);
   const [requests, setRequests] = useState('');
   const [touched, setTouched] = useState({});
   const [showPrice, setShowPrice] = useState(false);
@@ -134,11 +136,12 @@ export default function Checkout() {
   const ok = (k) => touched[k] && !errors[k] && guest[k];
 
   const fillGuest = (name, email, phone) => {
-    setGuest({
+    setGuest((g) => ({
+      title: g.title,
       name: String(name || '').replace(/[^A-Za-z .'-]/g, '').slice(0, 60),
       email: String(email || '').trim().toLowerCase(),
       phone: cleanPhone(phone),
-    });
+    }));
     setTouched({ name: true, email: true, phone: true });
   };
 
@@ -215,6 +218,7 @@ export default function Checkout() {
         couponCode: applied || undefined,
         applyDeal,
         primaryGuest: { ...guest, name: guest.name.trim(), email: guest.email.trim().toLowerCase() },
+        otherGuests: quote.needsGuestTitle ? others.slice(0, quote.guests.adults - 1) : undefined,
         specialRequests: requests,
         idempotencyKey: idemKey,
       });
@@ -293,7 +297,7 @@ export default function Checkout() {
 
         <div className="flex flex-wrap gap-1.5 border-t border-line px-4 py-3">
           <Badge tone="primary">{quote.ratePlan.name}</Badge>
-          {quote.ratePlan.refundable ? <Badge tone="success">Free cancellation</Badge> : <Badge tone="warning">Non-refundable</Badge>}
+          {quote.ratePlan.termsBySupplier ? <Badge tone="neutral">Cancellation terms apply</Badge> : quote.ratePlan.refundable ? <Badge tone="success">Free cancellation</Badge> : <Badge tone="warning">Non-refundable</Badge>}
           {pricing.dealSavings > 0 && <Badge tone="success"><Sparkles size={11} />Deal saved {money(pricing.dealSavings)}</Badge>}
           {pricing.discount > 0 && <Badge tone="success"><Sparkles size={11} />{pricing.couponCode || 'Coupon'} saved {money(pricing.discount)}</Badge>}
           {pricing.extraGuestAmount > 0 && <Badge tone="primary">Extra guest +{money(pricing.extraGuestAmount)}</Badge>}
@@ -378,6 +382,16 @@ export default function Checkout() {
             )}
 
             <div className="space-y-5">
+              {quote.needsGuestTitle && (
+                <Field id="g-title" label="Title" icon={User}>
+                  <select id="g-title" value={guest.title || ''} onChange={(e) => setGuest({ ...guest, title: e.target.value || undefined })} className={fieldCls()}>
+                    <option value="">Choose</option>
+                    <option value="Mr">Mr</option>
+                    <option value="Mrs">Mrs</option>
+                    <option value="Ms">Ms</option>
+                  </select>
+                </Field>
+              )}
               <Field id="g-name" label="Full name (as on ID)" icon={User} error={shown('name')} good={ok('name')}>
                 <input id="g-name" autoComplete="name" value={guest.name} onBlur={() => touch('name')} onChange={(e) => setGuest({ ...guest, name: e.target.value.replace(/[^A-Za-z .'-]/g, '').slice(0, 60) })} placeholder="e.g. Rashi Jaiswal" className={fieldCls(shown('name'), ok('name'))} />
               </Field>
@@ -388,6 +402,7 @@ export default function Checkout() {
                 <span className="pointer-events-none absolute left-12 top-1/2 -translate-y-1/2 text-base font-semibold text-muted">+91</span>
                 <input id="g-phone" type="tel" inputMode="numeric" autoComplete="tel-national" value={guest.phone} onBlur={() => touch('phone')} onChange={(e) => setGuest({ ...guest, phone: e.target.value.replace(/\D/g, '').replace(/^(91|0)(?=\d{10})/, '').slice(0, 10) })} placeholder="10-digit mobile number" className={cx(fieldCls(shown('phone'), ok('phone')), '!pl-[5.5rem]')} />
               </Field>
+              {quote.needsGuestTitle && <OtherGuests count={quote.guests.adults - 1} value={others} onChange={setOthers} />}
               <div>
                 <label htmlFor="g-req" className="mb-1.5 flex items-center justify-between text-[15px] font-bold">Special requests <span className="text-xs font-medium text-muted">{requests.length}/300 · optional</span></label>
                 <div className="mb-2 flex flex-wrap gap-1.5">
@@ -444,6 +459,8 @@ export default function Checkout() {
               </h2>
               {policy?.type === 'non_refundable' ? (
                 <Badge tone="warning">Non-refundable</Badge>
+              ) : policy?.type === 'supplier' ? (
+                <Badge tone="neutral">Charges depend on the rate</Badge>
               ) : policy?.freeCancellationHours > 0 ? (
                 <Badge tone="success">Free cancel ({policy.freeCancellationHours}h prior)</Badge>
               ) : null}

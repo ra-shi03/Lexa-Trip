@@ -6,7 +6,7 @@ import { api } from '../../lib/api';
 import { htmlToText } from '../../lib/plainText';
 import { money, dateLabel, titleCase } from '../../lib/format';
 
-const CANCELLATION = { free: 'Free cancellation', partial: 'Partly refundable', non_refundable: 'Non-refundable' };
+const CANCELLATION = { free: 'Free cancellation', partial: 'Partly refundable', non_refundable: 'Non-refundable', supplier: 'Depends on the rate (hotel API)' };
 
 function Section({ title, children }) {
   return (
@@ -135,7 +135,7 @@ export function PropertyReviewModal({ propertyId, onClose, onDecide, onDecideCha
           <Section title="Policies">
             <Facts items={[
               ['Check-in', p.checkInTime], ['Check-out', p.checkOutTime],
-              ['Cancellation', [CANCELLATION[cp.type], cp.type !== 'non_refundable' && `free until ${cp.freeCancellationHours} hours before check-in`, cp.penaltyPercent ? `${cp.penaltyPercent}% charge after that` : null].filter(Boolean).join(' · '), true],
+              ['Cancellation', [CANCELLATION[cp.type], !['non_refundable', 'supplier'].includes(cp.type) && `free until ${cp.freeCancellationHours} hours before check-in`, cp.penaltyPercent ? `${cp.penaltyPercent}% charge after that` : null].filter(Boolean).join(' · '), true],
               ['Cancellation note', cp.text, true], ['Child policy', p.childPolicy], ['Pet policy', p.petPolicy],
             ]} />
             <p className="mb-1.5 mt-3 text-xs font-semibold text-muted">House rules</p>

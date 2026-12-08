@@ -14,7 +14,7 @@ import { useSettings } from '@/context/SettingsContext';
 import { useToast } from '@/context/ToastContext';
 import { TripCardSkeleton, ListSkeleton, ListRowSkeleton, PropertyCardSkeleton } from '../../Skeletons';
 import { StarRow } from '@/components/stay/Reviews';
-import { dateLabel, money, timeAgo, cx, titleCase, isoDate } from '@/lib/format';
+import { dateLabel, money, timeAgo, cx, titleCase, isoDate, routeLabel } from '@/lib/format';
 
 export function AccountLayout() {
   const { user, logout } = useAuth();
@@ -225,7 +225,7 @@ export function Trips() {
               <div className="flex items-center gap-3 p-4">
                 <span className="grid h-12 w-12 flex-none place-items-center rounded-2xl bg-primary-soft text-primary"><Icon size={22} /></span>
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-base font-extrabold">{b.type === 'hotel' ? b.snapshot?.propertyName : `${b.trip?.from} → ${b.trip?.to}`}</p>
+                  <p className="truncate text-base font-extrabold">{b.type === 'hotel' ? b.snapshot?.propertyName : routeLabel(b.trip)}</p>
                   <p className="mt-0.5 text-sm text-muted">{b.type === 'hotel' ? `${dateLabel(b.checkIn)} – ${dateLabel(b.checkOut)} · ${b.snapshot?.city}` : `${dateLabel(b.trip?.departure)} · ${b.trip?.operator || b.trip?.airline}`}</p>
                 </div>
                 <ChevronRight size={20} className="flex-none text-muted" />

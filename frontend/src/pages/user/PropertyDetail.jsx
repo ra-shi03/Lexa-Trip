@@ -137,7 +137,7 @@ export default function PropertyDetail() {
                                   <p className="text-sm font-semibold">{r.ratePlan.name || r.ratePlan.code}</p>
                                   <div className="mt-1 flex flex-wrap gap-1.5">
                                     {r.ratePlan.mealPlan && r.ratePlan.mealPlan !== 'EP' ? <Badge tone="primary"><Coffee size={11} />{data.mealPlans?.[r.ratePlan.mealPlan]}</Badge> : <Badge>Room only</Badge>}
-                                    {r.ratePlan.refundable ? <Badge tone="success"><Check size={11} />Free cancellation</Badge> : <Badge tone="warning">Non-refundable</Badge>}
+                                    {r.ratePlan.termsBySupplier ? <Badge tone="neutral">Cancellation terms apply</Badge> : r.ratePlan.refundable ? <Badge tone="success"><Check size={11} />Free cancellation</Badge> : <Badge tone="warning">Non-refundable</Badge>}
                                     {r.available && r.roomsLeft <= 3 && <Badge tone="danger">{r.roomsLeft} left</Badge>}
                                   </div>
                                 </div>
@@ -171,7 +171,7 @@ export default function PropertyDetail() {
               <h2 className="mb-4 text-xl font-extrabold">Policies</h2>
               <div className="grid gap-4 sm:grid-cols-2">
                 <div className="card card-pad"><p className="flex items-center gap-2 font-bold"><Clock size={17} className="text-primary" />Check-in / out</p><p className="mt-2 text-sm text-muted">Check-in from {p.checkInTime} · Check-out until {p.checkOutTime}</p></div>
-                <div className="card card-pad sm:col-span-2"><p className="flex items-center gap-2 font-bold"><ShieldCheck size={17} className="text-primary" />Cancellation</p><p className={`mt-2 inline-flex rounded-full px-3 py-1 text-[13px] font-bold ${p.cancellationPolicy?.type === 'non_refundable' ? 'bg-danger/10 text-danger' : 'bg-success/10 text-success'}`}>{p.cancellationPolicy?.type === 'non_refundable' ? 'Non-refundable' : `Free cancellation up to ${p.cancellationPolicy?.freeCancellationHours}h before check-in`}</p>{p.cancellationPolicy?.text && <PolicyPoints text={p.cancellationPolicy.text} className="mt-4" />}</div>
+                <div className="card card-pad sm:col-span-2"><p className="flex items-center gap-2 font-bold"><ShieldCheck size={17} className="text-primary" />Cancellation</p><p className={`mt-2 inline-flex rounded-full px-3 py-1 text-[13px] font-bold ${p.cancellationPolicy?.type === 'non_refundable' ? 'bg-danger/10 text-danger' : 'bg-success/10 text-success'}`}>{p.cancellationPolicy?.type === 'non_refundable' ? 'Non-refundable' : p.cancellationPolicy?.type === 'supplier' ? 'Charges depend on the rate' : `Free cancellation up to ${p.cancellationPolicy?.freeCancellationHours}h before check-in`}</p>{p.cancellationPolicy?.text && <PolicyPoints text={p.cancellationPolicy.text} className="mt-4" />}</div>
                 {p.houseRules?.length > 0 && <div className="card card-pad sm:col-span-2"><p className="font-bold">House rules</p><ul className="mt-2 grid gap-1.5 text-sm text-muted sm:grid-cols-2">{p.houseRules.map((r) => <li key={r} className="flex gap-2"><Check size={15} className="mt-0.5 flex-none text-success" />{r}</li>)}</ul></div>}
                 {p.childPolicy && <div className="card card-pad"><p className="mb-3 font-bold">Children</p><PolicyPoints text={p.childPolicy} /></div>}
                 {p.petPolicy && <div className="card card-pad"><p className="mb-3 font-bold">Pets</p><PolicyPoints text={p.petPolicy} /></div>}
@@ -238,7 +238,7 @@ export default function PropertyDetail() {
                 {p.cancellationPolicy?.type === 'free' && <li className="flex gap-2"><Check size={16} className="flex-none text-success" />Free cancellation up to {p.cancellationPolicy.freeCancellationHours}h before check-in</li>}
                 <li className="flex gap-2"><Clock size={16} className="flex-none text-primary" />Check-in {p.checkInTime} · Check-out {p.checkOutTime}</li>
                 {p.maxGuests > 0 && <li className="flex gap-2"><Users size={16} className="flex-none text-primary" />Up to {plural(p.maxGuests, 'guest')} per property</li>}
-                <li className="flex gap-2"><Check size={16} className="flex-none text-success" />Secure payment · GST added at checkout</li>
+                <li className="flex gap-2"><Check size={16} className="flex-none text-success" />Secure payment · {p.cancellationPolicy?.type === 'supplier' ? 'taxes included' : 'GST added at checkout'}</li>
               </ul>
             </div>
           </aside>

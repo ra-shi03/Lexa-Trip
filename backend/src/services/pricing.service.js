@@ -66,11 +66,11 @@ export function gstRateFor(perRoomNightTariff, taxSettings) {
 export async function validateCoupon(code, { service, amount, userId }) {
   if (!code) return { discount: 0 };
   if ((await getSettings()).features?.coupons === false) throw ApiError.badRequest('Coupons are not available right now');
-  const now = new Date();
+  const day = today();
   const coupon = await Coupon.findOne({ code: String(code).toUpperCase(), isActive: true }).lean();
   if (!coupon) throw ApiError.badRequest('Invalid coupon code');
-  if (coupon.validFrom && coupon.validFrom > now) throw ApiError.badRequest('This coupon is not active yet');
-  if (coupon.validTo && coupon.validTo < now) throw ApiError.badRequest('This coupon has expired');
+  if (coupon.validFrom && coupon.validFrom > day) throw ApiError.badRequest('This coupon is not active yet');
+  if (coupon.validTo && coupon.validTo < day) throw ApiError.badRequest('This coupon has expired');
   if (!coupon.services.includes(service)) throw ApiError.badRequest(`This coupon is not valid for ${service} bookings`);
   if (amount < (coupon.minAmount || 0)) throw ApiError.badRequest(`Minimum booking amount for this coupon is ₹${coupon.minAmount}`);
   if (coupon.usageLimit && coupon.usedCount >= coupon.usageLimit) throw ApiError.badRequest('This coupon has been fully redeemed');
@@ -207,8 +207,9 @@ export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn
   const subTotal = round2(baseAmount + extraGuestAmount + mealPlanAmount);
   const taxable = round2(subTotal - discount);
   const perRoomNight = taxable / (rooms * nights);
-  const taxRate = gstRateFor(perRoomNight, settings.tax);
-  const taxes = settings.tax.pricesIncludeTax ? 0 : round2((taxable * taxRate) / 100);
+  const taxRate = api?.taxIncluded ? 0 : gstRateFor(perRoomNight, settings.tax);
+  // a supplier price that already carries tax is not taxed a second time
+  const taxes = settings.tax.pricesIncludeTax || api?.taxIncluded ? 0 : round2((taxable * taxRate) / 100);
   const fees = round2(settings.booking.convenienceFee || 0);
   const totalAmount = round2(taxable + taxes + fees);
 
@@ -276,6 +277,12 @@ export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn
       totalAmount,
     },
   };
+  if (api?.cancellationText !== undefined) {
+    quote.property.cancellationPolicy = { type: 'supplier', freeCancellationHours: 0, text: api.cancellationText || property.cancellationPolicy?.text };
+    // screens must not promise "free cancellation" for a rate whose terms are the supplier's
+    quote.ratePlan.termsBySupplier = quote.ratePlan.refundable !== false;
+  }
+  if (api?.needsGuestTitle) quote.needsGuestTitle = true;
   // supplier cost and markup are for the booking record only: not enumerable, so never in an API response
   if (api) Object.defineProperty(quote, 'supplier', { value: api, enumerable: false });
   return quote;

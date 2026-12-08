@@ -27,7 +27,7 @@ export default function Search() {
   const { feature } = useSettings();
   const toast = useToast();
   const key = params.toString();
-  const { data, meta, loading, error, reload } = useApi(() => api.get('/public/properties', Object.fromEntries(params)), [key]);
+  const { data, meta, loading, error, reload } = useApi(() => api.get('/public/properties', Object.fromEntries(params)), [key], { refreshWhile: (m) => m.pricesUpdating });
   const { data: categories } = useApi(() => api.get('/public/categories'), [], { live: 'content' });
   const { data: amenities } = useApi(() => api.get('/public/amenities'), [], { live: 'content' });
 

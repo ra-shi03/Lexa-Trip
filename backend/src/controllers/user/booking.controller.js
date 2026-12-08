@@ -8,6 +8,7 @@ import { withReviewState } from '../../services/review.service.js';
 import { today } from '../../utils/clock.js';
 
 const guest = z.object({
+  title: z.enum(['Mr', 'Mrs', 'Ms']).optional(), // asked only for API hotels that need it
   name: z.string().trim().min(2, 'Guest name is required'),
   email: z.string().trim().email('Valid email is required'),
   phone: z.string().trim().regex(/^[6-9]\d{9}$/, 'Valid mobile number is required'),
@@ -26,6 +27,7 @@ export const schemas = {
     couponCode: z.string().trim().optional(),
     applyDeal: z.boolean().optional(),
     primaryGuest: guest,
+    otherGuests: z.array(z.object({ title: z.enum(['Mr', 'Mrs', 'Ms']), name: z.string().trim().min(2).max(60) })).max(20).optional(),
     specialRequests: z.string().max(500).optional(),
     idempotencyKey: z.string().max(64).optional(),
   }),
@@ -41,6 +43,9 @@ export const schemas = {
   flight: z.object({
     flightId: z.string(),
     fareCode: z.string(),
+    // round trip: the return flight and its fare, booked together with the onward one
+    returnId: z.string().optional(),
+    returnFareCode: z.string().optional(),
     passengers: z.array(z.object({
       fullName: z.string().min(2),
       gender: z.string(),
@@ -48,10 +53,20 @@ export const schemas = {
       type: z.enum(['adult', 'child', 'infant']).default('adult'),
       idType: z.string().optional(),
       idNumber: z.string().optional(),
+      dob: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter the date of birth').optional(),
+      passportNumber: z.string().trim().max(20).optional(),
+      passportExpiry: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      nationality: z.string().trim().max(40).optional(),
     })).min(1).max(9),
     primaryGuest: guest,
     couponCode: z.string().optional(),
-  }),
+    gst: z.object({
+      number: z.string().trim().regex(/^[0-9A-Z]{15}$/, 'Enter a valid 15-character GSTIN'),
+      name: z.string().trim().min(2).max(100),
+      address: z.string().trim().min(5).max(200),
+      email: z.string().trim().email(),
+    }).optional(),
+  }).refine((d) => Boolean(d.returnId) === Boolean(d.returnFareCode), { message: 'Choose a fare for the return flight', path: ['returnFareCode'] }),
   cancel: z.object({ reason: z.string().trim().min(3).max(300) }),
   changeOffer: z.object({ couponCode: z.string().trim().optional(), applyDeal: z.boolean().optional() }),
 };
@@ -71,11 +86,12 @@ export async function createFlight(req, res) {
 /** ?tab=upcoming|completed|cancelled &type=hotel|bus|flight */
 export async function myBookings(req, res) {
   const { tab = 'upcoming', type, page = 1, limit = 20 } = req.query;
-  // A stay ends on its checkout day (calendar days are UTC midnight); a bus/flight trip at departure (ISO string).
+  // A stay ends on its checkout day (calendar days are UTC midnight); a bus/flight trip at departure (ISO string),
+  // a round trip when its return flight leaves.
   const day = today();
   const nowIso = new Date().toISOString();
-  const past = { $or: [{ checkOut: { $lt: day } }, { 'trip.departure': { $lt: nowIso } }] };
-  const ahead = { $or: [{ checkOut: { $gte: day } }, { 'trip.departure': { $gte: nowIso } }] };
+  const past = { $or: [{ checkOut: { $lt: day } }, { 'trip.departure': { $lt: nowIso }, 'trip.return.departure': { $not: { $gte: nowIso } } }] };
+  const ahead = { $or: [{ checkOut: { $gte: day } }, { 'trip.departure': { $gte: nowIso } }, { 'trip.return.departure': { $gte: nowIso } }] };
   const filter = { user: req.user._id };
   if (type) filter.type = type;
   if (tab === 'cancelled') filter.status = 'cancelled';
@@ -107,7 +123,8 @@ export async function cancellationPreview(req, res) {
   const b = await Booking.findOne({ _id: req.params.id, user: req.user._id });
   if (!b) throw ApiError.notFound();
   if (b.type !== 'hotel') return ok(res, { note: 'Refund is calculated by the operator/airline at cancellation time as per fare rules.' });
-  ok(res, await computeHotelRefund(b));
+  const refund = await computeHotelRefund(b);
+  ok(res, refund.unknown ? { note: 'The hotel’s cancellation charge, if any, is known only when you cancel. The rest of your payment is refunded.' } : refund);
 }
 
 export async function cancel(req, res) {

@@ -19,11 +19,12 @@ export function BusSearchPage() {
   const date = sp.get('date');
   const has = from && to && date;
   const [filters, setFilters] = useState({ ac: false, sleeper: false, sort: 'departure' });
-  const { data, loading, error, reload } = useApi(() => api.get('/public/bus/search', { from, to, date }), [from, to, date], { enabled: Boolean(has) });
+  const { data, meta, loading, error, reload } = useApi(() => api.get('/public/bus/search', { from, to, date }), [from, to, date], { enabled: Boolean(has), refreshWhile: (m) => m.searching, refreshEvery: (m) => m.retryIn, refreshLimit: 60 });
+  const waiting = loading || Boolean(meta?.searching && !data?.length);
   const navigate = useNavigate();
   const list = useMemo(() => {
     let l = (data || []).filter((t) => (!filters.ac || t.isAc) && (!filters.sleeper || t.isSleeper));
-    l = [...l].sort((a, b) => (filters.sort === 'price' ? a.fare - b.fare : filters.sort === 'rating' ? b.rating - a.rating : a.departure.localeCompare(b.departure)));
+    l = [...l].sort((a, b) => (filters.sort === 'price' ? a.fare - b.fare : filters.sort === 'rating' ? (b.rating || 0) - (a.rating || 0) : a.departure.localeCompare(b.departure)));
     return l;
   }, [data, filters]);
 
@@ -39,21 +40,21 @@ export function BusSearchPage() {
       {has && (
         <Container className="pt-6">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <div><h1 className="text-xl font-extrabold">Buses {from} → {to}</h1><p className="text-sm text-muted">{dateFull(date)} · {list.length} buses</p></div>
+            <div><h1 className="text-xl font-extrabold">Buses {from} → {to}</h1><p className="text-sm text-muted">{dateFull(date)} · {waiting ? 'Searching…' : `${list.length} buses`}</p></div>
             <div className="flex flex-wrap gap-2">
               <button className={cx('chip h-9', filters.ac && 'active')} onClick={() => setFilters({ ...filters, ac: !filters.ac })}><Snowflake size={14} />AC</button>
               <button className={cx('chip h-9', filters.sleeper && 'active')} onClick={() => setFilters({ ...filters, sleeper: !filters.sleeper })}><BedDouble size={14} />Sleeper</button>
               <select className="chip h-9 pr-3 outline-none" value={filters.sort} onChange={(e) => setFilters({ ...filters, sort: e.target.value })}><option value="departure">Earliest departure</option><option value="price">Cheapest</option><option value="rating">Top rated</option></select>
             </div>
           </div>
-          <Alert tone="info" className="mb-4"><span className="flex items-center gap-2"><Info size={15} />Bus inventory is served by a sandbox provider until the live bus API is contracted.</span></Alert>
+          {meta?.sandbox && <Alert tone="info" className="mb-4"><span className="flex items-center gap-2"><Info size={15} />These are test buses. Tickets booked now are not real.</span></Alert>}
           <div className="space-y-3">
-            {loading && Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-32" />)}
+            {waiting && !error && Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-32" />)}
             {error && <ErrorState error={error} onRetry={reload} />}
-            {!loading && !error && !list.length && <div className="card"><EmptyState icon={BusIcon} title="No buses found" text="Try another date or remove filters." /></div>}
+            {!waiting && !error && !list.length && <div className="card"><EmptyState icon={BusIcon} title="No buses found" text="Try another date or remove filters." /></div>}
             {list.map((t) => (
               <div key={t.id} className="card grid gap-4 p-4 transition hover:shadow-card sm:grid-cols-[1.4fr_2fr_1fr] sm:items-center sm:p-5">
-                <div><p className="font-extrabold text-secondary">{t.operator}</p><p className="text-xs text-muted">{t.busType}</p><div className="mt-2 flex items-center gap-2"><span className="flex items-center gap-1 rounded-md bg-success px-1.5 text-xs font-bold text-white"><Star size={11} fill="currentColor" />{t.rating}</span><span className="text-xs text-muted">{t.seatsAvailable} seats left</span></div></div>
+                <div><p className="font-extrabold text-secondary">{t.operator}</p><p className="text-xs text-muted">{t.busType}</p><div className="mt-2 flex items-center gap-2">{t.rating > 0 && <span className="flex items-center gap-1 rounded-md bg-success px-1.5 text-xs font-bold text-white"><Star size={11} fill="currentColor" />{t.rating}</span>}<span className="text-xs text-muted">{t.seatsAvailable} seats left</span></div></div>
                 <div className="flex items-center gap-3">
                   <div><p className="text-xl font-extrabold">{time(t.departure)}</p><p className="text-xs text-muted">{t.from}</p></div>
                   <div className="flex-1 text-center text-xs text-muted">{duration(t.durationMin)}<div className="my-1 h-px bg-line" /></div>

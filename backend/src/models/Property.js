@@ -34,7 +34,7 @@ const propertySchema = new mongoose.Schema(
     petPolicy: String,
     maxGuests: Number,
     cancellationPolicy: {
-      type: { type: String, enum: ['free', 'partial', 'non_refundable'], default: 'free' },
+      type: { type: String, enum: ['free', 'partial', 'non_refundable', 'supplier'], default: 'free' }, // supplier: API hotels, per rate
       freeCancellationHours: { type: Number, default: 24 }, // before check-in
       penaltyPercent: { type: Number, default: 0 }, // after the free window
       text: String,

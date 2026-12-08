@@ -8,10 +8,10 @@ import { quoteHotel, resolveCommission, commissionAmount, validateCoupon, gstRat
 import { reserve, release } from './inventory.service.js';
 import { getSettings } from './settings.service.js';
 import { gatewayByName } from './payment/gateway.js';
-import { busProvider } from './providers/bus/index.js';
-import { flightProvider } from './providers/flight/index.js';
+import { busProvider, busProviderNamed } from './providers/bus/index.js';
+import { flightProvider, flightProviderNamed } from './providers/flight/index.js';
 import { hotelProvider } from './providers/hotel/index.js';
-import { busFare, markFare, markTrip, markupRule } from './markup.service.js';
+import { busFare, markFare, markTrip, markupRule, journeysOf } from './markup.service.js';
 import { notify, sendEmail, bookingEmailHtml } from './notification/notification.service.js';
 import { sellerLine } from './company.service.js';
 import { emitBookingEvent, emailsGuest } from './messaging/booking.events.js';
@@ -65,10 +65,17 @@ export async function createHotelBooking({ user, input, source = 'web' }) {
   if (input.couponCode && quote.pricing.couponError) throw ApiError.badRequest(quote.pricing.couponError);
 
   const api = quote.supplier; // stock of an API stay is the supplier's
+  if (api?.needsGuestTitle) {
+    if (!input.primaryGuest.title) throw ApiError.badRequest('Choose Mr, Mrs or Ms for the primary guest');
+    const others = (input.otherGuests || []).slice(0, quote.guests.adults - 1);
+    if (others.length < quote.guests.adults - 1) throw ApiError.badRequest('Enter the title and name of every adult');
+    if ([input.primaryGuest, ...others].some((g) => g.name.trim().split(/\s+/).length < 2)) throw ApiError.badRequest('Enter the first and last name of every adult, as on the photo ID');
+  }
   if (!api) await reserve(quote.roomType._id, quote.checkIn, quote.checkOut, quote.rooms);
 
+  let booking;
   try {
-    return await Booking.create({
+    booking = await Booking.create({
       bookingCode: randomCode(`${CODE_PREFIX.hotel}-`),
       type: 'hotel',
       user: user._id,
@@ -85,10 +92,11 @@ export async function createHotelBooking({ user, input, source = 'web' }) {
       guests: quote.guests,
       snapshot: { propertyName: quote.property.name, roomName: quote.roomType.name, city: quote.property.city, image: quote.property.image },
       primaryGuest: input.primaryGuest,
+      otherGuests: api?.needsGuestTitle ? (input.otherGuests || []).slice(0, quote.guests.adults - 1) : undefined,
       specialRequests: input.specialRequests,
       pricing: { ...quote.pricing, dealTitle: quote.pricing.deal?.title }, // deal savings are recorded on the booking
       ...(await hotelMoney(quote)),
-      ...(api ? { provider: api.provider, providerRef: api.rateKey } : {}),
+      ...(api ? { provider: api.provider, providerRef: api.rateKey, ...(api.cancellation ? { supplierTrail: { ...api.cancellation, terms: api.cancellationText } } : {}) } : {}),
       status: 'pending_payment',
       holdExpiresAt: await holdUntil(),
       inventoryReserved: !api,
@@ -98,7 +106,30 @@ export async function createHotelBooking({ user, input, source = 'web' }) {
     if (!api) await release(quote.roomType._id, quote.checkIn, quote.checkOut, quote.rooms, 'booking_failed');
     throw e;
   }
+  if (api && supplierOf(booking).hold) {
+    try {
+      await holdWithSupplier(booking);
+    } catch (e) {
+      console.error('[hotel-api] hold', booking.bookingCode, e.detail || e.message);
+      await Booking.deleteOne({ _id: booking._id }); // nothing was paid or held
+      throw e.detail ? new ApiError(502, 'This hotel could not hold the room just now. You have not been charged. Please try another room or hotel.') : e;
+    }
+  }
+  return booking;
 }
+
+/** What a supplier needs to know about the stay, and where it writes down how far it got */
+async function supplierStay(booking) {
+  const { company } = await getSettings();
+  return {
+    rateKey: booking.providerRef, reference: booking.bookingCode, checkIn: booking.checkIn, checkOut: booking.checkOut,
+    rooms: booking.rooms, guests: booking.guests, guest: booking.primaryGuest, otherGuests: booking.toObject().otherGuests,
+    expectedNet: booking.supplierCost, agency: { address: company?.address, pincode: company?.pincode },
+    save: (patch) => Booking.updateOne({ _id: booking._id }, { $set: Object.fromEntries(Object.entries(patch).map(([k, v]) => [`supplierTrail.${k}`, v])) }),
+  };
+}
+
+const holdWithSupplier = async (booking) => supplierOf(booking).hold(await supplierStay(booking));
 
 /**
  * Updates the customer's chosen single offer (deal, coupon, or none) on an incomplete
@@ -190,7 +221,18 @@ export async function enforceSingleOfferOnPending(booking) {
 // ─────────────────────────────── BUS ───────────────────────────────
 export async function createBusBooking({ user, input, source = 'web' }) {
   const provider = busProvider();
-  const block = await provider.block({ tripId: input.tripId, seats: input.seats, passengers: input.passengers });
+  const bookingCode = randomCode(`${CODE_PREFIX.bus}-`);
+  let block;
+  try {
+    block = await provider.block({
+      tripId: input.tripId, seats: input.seats, passengers: input.passengers, contact: input.primaryGuest,
+      reference: bookingCode, boardingPoint: input.boardingPoint, droppingPoint: input.droppingPoint,
+    });
+  } catch (e) {
+    if (!e.detail) throw e;
+    console.error('[bus-api] hold', bookingCode, e.detail);
+    throw new ApiError(502, 'The operator could not hold these seats just now. You have not been charged. Please try other seats or another bus.');
+  }
   const settings = await getSettings();
   let discount = 0;
   const { fare, markup } = await busFare(provider, { tripId: input.tripId, seats: input.seats, supplierFare: block.fare });
@@ -199,7 +241,7 @@ export async function createBusBooking({ user, input, source = 'web' }) {
   const taxes = round2((taxable * (settings.tax.busRate || 0)) / 100);
   const fees = round2(settings.booking.convenienceFee || 0);
   return Booking.create({
-    bookingCode: randomCode(`${CODE_PREFIX.bus}-`),
+    bookingCode,
     type: 'bus',
     user: user._id,
     source,
@@ -218,6 +260,19 @@ export async function createBusBooking({ user, input, source = 'web' }) {
 }
 
 // ─────────────────────────────── FLIGHT ───────────────────────────────
+/**
+ * The live quote of a fare, and of the return fare on a round trip, with markup as the guest sees it.
+ * `supplierTotal` is what the airline supplier charges for both.
+ */
+export async function quoteFlight({ flightId, fareCode, returnId, returnFareCode, pax, mobile }) {
+  const q = await flightProvider().fareQuote(flightId, fareCode, pax, { mobile, returnId, returnCode: returnFareCode });
+  const rule = await markupRule('flight');
+  const seated = pax.adults + pax.children;
+  const fare = markFare(rule, q.fare, seated, journeysOf(q.flight));
+  const ret = q.ret && { flight: { ...q.ret.flight, fares: undefined }, fare: markFare(rule, q.ret.fare, seated) };
+  return { q, fare, ret, total: round2(fare.total + (ret?.fare.total || 0)), supplierTotal: round2(q.fare.total + (q.ret?.fare.total || 0)) };
+}
+
 export async function createFlightBooking({ user, input, source = 'web' }) {
   const provider = flightProvider();
   const pax = {
@@ -226,29 +281,63 @@ export async function createFlightBooking({ user, input, source = 'web' }) {
     infants: input.passengers.filter((p) => p.type === 'infant').length,
   };
   if (!pax.adults) throw ApiError.badRequest('At least one adult passenger is required');
-  const quoted = await provider.fareQuote(input.flightId, input.fareCode, pax);
+  const { company } = await getSettings();
+  const agencyMobile = String(company?.phone || '').replace(/\D/g, '').slice(-10);
+  let priced;
+  try {
+    priced = await quoteFlight({ ...input, pax, mobile: agencyMobile });
+  } catch (e) {
+    if (!e.detail) throw e;
+    console.error('[flight-api] quote', e.detail);
+    throw new ApiError(502, 'Live fares are not available just now. Please try again.');
+  }
+  const quoted = priced.q;
+  const bookingCode = randomCode(`${CODE_PREFIX.flight}-`);
+  let providerRef;
+  if (provider.hold) {
+    try {
+      ({ refNo: providerRef } = await provider.hold({
+        quote: quoted, reference: bookingCode, passengers: input.passengers, contact: input.primaryGuest, gst: input.gst,
+        agencyMobile,
+      }));
+    } catch (e) {
+      if (!e.detail) throw e;
+      console.error('[flight-api] hold', bookingCode, e.detail);
+      throw new ApiError(502, 'The airline could not hold this fare just now. You have not been charged. Please try another fare or flight.');
+    }
+  }
   const rule = await markupRule('flight');
   const { flight } = quoted;
-  const fare = markFare(rule, quoted.fare, pax.adults + pax.children);
-  const markup = round2(fare.total - quoted.fare.total);
+  const { fare, ret, total, supplierTotal } = priced;
+  const markup = round2(total - supplierTotal);
   const settings = await getSettings();
   let discount = 0;
-  if (input.couponCode) discount = (await validateCoupon(input.couponCode, { service: 'flight', amount: fare.total, userId: user._id })).discount;
-  const taxable = round2(fare.total - discount);
+  if (input.couponCode) discount = (await validateCoupon(input.couponCode, { service: 'flight', amount: total, userId: user._id })).discount;
+  const taxable = round2(total - discount);
   const taxes = round2((taxable * (settings.tax.flightRate || 0)) / 100);
   const fees = round2(settings.booking.convenienceFee || 0);
+  // a round trip is one booking: `trip` is the onward flight, `trip.return` the way back (its own fare when it is a
+  // separate flight; none when a special return fare covers both)
+  const back = ret ? { ...ret.flight, fare: ret.fare } : flight.return;
   return Booking.create({
-    bookingCode: randomCode(`${CODE_PREFIX.flight}-`),
+    bookingCode,
     type: 'flight',
     user: user._id,
     source,
     provider: provider.name,
-    trip: { ...flight, fares: undefined, fare },
+    providerRef,
+    trip: {
+      ...flight,
+      fares: undefined,
+      fare: { ...fare, refundable: Boolean(fare.refundable && (ret ? ret.fare.refundable : true)) },
+      ...(back && { return: back, roundTrip: true }),
+      gst: input.gst && { number: input.gst.number, name: input.gst.name },
+    },
     passengers: input.passengers,
     primaryGuest: input.primaryGuest,
-    pricing: { currency: 'INR', baseAmount: fare.total, discount, couponCode: discount ? input.couponCode.toUpperCase() : undefined, taxes, fees, totalAmount: round2(taxable + taxes + fees) },
+    pricing: { currency: 'INR', baseAmount: total, discount, couponCode: discount ? input.couponCode.toUpperCase() : undefined, taxes, fees, totalAmount: round2(taxable + taxes + fees) },
     commission: apiEarning(rule.value, markup, discount),
-    supplierCost: quoted.fare.total,
+    supplierCost: supplierTotal,
     status: 'pending_payment',
     holdExpiresAt: await holdUntil(),
     statusHistory: [{ status: 'pending_payment', by: 'user' }],
@@ -256,6 +345,38 @@ export async function createFlightBooking({ user, input, source = 'web' }) {
 }
 
 // ─────────────────────────────── LIFECYCLE ───────────────────────────────
+/**
+ * Books the stay with the supplier, one attempt at a time. Every step it reaches is written down at once, so a
+ * second call (webhook, retry, reconciliation) carries on from there instead of booking or paying again.
+ */
+async function bookWithSupplier(booking) {
+  const bus = booking.type === 'bus';
+  const travel = booking.type === 'bus' || booking.type === 'flight';
+  const providers = { bus: busProviderNamed, flight: flightProviderNamed };
+  const provider = travel ? providers[booking.type](booking.provider) : supplierOf(booking);
+  const seller = { bus: 'operator', flight: 'airline' }[booking.type] || 'hotel';
+  const stale = new Date(Date.now() - 5 * 60000);
+  const lock = await Booking.updateOne(
+    { _id: booking._id, $or: [{ 'supplierTrail.lockedAt': null }, { 'supplierTrail.lockedAt': { $lt: stale } }] },
+    { $set: { 'supplierTrail.lockedAt': new Date() } },
+  );
+  if (!lock.modifiedCount) throw ApiError.conflict(`This booking is being confirmed with the ${seller}. Please wait a moment.`);
+  const stay = await supplierStay(booking);
+  const { save } = stay;
+  if (travel) stay.providerRef = booking.providerRef;
+  try {
+    const { supplierTrail: trail } = await Booking.findById(booking._id).select('+supplierTrail').lean();
+    return await provider.book({ ...stay, trail });
+  } catch (e) {
+    await save({ error: String(e.detail || e.message).slice(0, 300), failedAt: new Date() });
+    console.error(`[${booking.type}-api] booking`, booking.bookingCode, e.detail || e.message);
+    if (!e.detail) throw e;
+    throw new ApiError(502, `Your payment was received, but the ${seller} has not confirmed yet. We will confirm your ${travel ? 'ticket' : 'stay'} or refund you.`);
+  } finally {
+    await save({ lockedAt: null });
+  }
+}
+
 /** Called once the gateway confirms payment. Idempotent. */
 export async function confirmBooking(booking, { paid = true } = {}) {
   if (['confirmed', 'pending_approval', 'checked_in', 'completed'].includes(booking.status)) return booking;
@@ -266,7 +387,7 @@ export async function confirmBooking(booking, { paid = true } = {}) {
 
   if (booking.type === 'hotel' && booking.provider) {
     // the supplier is booked only after the money is in; if it refuses, payment reconciliation refunds the guest
-    const ticket = await supplierOf(booking).book({ rateKey: booking.providerRef, reference: booking.bookingCode, checkIn: booking.checkIn, checkOut: booking.checkOut, rooms: booking.rooms, guests: booking.guests, guest: booking.primaryGuest });
+    const ticket = await bookWithSupplier(booking);
     booking.pnr = ticket.confirmationNo;
     booking.providerRef = ticket.providerRef;
     booking.pushStatus('confirmed', 'system', 'Confirmed with the hotel supplier');
@@ -277,8 +398,11 @@ export async function confirmBooking(booking, { paid = true } = {}) {
     booking.pushStatus(needsApproval ? 'pending_approval' : 'confirmed', 'system', paid ? 'Payment received' : 'To be paid at the property');
   } else {
     // Provider ticketing happens after payment capture
-    const provider = booking.type === 'bus' ? busProvider() : flightProvider();
-    const ticket = booking.type === 'bus' ? await provider.confirm(booking.providerRef) : await provider.book({ flightId: booking.trip.id, passengers: booking.passengers });
+    const provider = booking.type === 'bus' ? busProviderNamed(booking.provider) : flightProviderNamed(booking.provider);
+    let ticket;
+    if (provider.hold || (booking.type === 'bus' && provider.book)) ticket = await bookWithSupplier(booking);
+    else if (booking.type === 'bus') ticket = await provider.confirm(booking.providerRef);
+    else ticket = await provider.book({ flightId: booking.trip.id, passengers: booking.passengers });
     booking.pnr = ticket.pnr;
     booking.ticketNo = ticket.ticketNo;
     booking.providerRef = ticket.providerRef;
@@ -289,7 +413,7 @@ export async function confirmBooking(booking, { paid = true } = {}) {
   if (booking.pricing.couponCode) await Coupon.updateOne({ code: booking.pricing.couponCode }, { $inc: { usedCount: 1 } });
 
   const email = booking.primaryGuest?.email;
-  await notify({ recipientType: 'user', recipient: booking.user, title: `Booking ${booking.status === 'confirmed' ? 'confirmed' : 'received'} · ${booking.bookingCode}`, body: booking.type === 'hotel' ? `${booking.snapshot.propertyName}, ${booking.snapshot.city}` : `${booking.trip.from} → ${booking.trip.to}`, type: 'booking_confirmed', data: { bookingId: booking._id } });
+  await notify({ recipientType: 'user', recipient: booking.user, title: `Booking ${booking.status === 'confirmed' ? 'confirmed' : 'received'} · ${booking.bookingCode}`, body: booking.type === 'hotel' ? `${booking.snapshot.propertyName}, ${booking.snapshot.city}` : `${booking.trip.from} → ${booking.trip.to}${booking.trip.return ? ` → ${booking.trip.from}` : ''}`, type: 'booking_confirmed', data: { bookingId: booking._id } });
   const event = booking.status === 'pending_approval' ? 'booking.pending' : 'booking.confirmed';
   if (event === 'booking.confirmed') await snapshotFinancials(booking._id);
   emitBookingEvent(event, booking); // WhatsApp + email queue; not awaited on purpose
@@ -352,9 +476,27 @@ export async function expireHolds() {
 }
 
 /** Refund calculation per property cancellation policy + rate plan */
+/** The guest gets back the same share of what they paid as the supplier gives back of its price */
+function supplierRefund(booking, penalty, cost = booking.supplierCost) {
+  const paid = booking.pricing.totalAmount;
+  const refundAmount = round2(paid * (cost ? Math.max(0, cost - penalty) / cost : 0));
+  return { refundAmount, penaltyAmount: round2(paid - refundAmount) };
+}
+
 export async function computeHotelRefund(booking) {
   const paid = booking.pricing.totalAmount;
   if (booking.paymentStatus !== 'paid') return { refundAmount: 0, penaltyAmount: 0 };
+  if (booking.provider) {
+    // the supplier's own terms decide, when it gave them with the rate
+    const { supplierTrail } = (await Booking.findById(booking._id).select('+supplierTrail').lean()) || {};
+    const bands = hotelProvider()?.cancellationBands?.(supplierTrail?.policy) || [];
+    if (bands.length && supplierTrail.base) {
+      const band = bands.find((b) => Date.now() <= b.until);
+      return supplierRefund(booking, band ? band.penalty : supplierTrail.base, supplierTrail.base);
+    }
+    // no terms came with the rate: only the supplier knows the charge, and tells it on cancelling
+    if (hotelProvider()?.cancellationBands && booking.ratePlan?.refundable !== false) return { refundAmount: paid, penaltyAmount: 0, unknown: true };
+  }
   if (booking.ratePlan?.refundable === false) return { refundAmount: round2(booking.pricing.taxes), penaltyAmount: round2(paid - booking.pricing.taxes) };
   const property = await Property.findById(booking.property).lean();
   const policy = property?.cancellationPolicy || { type: 'free', freeCancellationHours: 24, penaltyPercent: 0 };
@@ -383,19 +525,26 @@ export async function cancelBooking(booking, { by, reason, forceFullRefund = fal
     refund = forceFullRefund && booking.paymentStatus === 'paid' && booking.paymentMethod !== 'at_property' ? { refundAmount: booking.pricing.totalAmount, penaltyAmount: 0 } : await computeHotelRefund(booking);
     if (booking.paymentMethod === 'at_property') refund = { refundAmount: 0, penaltyAmount: 0 };
     // tell the supplier first: if it can't cancel, the booking stays as it is
-    if (booking.provider && booking.pnr) await supplierOf(booking).cancel({ providerRef: booking.providerRef, confirmationNo: booking.pnr });
+    if (booking.provider && booking.pnr) {
+      const done = await supplierOf(booking).cancel({ providerRef: booking.providerRef, confirmationNo: booking.pnr });
+      if (done?.penalty !== undefined && !forceFullRefund && booking.paymentStatus === 'paid') {
+        const { supplierTrail } = await Booking.findById(booking._id).select('+supplierTrail').lean();
+        refund = supplierRefund(booking, done.penalty, supplierTrail?.base || booking.supplierCost);
+      }
+    }
     if (booking.inventoryReserved) {
       await release(booking.roomType, booking.checkIn, booking.checkOut, booking.rooms, 'cancellation');
       booking.inventoryReserved = false;
     }
   } else if (booking.paymentStatus === 'paid') {
-    const provider = booking.type === 'bus' ? busProvider() : flightProvider();
+    const provider = booking.type === 'bus' ? busProviderNamed(booking.provider) : flightProviderNamed(booking.provider);
     // the operator works on its own fare; the markup is returned in the same proportion
     const cost = booking.supplierCost ?? booking.pricing.baseAmount;
-    const r = await provider.cancel({ pnr: booking.pnr, ticketNo: booking.ticketNo, fare: cost, total: cost, refundable: booking.trip?.fare?.refundable, departure: booking.trip?.departure });
+    const r = await provider.cancel({ pnr: booking.pnr, ticketNo: booking.ticketNo, providerRef: booking.providerRef, fare: cost, total: cost, refundable: booking.trip?.fare?.refundable, departure: booking.trip?.departure });
     const markup = round2((booking.pricing.baseAmount || 0) - cost);
     const markupBack = cost ? round2((markup * r.refundAmount) / cost) : 0;
     refund = { refundAmount: forceFullRefund ? booking.pricing.totalAmount : round2(r.refundAmount + markupBack), penaltyAmount: round2(r.cancellationCharge + markup - markupBack) };
+    if (r.pending && !forceFullRefund) refund = { refundAmount: 0, penaltyAmount: 0, pending: true };
   }
 
   booking.cancellation = {
@@ -404,7 +553,8 @@ export async function cancelBooking(booking, { by, reason, forceFullRefund = fal
     reason,
     refundAmount: refund.refundAmount,
     penaltyAmount: refund.penaltyAmount,
-    refundStatus: refund.refundAmount > 0 ? 'approved' : 'none',
+    refundStatus: refund.pending ? 'requested' : refund.refundAmount > 0 ? 'approved' : 'none',
+    ...(refund.pending && { supplierPending: true, note: 'Waiting for the airline to confirm its cancellation charge. The refund follows.' }),
   };
   const unpaid = booking.status === 'pending_payment'; // nobody was told about it, so nobody is told it ended
   booking.pushStatus('cancelled', by, reason);
@@ -428,7 +578,7 @@ export async function cancelBooking(booking, { by, reason, forceFullRefund = fal
     }
   }
   // Commission is not earned on refunded amounts
-  if (booking.commission) booking.commission.amount = round2(((booking.commission.amount || 0) * (refund.penaltyAmount || 0)) / (booking.pricing.totalAmount || 1));
+  if (booking.commission && !refund.pending) booking.commission.amount = round2(((booking.commission.amount || 0) * (refund.penaltyAmount || 0)) / (booking.pricing.totalAmount || 1));
   booking.vendorPayoutAmount = booking.type !== 'hotel' ? undefined : booking.provider ? 0 : round2((refund.penaltyAmount || 0) - (booking.commission?.amount || 0));
   await booking.save();
   if (by !== 'channel') {
@@ -509,4 +659,40 @@ export async function applyChannelEvent(property, evt) {
   }
   emitBookingEvent('channel.booking', booking);
   return { ok: true, message: `Created ${booking.bookingCode}` };
+}
+
+/**
+ * Scheduler: flight cancellations whose airline charge FlyShop had not told yet. Once it is known, the refund amount is
+ * written down (approved) for the admin's Refunds page. Moves no money and is safe to run again.
+ */
+export async function settleSupplierCharges() {
+  const waiting = await Booking.find({ type: 'flight', status: 'cancelled', 'cancellation.supplierPending': true }).limit(20);
+  let settled = 0;
+  for (const b of waiting) {
+    const provider = flightProviderNamed(b.provider);
+    if (!provider.cancellationCharge) continue;
+    const penalty = await provider.cancellationCharge({ providerRef: b.providerRef }).catch(() => null);
+    if (penalty === null || penalty === undefined) continue;
+    const cost = b.supplierCost ?? b.pricing.baseAmount;
+    const back = Math.max(0, round2(cost - penalty));
+    const markup = round2((b.pricing.baseAmount || 0) - cost);
+    const markupBack = cost ? round2((markup * back) / cost) : 0;
+    const refundAmount = Math.min(b.pricing.totalAmount, round2(back + markupBack));
+    const penaltyAmount = round2(b.pricing.totalAmount - refundAmount);
+    const claimed = await Booking.updateOne(
+      { _id: b._id, 'cancellation.supplierPending': true },
+      {
+        $set: {
+          'cancellation.refundAmount': refundAmount,
+          'cancellation.penaltyAmount': penaltyAmount,
+          'cancellation.refundStatus': refundAmount > 0 ? 'approved' : 'none',
+          'cancellation.supplierPending': false,
+          'cancellation.note': refundAmount > 0 ? 'The airline confirmed its cancellation charge. Your refund is being processed.' : 'The airline gives no refund on this ticket.',
+          'commission.amount': round2(((b.commission?.amount || 0) * penaltyAmount) / (b.pricing.totalAmount || 1)),
+        },
+      },
+    );
+    settled += claimed.modifiedCount;
+  }
+  return settled;
 }

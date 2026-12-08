@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { env } from '../../../config/env.js';
 import { ApiError } from '../../../utils/ApiError.js';
 import { seeded, encodeId, decodeId } from '../seeded.js';
+import { flyshop } from './flyshop.js';
 
 /** Major Indian airports for autocomplete (extend or replace with the provider's airport API) */
 export const AIRPORTS = [
@@ -25,9 +26,14 @@ const AIRLINES = [
  * Flight provider adapter (subject to API approval — e.g. TBO Air, Amadeus, Tripjack).
  * Contract:
  *   search({ from, to, date, adults, children, infants, cabin }) → Flight[]
- *   fareQuote(flightId, fareCode)                                 → { flight, fare }
+ *   fareQuote(flightId, fareCode, pax, { returnId, returnCode }) → { flight, fare, ret?: { flight, fare } }
  *   book({ flightId, fareCode, passengers })                      → { pnr, ticketNo, providerRef }
- *   cancel({ pnr, total, departure })                              → { refundAmount, cancellationCharge }
+ *   cancel({ pnr, total, departure })                              → { refundAmount, cancellationCharge, pending? }
+ * A round trip is one booking: the onward fare plus the return fare (`ret`). A supplier whose two directions must
+ * come from one search has searchRound() → { outbound, inbound, combos }; `combos` are special return fares, one
+ * flight with both directions (`flight.return`) at one price.
+ * A supplier paid from a wallet also has hold() (before payment) and book({ providerRef, trail, save }) after it, and
+ * fareQuote returns `required` (passenger details per type) and `gst`. `sandbox` marks test data.
  */
 function buildFlight(from, to, date, idx, pax, cabin) {
   const r = seeded(`${from}|${to}|${date}|${idx}|${cabin}`);
@@ -65,19 +71,27 @@ function buildFlight(from, to, date, idx, pax, cabin) {
 
 const mock = {
   name: 'mock',
+  sandbox: true,
   async search({ from, to, date, adults = 1, children = 0, infants = 0, cabin = 'economy' }) {
     if (from === to) throw ApiError.badRequest('Origin and destination must be different');
     const pax = { adults: +adults, children: +children, infants: +infants };
     const count = 8 + Math.floor(seeded(`${from}${to}${date}`)() * 6);
     return Array.from({ length: count }, (_, i) => buildFlight(from, to, date, i, pax, cabin));
   },
-  async fareQuote(flightId, fareCode, pax) {
-    const f = decodeId(flightId);
-    if (!f) throw ApiError.badRequest('Invalid flight');
-    const flight = buildFlight(f.from, f.to, f.date, f.idx, pax, f.cabin);
-    const fare = flight.fares.find((x) => x.code === fareCode);
-    if (!fare) throw ApiError.badRequest('Selected fare is no longer available');
-    return { flight, fare };
+  async fareQuote(flightId, fareCode, pax, { returnId, returnCode } = {}) {
+    const one = (id, code) => {
+      const f = decodeId(id);
+      if (f?.p !== 'mock') throw ApiError.badRequest('Invalid flight');
+      const flight = buildFlight(f.from, f.to, f.date, f.idx, pax, f.cabin);
+      const fare = flight.fares.find((x) => x.code === code);
+      if (!fare) throw ApiError.badRequest('Selected fare is no longer available');
+      return { flight, fare };
+    };
+    const out = one(flightId, fareCode);
+    if (!returnId) return out;
+    const ret = one(returnId, returnCode);
+    if (ret.flight.from !== out.flight.to || ret.flight.to !== out.flight.from || ret.flight.departure < out.flight.arrival) throw ApiError.badRequest('The return flight must leave after the onward flight lands');
+    return { ...out, ret };
   },
   async book() {
     return { pnr: crypto.randomBytes(3).toString('hex').toUpperCase(), ticketNo: `098${Date.now().toString().slice(-10)}`, providerRef: crypto.randomUUID() };
@@ -90,5 +104,7 @@ const mock = {
   },
 };
 
-const PROVIDERS = { mock };
+const PROVIDERS = { mock, flyshop };
 export const flightProvider = () => PROVIDERS[env.flightProvider] || mock;
+/** The provider that sold a booking, which may no longer be the one in use */
+export const flightProviderNamed = (name) => PROVIDERS[name] || mock;

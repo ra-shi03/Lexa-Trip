@@ -10,6 +10,10 @@ const passengerSchema = new mongoose.Schema(
     idType: String,
     idNumber: String,
     type: { type: String, enum: ['adult', 'child', 'infant'], default: 'adult' },
+    dob: String, // YYYY-MM-DD, flights
+    passportNumber: String,
+    passportExpiry: String,
+    nationality: String,
   },
   { _id: false },
 );
@@ -42,7 +46,10 @@ const bookingSchema = new mongoose.Schema(
     trip: Object, // normalised bus/flight itinerary returned by the provider
     passengers: [passengerSchema],
 
-    primaryGuest: { name: String, email: String, phone: String },
+    primaryGuest: { title: String, name: String, email: String, phone: String },
+    otherGuests: { type: [{ _id: false, title: String, name: String }], default: undefined }, // other adults, API hotels only
+    /** API stays: how far the supplier booking got, and the rate's cancellation terms. Never sent to clients. */
+    supplierTrail: { type: Object, select: false },
     specialRequests: String,
 
     pricing: {
@@ -86,6 +93,7 @@ const bookingSchema = new mongoose.Schema(
       refundStatus: { type: String, enum: ['none', 'requested', 'approved', 'processed', 'rejected'], default: 'none' },
       processedAt: Date,
       note: String,
+      supplierPending: Boolean, // the supplier has not told its cancellation charge yet; refundAmount is filled in later
     },
     channelBookingRef: String,
     statusHistory: [{ status: String, at: { type: Date, default: Date.now }, by: String, note: String }],

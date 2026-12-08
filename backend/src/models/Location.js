@@ -44,6 +44,7 @@ const citySchema = new mongoose.Schema(
     isActive: { type: Boolean, default: true },
     sortOrder: { type: Number, default: 0 },
     aliases: [String], // e.g. "Lake City" → Udaipur (used by search + AI parser)
+    apiHotelsKey: { type: String, select: false }, // which hotel API has already been asked for this city
     // SEO landing at /hotels/<state>/<city>/ and /blog/<state>/<city>/
     content: contentSchema,
     seo: { type: seoMetaSchema, default: () => ({}) },

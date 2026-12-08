@@ -243,7 +243,7 @@ export function bookingContext(b, { guestName, support, checkInTime }) {
     hotel,
     code: b.bookingCode,
     guest: b.primaryGuest?.name || guestName || 'Guest',
-    property: hotel ? b.snapshot?.propertyName : `${b.trip?.from} → ${b.trip?.to}`,
+    property: hotel ? b.snapshot?.propertyName : `${b.trip?.from} → ${b.trip?.to}${b.trip?.return ? ` → ${b.trip.from} (round trip)` : ''}`,
     room: hotel ? `${b.snapshot?.roomName} x ${b.rooms || 1}` : '',
     checkIn: day(b.checkIn),
     checkOut: day(b.checkOut),

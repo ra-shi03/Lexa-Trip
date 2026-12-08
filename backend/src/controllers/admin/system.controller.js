@@ -13,6 +13,8 @@ import { gscConfigured } from '../../services/seo/gsc.service.js';
 import { cleanMessaging } from '../../services/messaging/settings.js';
 import { MARKUP_SERVICES } from '../../services/markup.service.js';
 import { applyMarkupToListings, applyVisibility, syncHotels } from '../../services/supplierHotels.service.js';
+import { busProvider } from '../../services/providers/bus/index.js';
+import { flightProvider } from '../../services/providers/flight/index.js';
 import { hotelProvider } from '../../services/providers/hotel/index.js';
 import { cleanCompany, cleanSupport } from '../../services/company.service.js';
 import { removePrivateFile } from '../../services/privateStorage.service.js';
@@ -54,8 +56,8 @@ export async function getAllSettings(req, res) {
     ai: { provider: env.ai.provider, configured: await isAiConfigured() },
     sms: { provider: env.otpProvider, configured: env.otpProvider !== 'console' },
     email: { configured: Boolean(env.smtp.host) },
-    bus: { provider: env.busProvider, sandbox: env.busProvider === 'mock' },
-    flight: { provider: env.flightProvider, sandbox: env.flightProvider === 'mock' },
+    bus: { provider: busProvider().name, sandbox: busProvider().sandbox },
+    flight: { provider: flightProvider().name, sandbox: flightProvider().sandbox },
     channelManager: { provider: env.channelManagerProvider, sandbox: env.channelManagerProvider === 'mock' },
     searchConsole: { configured: gscConfigured() },
     push: { configured: pushConfigured() },
@@ -144,7 +146,8 @@ export async function updateSettings(req, res) {
   if (section === 'featuredStays') req.body = await saveFeaturedStays(req.body);
   if (section === 'popularDestinations') req.body = cleanPopularSettings(req.body);
   const { partnerTerms, ...s } = await updateSettingsSection(section, req.body, req.admin._id);
-  if (section === 'markup') await applyMarkupToListings();
+  // Not awaited: the save answers at once and list prices follow a moment later
+  if (section === 'markup') applyMarkupToListings().catch((err) => console.error('[markup] list prices not updated:', err.message));
   if (section === 'features') await applyVisibility();
   audit(req, `settings.${section}`, 'Setting', null);
   ok(res, section === 'storage' ? { ...s, storageStatus: await storageStatus() } : s, undefined, 'Settings saved');
@@ -163,14 +166,32 @@ export async function hotelApiStatus(_req, res) {
     sandbox: Boolean(provider?.sandbox),
     enabled: (await getSettings({ fresh: true })).features.apiHotels === true,
     hotels: total, visible, updatedAt: last?.updatedAt || null,
-    bus: { provider: env.busProvider, sandbox: env.busProvider === 'mock' },
-    flight: { provider: env.flightProvider, sandbox: env.flightProvider === 'mock' },
+    bus: { provider: busProvider().name, sandbox: busProvider().sandbox },
+    flight: { provider: flightProvider().name, sandbox: flightProvider().sandbox },
   });
 }
+let syncing = null;
 export async function hotelApiSync(req, res) {
-  const result = await syncHotels();
-  audit(req, 'hotelApi.sync', 'Property', null, result);
-  ok(res, result, undefined, `${result.hotels} hotels updated${result.failedCities ? `, ${result.failedCities} destination(s) could not be read` : ''}`);
+  // a real supplier can take minutes for many destinations: answer early and let it finish
+  syncing ||= syncHotels()
+    .then((result) => { audit(req, 'hotelApi.sync', 'Property', null, result); return result; })
+    .finally(() => { syncing = null; });
+  const result = await Promise.race([syncing, new Promise((resolve) => { setTimeout(resolve, 20000).unref(); })]);
+  if (!result) {
+    syncing.catch((e) => console.error('[hotel-api] sync', e.message));
+    return ok(res, { running: true }, undefined, 'Still fetching hotels. Check the count here in a few minutes.');
+  }
+  return ok(res, result, undefined, `${result.hotels} hotels updated${result.failedCities ? `, ${result.failedCities} destination(s) could not be read` : ''}`);
+}
+export async function hotelApiTest(_req, res) {
+  const provider = hotelProvider();
+  if (!provider) throw ApiError.badRequest('Choose a hotel API in Env management first');
+  try {
+    const result = provider.check ? await provider.check() : { ok: true, message: 'Sandbox hotels: nothing to connect to' };
+    ok(res, result, undefined, result.message);
+  } catch (e) {
+    throw ApiError.badRequest(e.detail ? `FlyShop: ${e.detail}` : e.message);
+  }
 }
 
 // ─── Partner terms PDF (Business setup, master only) ───

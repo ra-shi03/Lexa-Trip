@@ -39,7 +39,7 @@ export async function findIssues({ askGateway = false, now = Date.now() } = {}) 
       { 'cancellation.refundStatus': { $in: ['requested', 'approved'] } },
       { payout: { $ne: null } },
     ],
-  }).lean();
+  }).select('+supplierTrail').lean();
   const byId = new Map(bookings.map((b) => [String(b._id), b]));
   const paysOf = new Map();
   for (const p of payments) paysOf.set(String(p.booking), [...(paysOf.get(String(p.booking)) || []), p]);
@@ -74,6 +74,7 @@ export async function findIssues({ askGateway = false, now = Date.now() } = {}) 
       if (Math.abs(main.amount - (b.pricing?.totalAmount || 0)) > 0.01) add('amount_mismatch', 'critical', 'person', b, 'Amount paid differs from the booking', `Paid ${rupees(main.amount)}, booking total ${rupees(b.pricing?.totalAmount)}.`);
 
       if (b.status === 'pending_payment' && !recent && main.status === 'success') add('paid_not_confirmed', 'critical', 'auto', b, 'Paid but not confirmed', `${rupees(main.amount)} received, the booking still waits for payment.`, { paymentId: String(main._id) });
+      else if (DEAD.includes(b.status) && main.status === 'success' && !back && !refundDue && ['paying', 'paid', 'ticketing', 'ticketed'].includes(b.supplierTrail?.stage)) add('supplier_paid', 'critical', 'person', b, `Check with the ${b.type === 'hotel' ? 'hotel' : 'travel'} supplier before refunding`, `The guest paid ${rupees(main.amount)} and the supplier may have been paid too (reference ${b.supplierTrail.refNo}). Confirm or cancel it there first.`);
       else if (DEAD.includes(b.status) && main.status === 'success' && !back && !refundDue) add('paid_but_dead', 'critical', 'refund', b, 'Money taken, but there is no booking', `The booking ${b.status}, yet ${rupees(main.amount)} was received. The guest should be refunded.`, { paymentId: String(main._id), amount: main.amount });
       else if (b.status !== 'pending_payment') {
         const expected = back <= 0 ? 'paid' : back >= main.amount - 0.01 ? 'refunded' : 'partially_refunded';

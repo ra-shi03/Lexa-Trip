@@ -14,6 +14,7 @@ const SOURCE = { app: 'LexaTrip app', web: 'LexaTrip app', channel: 'Channel man
 
 function cancellationText(b, policy = {}) {
   if (b.ratePlan?.refundable === false) return 'Non-refundable rate.';
+  if (policy.type === 'supplier') return b.supplierTrail?.terms || 'As per the rate booked.';
   if (policy.type === 'non_refundable') return 'Non-refundable.';
   const hours = policy.freeCancellationHours ?? 24;
   const after = policy.type === 'partial' ? `${policy.penaltyPercent || 0}% of the amount is charged` : 'the first night is charged';

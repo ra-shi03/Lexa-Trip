@@ -99,16 +99,23 @@ export async function searchProperties(params) {
     dealsForMany(ids, ci, co),
     PricingRule.find({ property: { $in: ids }, isActive: true }).sort({ priority: -1 }).lean(),
   ]);
-  const availability = roomTypes.length ? await getAvailability(roomTypes, ci, co) : {};
   const apiIds = items.filter((p) => p.source === 'api').map((p) => p._id);
-  const live = await liveOffers(apiIds, roomTypes.filter((r) => apiIds.some((id) => String(id) === String(r.property))), { checkIn: ci, checkOut: co, rooms: Number(rooms), adults: Number(adults), children: Number(children) });
+  const isApi = (r) => apiIds.some((id) => String(id) === String(r.property));
+  const stock = roomTypes.filter((r) => !isApi(r)); // API stays have no stock of ours
+  const [availability, live] = await Promise.all([
+    stock.length ? getAvailability(stock, ci, co) : {},
+    liveOffers(apiIds, roomTypes.filter(isApi), { checkIn: ci, checkOut: co, rooms: Number(rooms), adults: Number(adults), children: Number(children) }),
+  ]);
   const results = await Promise.all(
     items.map(async (p) => {
       const rts = roomTypes.filter((r) => String(r.property) === String(p._id));
       const deal = publicDeal(liveDeals[String(p._id)]);
       if (!rts.length) return { ...p, available: false, nightlyFrom: p.minPrice, roomsLeft: 0, deal };
       const stayDeals = stayDealsAll.filter((d) => String(d.property) === String(p._id));
-      let best = p.source === 'api' && live[p._id] ? { ...live[p._id], avgOriginal: live[p._id].avg } : null;
+      const offer = p.source === 'api' ? live[p._id] : null;
+      // not answered yet: show the saved "from" price, marked as being checked
+      const priced = offer?.pending ? { avg: p.minPrice, left: Math.max(Number(rooms), 9), updating: true } : offer;
+      let best = priced ? { ...priced, avgOriginal: priced.avg } : null;
       for (const rt of p.source === 'api' ? [] : rts) {
         const a = availability[String(rt._id)];
         const activePlans = (rt.ratePlans || []).filter((rp) => rp.isActive !== false);
@@ -149,7 +156,8 @@ export async function searchProperties(params) {
         // pre-deal price for the strike-through; only when the deal actually covers the searched nights
         nightlyOriginal: best && best.avgOriginal > best.avg + 0.5 ? round2(best.avgOriginal) : undefined,
         deal,
-        totalFrom: best ? round2(best.avg * nights * Number(rooms)) : null,
+        totalFrom: best && !offer?.pending ? round2(best.avg * nights * Number(rooms)) : null,
+        priceUpdating: best?.updating || undefined,
         cheapestRoom: best?.roomType,
         roomsLeft: best?.left ?? 0,
         refundable: best?.refundable,
@@ -163,6 +171,7 @@ export async function searchProperties(params) {
     items: list,
     meta: {
       ...pageMeta(total, pg, lim),
+      pricesUpdating: Object.values(live).some((o) => o.pending || o.updating) || undefined, // ask again shortly
       nights,
       checkIn: ci,
       checkOut: co,

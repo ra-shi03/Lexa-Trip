@@ -3,7 +3,7 @@ import { Copy, Check, Calendar, Users, Bus, Plane, BedDouble, XCircle, Clock, Ro
 import { Popup, SuccessBurst, Button, Img } from '../ui';
 import { api } from '../../lib/api';
 import { useToast } from '../../context/ToastContext';
-import { cx, dateLabel, money, plural, time } from '../../lib/format';
+import { cx, dateLabel, money, plural, time, routeLabel } from '../../lib/format';
 
 /** Number that counts up when it appears (refund amounts) */
 function CountUp({ value }) {
@@ -39,7 +39,7 @@ function TripCard({ booking: b }) {
         ? <Img src={b.snapshot?.image || b.property?.images?.[0]?.url} alt="" className="h-14 w-14 flex-none rounded-xl" />
         : <span className="grid h-14 w-14 flex-none place-items-center rounded-xl bg-primary-soft text-primary"><Icon size={24} /></span>}
       <div className="min-w-0">
-        <p className="truncate font-extrabold">{hotel ? b.snapshot?.propertyName : `${b.trip?.from} → ${b.trip?.to}`}</p>
+        <p className="truncate font-extrabold">{hotel ? b.snapshot?.propertyName : routeLabel(b.trip)}</p>
         <p className="flex flex-wrap items-center gap-x-2 text-[13px] text-muted">
           <span className="inline-flex items-center gap-1"><Calendar size={12} />{hotel ? `${dateLabel(b.checkIn)} – ${dateLabel(b.checkOut)}` : `${dateLabel(b.trip?.departure)} · ${time(b.trip?.departure)}`}</span>
           <span className="inline-flex items-center gap-1"><Users size={12} />{hotel ? plural((b.guests?.adults || 0) + (b.guests?.children || 0), 'guest') : plural(b.passengers?.length || 1, 'traveller')}</span>

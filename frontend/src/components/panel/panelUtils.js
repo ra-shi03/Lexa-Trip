@@ -1,11 +1,12 @@
-export { money, dateLabel, dateTime, titleCase, plural, num, isoDate, addDays } from '../../lib/format';
+import { routeLabel } from '../../lib/format';
+export { money, dateLabel, dateTime, titleCase, plural, num, isoDate, addDays, routeLabel } from '../../lib/format';
 
 /** Client-side CSV export for the rows currently loaded (server CSV exports exist for reports) */
 export function toCsvDownload(rows, filename, includeRevenue = false) {
   const cols = [
     ['Booking', (b) => b.bookingCode], ['Type', (b) => b.type], ['Status', (b) => b.status], ['Payment', (b) => b.paymentStatus],
     ['Guest', (b) => b.primaryGuest?.name], ['Phone', (b) => b.primaryGuest?.phone],
-    ['Property / route', (b) => (b.type === 'hotel' ? b.snapshot?.propertyName : `${b.trip?.from} - ${b.trip?.to}`)],
+    ['Property / route', (b) => (b.type === 'hotel' ? b.snapshot?.propertyName : routeLabel(b.trip, '-'))],
     ['Check-in / departure', (b) => (b.checkIn || b.trip?.departure || '').slice(0, 10)], ['Amount', (b) => b.pricing?.totalAmount],
     ...(includeRevenue ? [['Commission', (b) => b.commission?.amount], ['Vendor payout', (b) => b.vendorPayoutAmount]] : []),
     ['Created', (b) => b.createdAt],

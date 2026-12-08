@@ -13,6 +13,7 @@ import { getPublicSettings } from '../../services/settings.service.js';
 import { env } from '../../config/env.js';
 import { searchProperties } from '../../services/search.service.js';
 import { quoteHotel } from '../../services/pricing.service.js';
+import { refreshRooms } from '../../services/supplierHotels.service.js';
 import { validateCoupon } from '../../services/pricing.service.js';
 import { AIRPORTS } from '../../services/providers/flight/index.js';
 import { ok } from '../../utils/response.js';
@@ -23,6 +24,7 @@ import { MEAL_PLANS } from '../../constants/enums.js';
 import { liveDealPropertyIds, liveDealsByProperty, publicDeal } from '../../services/deal.service.js';
 
 import { daysFromToday } from '../../utils/clock.js';
+import { activeWindow, openCoupons } from '../../services/offerWindow.js';
 /** "Deals of the day" style categories carry how many visible stays run a deal today (for the tile badge). */
 async function withDealCounts(categories) {
   if (!categories.some((c) => c.kind === 'deals')) return categories;
@@ -30,17 +32,6 @@ async function withDealCounts(categories) {
   const live = ids.length ? await Property.countDocuments({ _id: { $in: ids }, status: 'approved', isVisible: true }) : 0;
   return categories.map((c) => (c.kind === 'deals' ? { ...c, dealCount: live } : c));
 }
-
-const activeWindow = () => {
-  const now = new Date();
-  return {
-    isActive: true,
-    $and: [
-      { $or: [{ validFrom: null }, { validFrom: { $exists: false } }, { validFrom: { $lte: now } }] },
-      { $or: [{ validTo: null }, { validTo: { $exists: false } }, { validTo: { $gte: now } }] },
-    ],
-  };
-};
 
 /** Theme + feature flags + home layout for web and app (drives the dynamic UI) */
 export async function settings(_req, res) {
@@ -72,7 +63,7 @@ async function buildHome() {
     featuredStays(),
     Banner.find({ ...activeWindow(), placement: 'home_hero' }).sort({ sortOrder: 1 }).lean(),
     Banner.find({ ...activeWindow(), placement: { $in: ['home_offers', 'app_home'] } }).sort({ sortOrder: 1 }).lean(),
-    Coupon.find({ ...activeWindow(), isPublic: true }).select('code title description discountType value maxDiscount minAmount services validTo').limit(8).lean(),
+    Coupon.find({ ...openCoupons(), isPublic: true }).select('code title description discountType value maxDiscount minAmount services validTo').limit(8).lean(),
     Property.aggregate([
       { $match: { status: 'approved', isVisible: true } },
       { $group: { _id: '$address.city', count: { $sum: 1 }, minPrice: { $min: '$minPrice' } } },
@@ -164,6 +155,7 @@ export async function propertyRates(req, res) {
   const { checkIn, checkOut, rooms = 1, adults = 2, children = 0 } = req.query;
   const ci = checkIn || daysFromToday(1);
   const co = checkOut || addDays(ci, 1);
+  await refreshRooms(req.params.id, { checkIn: ci, checkOut: co, rooms: +rooms, adults: +adults, children: +children });
   const roomTypes = await RoomType.find({ property: req.params.id, isActive: true }).lean();
   const out = [];
   for (const rt of roomTypes) {
@@ -193,7 +185,7 @@ export async function checkCoupon(req, res) {
 
 export async function offers(_req, res) {
   if ((await getSettings()).features?.coupons === false) return ok(res, []);
-  ok(res, await Coupon.find({ ...activeWindow(), isPublic: true }).select('-usedCount -usageLimit').lean());
+  ok(res, await Coupon.find({ ...openCoupons(), isPublic: true }).select('-usedCount -usageLimit').lean());
 }
 
 export async function page(req, res) {

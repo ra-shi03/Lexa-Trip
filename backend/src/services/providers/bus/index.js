@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { env } from '../../../config/env.js';
 import { ApiError } from '../../../utils/ApiError.js';
 import { seeded, encodeId, decodeId } from '../seeded.js';
+import { flyshop } from './flyshop.js';
 
 /**
  * Bus booking provider adapter (subject to API approval — e.g. Seatseller, Travelyaari, TBO Bus).
@@ -10,7 +11,9 @@ import { seeded, encodeId, decodeId } from '../seeded.js';
  *   seatLayout(tripId)                   → { trip, decks:[{ name, rows:[[Seat|null]] }] }
  *   block({ tripId, seats, passengers }) → { blockKey, fare, trip }
  *   confirm(blockKey)                    → { pnr, ticketNo, providerRef }
- *   cancel({ pnr, ticketNo, seats })     → { refundAmount, cancellationCharge }
+ *   cancel({ pnr, ticketNo, providerRef, fare, departure }) → { refundAmount, cancellationCharge }
+ * A supplier that is paid from a wallet has book({ providerRef, reference, expectedNet, trail, save }) instead of
+ * confirm(), so each step is written down and never repeated. `sandbox` marks test data.
  */
 
 const OPERATORS = ['VRL Travels', 'SRS Travels', 'Orange Tours', 'Zingbus', 'IntrCity SmartBus', 'Neeta Travels', 'RSRTC Volvo', 'Shrinath Travels'];
@@ -84,6 +87,7 @@ function buildLayout(trip, idx) {
 
 const mock = {
   name: 'mock',
+  sandbox: true,
   async search({ from, to, date }) {
     const count = 6 + (seeded(`${from}${to}${date}`)() * 6 | 0);
     return Array.from({ length: count }, (_, i) => buildTrip(from, to, date, i)).sort((a, b) => a.departure.localeCompare(b.departure));
@@ -113,5 +117,7 @@ const mock = {
   },
 };
 
-const PROVIDERS = { mock };
+const PROVIDERS = { mock, flyshop };
 export const busProvider = () => PROVIDERS[env.busProvider] || mock;
+/** The provider that sold a booking, which may no longer be the one in use */
+export const busProviderNamed = (name) => PROVIDERS[name] || mock;

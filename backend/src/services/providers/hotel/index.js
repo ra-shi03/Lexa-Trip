@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { env } from '../../../config/env.js';
 import { ApiError } from '../../../utils/ApiError.js';
+import { flyshop } from './flyshop.js';
 import { seeded, encodeId, decodeId } from '../seeded.js';
 import { dayRange, toDay } from '../../../utils/helpers.js';
 
@@ -14,7 +15,9 @@ import { dayRange, toDay } from '../../../utils/helpers.js';
  *   rates({ hotelCodes, checkIn, checkOut, rooms, adults, children })
  *                                           → [{ hotelCode, roomCode, planCode, nightly: [net per room], roomsLeft, rateKey }]
  *   book({ rateKey, reference, checkIn, checkOut, rooms, guests, guest })  → { confirmationNo, providerRef }
- *   cancel({ providerRef, confirmationNo }) → { ok }
+ *   cancel({ providerRef, confirmationNo }) → { ok, penalty? }   penalty = what the supplier keeps; refunds follow it
+ * Optional, for suppliers that need them (see flyshop.js): hold() before payment, offers() for search pages, unsupported(), check(),
+ * cancellationBands(), and the flags taxIncluded, partialCatalog, needsGuestTitle.
  */
 
 const U = (id, w = 1200) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${w}&q=70`;
@@ -80,6 +83,6 @@ const mock = {
   },
 };
 
-const PROVIDERS = { mock };
+const PROVIDERS = { mock, flyshop };
 /** null while no hotel supplier is configured (HOTEL_PROVIDER empty): the platform then sells vendor stays only */
 export const hotelProvider = () => PROVIDERS[env.hotelProvider] || null;

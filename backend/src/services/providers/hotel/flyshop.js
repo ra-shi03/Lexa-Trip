@@ -1,0 +1,437 @@
+import { env } from '../../../config/env.js';
+import { ApiError } from '../../../utils/ApiError.js';
+import { encodeId, decodeId } from '../seeded.js';
+import { daysFromToday, platformTimezone } from '../../../utils/clock.js';
+import { addDays, dayRange, round2, slugify, toDay } from '../../../utils/helpers.js';
+
+/**
+ * FlyShop hotel API ("Hotel API 1.0"). Flow: HotelSearchbyName → HotelSearch → HotelDetails → HotelTempBooking →
+ * AddPayment (debits the platform's wallet with FlyShop) → HotelTicketing; HotelRequery / HotelCancellation after.
+ * Amounts are for the whole stay and include the supplier's tax. FlyShop has no static hotel list: hotels, rooms
+ * and prices only exist for dated searches, and its keys are valid for a short time.
+ * The published docs and the live server name some fields differently, so both spellings are read.
+ */
+
+const CACHE_MS = 8 * 60000;
+const PAGES = 6; // the first answer plus HotelSearchMore calls
+const cache = new Map();
+
+/** One supplier call per question however many callers ask; failures are not remembered */
+function cached(key, fn, ms = CACHE_MS) {
+  const hit = cache.get(key);
+  if (hit && hit.until > Date.now()) return hit.value;
+  if (cache.size > 500) cache.clear();
+  const value = fn().catch((e) => { cache.delete(key); throw e; });
+  cache.set(key, { value, until: Date.now() + ms });
+  return value;
+}
+
+export class SupplierError extends ApiError {
+  /**
+   * `detail` is for the log and the admin only (it can mention the wallet); `message` is what a guest may read.
+   * answered = the supplier replied with a refusal; false = we don't know whether it acted
+   */
+  constructor(message, answered) {
+    super(502, 'The travel supplier could not complete this. Please try again.');
+    this.detail = message;
+    this.answered = answered;
+  }
+}
+
+const requestId = () => `${Date.now()}${Math.floor(Math.random() * 900 + 100)}`;
+const auth = () => ({ IPAddress: env.flyshop.ipAddress, Password: env.flyshop.password, RequestId: requestId(), UserId: env.flyshop.userId });
+
+/** The `Auth_Header` spelling used by the wallet (trade) and bus services */
+export const walletAuth = () => ({ IP_Address: env.flyshop.ipAddress, Password: env.flyshop.password, Request_Id: requestId(), UserId: env.flyshop.userId, IMEI_Number: '' });
+
+export async function call(url, body, { timeout = 45000 } = {}) {
+  if (!env.flyshop.userId || !env.flyshop.password) throw new SupplierError('the FlyShop user id and password are not set', true);
+  const method = url.split('/').pop();
+  let json;
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeout) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    json = await res.json();
+  } catch (e) {
+    console.error('[flyshop]', method, e.message);
+    throw new SupplierError(`${method} did not answer (${e.message})`, false);
+  }
+  const head = json.ResponseHeader || json.Response_Header || {};
+  const code = head.ErrorCode ?? head.Error_Code;
+  const status = head.StatusId ?? head.Status_Id;
+  if (!(code === '0000' || (String(status) === '11' && !code))) {
+    const why = head.ErrorInnerException || head.Error_InnerException || head.ErrorDesc || head.Error_Desc || 'refused';
+    console.error('[flyshop]', method, code, why);
+    throw new SupplierError(String(why).slice(0, 200), true);
+  }
+  return json;
+}
+const hotelCall = (method, body, opts) => call(`${env.flyshop.hotelUrl}/${method}`, { AuthHeader: auth(), ...body }, opts);
+
+const usDate = (d) => { const [y, m, day] = toDay(d).toISOString().slice(0, 10).split('-'); return `${m}/${day}/${y}`; };
+const num = (v) => Number(String(v ?? '').replace(/,/g, '')) || 0;
+const text = (v) => String(v || '').replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/[ \t]+/g, ' ').trim();
+const yes = (v) => v === true || String(v).toLowerCase() === 'true';
+
+// ── destinations and search ──
+// FlyShop lists some Indian cities only under their older English names
+const OTHER_NAMES = {
+  kochi: 'cochin', bengaluru: 'bangalore', mysuru: 'mysore', mangaluru: 'mangalore', puducherry: 'pondicherry',
+  gurugram: 'gurgaon', thiruvananthapuram: 'trivandrum', kozhikode: 'calicut', alappuzha: 'alleppey', prayagraj: 'allahabad',
+};
+
+async function destination(city) {
+  const country = (city.countryName || 'India').toLowerCase();
+  return cached(`dest|${city.slug}|${country}`, async () => {
+    const name = city.name.trim().toLowerCase();
+    for (const wanted of [name, OTHER_NAMES[name]].filter(Boolean)) {
+      const { DestinationList: list } = await hotelCall('HotelSearchbyName', { SearchInput: wanted });
+      // "City,State,Country": a city of the same name in another country is never ours
+      const cities = (list || []).filter((d) => {
+        const parts = d.Label.split(',').map((x) => x.trim().toLowerCase());
+        return d.Key === 'City' && parts[0] === wanted && parts.at(-1) === country;
+      });
+      const found = cities.find((d) => city.stateName && d.Label.toLowerCase().includes(city.stateName.toLowerCase())) || cities[0];
+      if (found) return found;
+    }
+    return null;
+  }, 24 * 3600000);
+}
+
+/** Adults spread evenly over the rooms */
+const occupancy = (rooms, adults) => Array.from({ length: rooms }, (_, i) => ({
+  AdultCount: String(Math.floor(adults / rooms) + (i < adults % rooms ? 1 : 0)), ChildCount: '0', Child1Age: '0', Child2Age: '0',
+}));
+
+/** Why a stay can't be asked from FlyShop (it needs each child's age, which the site doesn't collect) */
+export function unsupported({ rooms, adults, children }) {
+  if (children > 0) return 'This hotel cannot be booked online with children yet';
+  if (adults < rooms) return 'Each room needs at least one adult';
+  return null;
+}
+
+async function search(city, { checkIn, checkOut, rooms, adults }) {
+  const day = (d) => toDay(d).toISOString().slice(0, 10);
+  return cached(`search|${city.slug}|${day(checkIn)}|${day(checkOut)}|${rooms}|${adults}`, async () => {
+    const dest = await destination(city);
+    if (!dest) return { searchKey: '', hotels: new Map() };
+    let res = await hotelCall('HotelSearch', {
+      Origin: dest.Label, Key: dest.Key, CheckInDate: usDate(checkIn), CheckOutDate: usDate(checkOut),
+      HotelRoomDetail: occupancy(rooms, adults), RoomCount: String(rooms), TravelType: dest.CountryCode === 'IN' ? 0 : 1,
+    }, { timeout: 60000 });
+    const hotels = new Map();
+    const add = (list) => (list || []).forEach((h) => { if (!hotels.has(String(h.HotelId))) hotels.set(String(h.HotelId), h); });
+    add(res.HotelDetails);
+    const searchKey = res.SearchKey;
+    // results arrive in batches: stopping early would show a saved hotel as unavailable
+    for (let i = 1; i < PAGES && res.MoreHotels; i += 1) {
+      try {
+        res = await hotelCall('HotelSearchMore', { SearchID: res.SearchID, SearchKey: res.SearchKey });
+      } catch { break; }
+      add(res.HotelDetails);
+    }
+    return { searchKey, hotels };
+  });
+}
+
+// ── rooms and rates ──
+const MEALS = [
+  ['AP', /all meals|full board|breakfast.*lunch.*dinner|american plan(?! modified)/i, 'All meals'],
+  ['MAP', /half board|dinner|two meals|modified american/i, 'Breakfast and one meal'],
+  ['CP', /breakfast/i, 'Breakfast included'],
+];
+
+/** HotelDetails → offers in one shape. Offers we can't sell (pay at hotel, PAN needed, no rooms) are left out. */
+export function parseOffers(details, rooms) {
+  const raw = details.RatePlanRecommendations?.length
+    ? details.RatePlanRecommendations.flatMap((rec) => {
+      const plans = rec.RatePlanDetails || [];
+      if (!plans.length || !rec.RecommendationId) return [];
+      const p = plans[0];
+      const list = plans.flatMap((x) => x.RoomDetails || []);
+      // the wallet is charged the recommendation total, which can be higher than the sum of its plans
+      const total = Math.max(num(rec.TotalAmount), plans.reduce((s, x) => s + num(x.TotalAmount), 0));
+      const blocked = plans.some((x) => yes(x.PayatHotel) || yes(x.IsPANMandatory) || x.RoomAvailability === false);
+      return blocked ? [] : [{ ...p, total, recommendationId: rec.RecommendationId, roomName: list.map((r) => r.GroupName || r.HotelRoomTypeDesc).join('|'), roomImages: list[0]?.HotelGallery }];
+    })
+    : (details.HotelRatePlanDetails || []).map((p) => ({ ...p, total: num(p.Total_Amount ?? p.TotalAmount), roomName: p.HotelRoomTypeDesc, roomImages: p.HotelGallery }));
+
+  const best = new Map();
+  for (const p of raw) {
+    // several rooms come as "Deluxe | Deluxe": the same room type as when one is asked
+    const roomName = [...new Set(text(p.roomName).split('|').map((x) => x.trim()).filter(Boolean))].join(' + ');
+    if (!roomName || !(p.RateplanId || p.recommendationId) || !p.total) continue;
+    if (yes(p.PayatHotel) || yes(p.IsPANMandatory ?? p.PANMandatory) || p.RoomAvailability === false) continue;
+    const inclusion = text(p.Inclusion).replace(/[ ,]+$/, '');
+    const meal = MEALS.find(([, re]) => re.test(inclusion));
+    const refundable = !(p.Refundable !== undefined && p.Refundable !== null && !yes(p.Refundable));
+    const offer = {
+      roomCode: slugify(roomName).slice(0, 60),
+      roomName: roomName.slice(0, 120),
+      planCode: `${meal?.[0] || 'EP'}${refundable ? '' : '-NR'}`,
+      planName: `${meal?.[2] || 'Room only'}${refundable ? '' : ' (non-refundable)'}`,
+      mealPlan: meal?.[0] || 'EP',
+      refundable,
+      total: round2(p.total),
+      rateplanId: p.RateplanId,
+      recommendationId: p.recommendationId,
+      cancellation: { policy: text(p.CancellationPolicy), base: num(p.TotalAmount ?? p.Total_Amount) || p.total },
+      images: [...new Set((p.roomImages || []).map((i) => i.ImageURL).filter(Boolean))].slice(0, 8),
+      rooms,
+    };
+    const key = `${offer.roomCode}|${offer.planCode}`;
+    if (!best.has(key) || best.get(key).total > offer.total) best.set(key, offer);
+  }
+  return [...best.values()];
+}
+
+// the whole keys: encrypted values can share their ending
+const details = (searchKey, hotelKey) => cached(`details|${hotelKey}|${searchKey}`, () => hotelCall('HotelDetails', { HotelKey: hotelKey, SearchKey: searchKey }));
+
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+/** "…between date 26 November 2025 00:00 - 03 December 2025 12:29 deduct the amount is-0" → [{ until, penalty }] (India time) */
+export function cancellationBands(policy) {
+  const at = (s) => {
+    const m = /(\d{1,2})[ -]([A-Za-z]+)[ -](\d{4})\s+(\d{1,2}):(\d{2})/.exec(s);
+    const month = m ? MONTHS.findIndex((x) => x.startsWith(m[2].toLowerCase())) : -1;
+    return month < 0 ? null : new Date(Date.UTC(+m[3], month, +m[1], +m[4], +m[5]) - 330 * 60000);
+  };
+  return [...String(policy || '').matchAll(/between date (.+?) - (.+?) deduct the amount is\s*-?\s*([\d.,]+)/gi)]
+    .map(([, , to, amount]) => ({ until: at(to), penalty: num(amount) }))
+    .filter((b) => b.until);
+}
+
+/**
+ * The same terms for a guest. FlyShop writes its own amounts into the text, which would show the platform's cost,
+ * so only dates and shares of the price are passed on. `base` is the rate those amounts are measured against.
+ */
+export function guestTerms(policy, base) {
+  const bands = cancellationBands(policy);
+  if (!bands.length || !base) return 'Cancellation charges apply as per the rate booked. Please ask us before booking if you may need to cancel.';
+  const when = (d) => d.toLocaleString('en-IN', { timeZone: platformTimezone(), day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const lines = bands.map((b) => {
+    const share = Math.min(100, Math.round((b.penalty / base) * 100));
+    return share ? `Until ${when(b.until)}: ${share}% of the amount is charged.` : `Free cancellation until ${when(b.until)}.`;
+  });
+  return [...lines, 'After that no refund is given.'].join('\n');
+}
+
+/**
+ * HotelTempBooking body. FlyShop has two: details that come as `RatePlanRecommendations` are booked by
+ * RecommendationID with OccupantDetails; details with `HotelRatePlanDetails` by RateplanId with PAXDetails.
+ * Every adult is named, spread over the rooms the same way they were searched.
+ */
+export function tempBooking(key, { reference, rooms, adults, guest, otherGuests = [], agency }) {
+  const people = [guest, ...otherGuests].slice(0, Math.max(adults || 1, rooms));
+  const seats = occupancy(rooms, people.length).flatMap((r, i) => Array.from({ length: Number(r.AdultCount) }, (_, n) => ({ room: i + 1, type: `Adult ${n + 1}` })));
+  const named = people.map((p, i) => {
+    const [first, ...rest] = String(p.name).trim().split(/\s+/);
+    return { id: i + 1, ...seats[i], Title: p.title, FirstName: first, LastName: rest.join(' ') || first };
+  });
+  const common = {
+    SearchKey: key.s,
+    HotelKey: key.h,
+    CustomerName: `${guest.title} ${guest.name}`,
+    CustomerMobile: guest.phone,
+    CustomerAddress: agency.address,
+    CustomerPostalCode: agency.pincode,
+    OccupantMobile: guest.phone,
+    OccupantEmail: guest.email,
+  };
+  if (key.c) {
+    return {
+      ...common,
+      RecommendationID: key.c,
+      CardDetail: { CardCVV: '', CardExpiryDate: '', CardHolderName: '', CardNumber: '' },
+      OccupantDetails: named.map((p) => ({ OccupantID: p.id, RoomNo: p.room, OccupantType: p.type, Title: p.Title, FirstName: p.FirstName, LastName: p.LastName })),
+      PANNumber: '',
+      Remarks: reference,
+    };
+  }
+  return {
+    ...common,
+    RateplanId: key.r,
+    PassengerMobile: guest.phone,
+    PassengerEmail: guest.email,
+    PAXDetails: named.map((p) => ({ EmployeeID: String(p.id), RoomNo: String(p.room), Passengertyp: p.type, Title: p.Title, FirstName: p.FirstName, LastName: p.LastName })),
+    PANnumber: '',
+    Remarks: reference,
+    SpecialRequestRemarks: '',
+  };
+}
+
+// ── adapter ──
+const STAY = (checkIn, rooms = 1, adults = 2) => ({ checkIn, checkOut: addDays(checkIn, 1), rooms, adults });
+const stars = (h) => Math.min(5, Math.max(0, Math.round(num(h.StarCategoryId)))) || undefined;
+
+async function inBatches(items, size, fn) {
+  const out = [];
+  for (let i = 0; i < items.length; i += size) out.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
+  return out;
+}
+
+export const flyshop = {
+  name: 'flyshop',
+  get sandbox() { return env.flyshop.hotelUrl.includes('uat.'); },
+  partialCatalog: true, // a hotel missing from one day's search is not withdrawn
+  taxIncluded: true,
+  needsGuestTitle: true,
+  unsupported,
+  cancellationBands,
+
+  async check() {
+    const dest = await destination({ name: 'Mumbai', slug: `check-${Date.now()}` });
+    return { ok: Boolean(dest), message: dest ? 'Connected to FlyShop' : 'Connected, but FlyShop returned no destinations' };
+  },
+
+  /** Hotels of a city, from a sample one-night search a month ahead */
+  async hotels({ city }) {
+    const stay = STAY(daysFromToday(30));
+    const { searchKey, hotels } = await search(city, stay);
+    const list = [...hotels.values()].slice(0, env.flyshop.maxHotels);
+    const out = await inBatches(list, 4, async (h) => {
+      let d;
+      try {
+        d = await details(searchKey, h.HotelKey);
+      } catch {
+        return null;
+      }
+      const offers = parseOffers(d, 1);
+      if (!offers.length) return null;
+      const images = [...new Set([d.HotelImage, h.HotelImage, ...(d.HotelGallery || []).map((i) => i.ImageURL)].map((u) => String(u || '').trim()).filter(Boolean))].slice(0, 20);
+      const rooms = new Map();
+      for (const o of offers) {
+        const room = rooms.get(o.roomCode) || { code: o.roomCode, name: o.roomName, maxAdults: 4, maxChildren: 0, maxOccupancy: 4, fromNet: o.total, images: o.images, ratePlans: [] };
+        room.fromNet = Math.min(room.fromNet, o.total);
+        room.ratePlans.push({ code: o.planCode, name: o.planName, mealPlan: o.mealPlan, refundable: o.refundable });
+        rooms.set(o.roomCode, room);
+      }
+      return {
+        code: String(h.HotelId),
+        name: d.HotelName || h.HotelName,
+        starRating: stars(h),
+        area: h.Location || '',
+        address: text(h.Address || d.Address),
+        geo: Number(h.Latitude) && Number(h.Longitude) ? { lat: Number(h.Latitude), lng: Number(h.Longitude) } : null,
+        description: text(d.AboutHotel),
+        images,
+        amenities: String(d.Amenities || '').split(',').map((a) => a.trim()).filter(Boolean).concat((h.HotelFacilities || []).map((f) => String(f.FacilityName).trim())),
+        checkInTime: h.CheckInTime || '12:00',
+        checkOutTime: h.CheckOutTime || '11:00',
+        cancellationPolicy: { type: 'supplier', freeCancellationHours: 0, penaltyPercent: 0, text: 'Cancellation charges depend on the room and rate you choose. They are shown before you pay.' },
+        fromNet: Math.min(...offers.map((o) => o.total)),
+        rooms: [...rooms.values()],
+      };
+    });
+    return out.filter(Boolean);
+  },
+
+  /** Search page: the cheapest price per hotel from one search per city. [{ hotelCode, total }] for the whole stay */
+  async offers({ hotels, ...stay }) {
+    if (unsupported(stay)) return [];
+    const byCity = new Map();
+    for (const h of hotels) if (h.city) byCity.set(h.city.slug, { city: h.city, codes: [...(byCity.get(h.city.slug)?.codes || []), h.code] });
+    const found = await Promise.all([...byCity.values()].slice(0, 5).map(async ({ city, codes }) => {
+      const { hotels: results } = await search(city, stay);
+      return codes.flatMap((code) => {
+        const total = num(results.get(code)?.TotalAmount);
+        return total ? [{ hotelCode: code, total }] : [];
+      });
+    }));
+    return found.flat();
+  },
+
+  /** Every room and plan of the asked hotel(s) for the stay */
+  async rates({ hotels, checkIn, checkOut, rooms, adults, children }) {
+    if (unsupported({ rooms, adults, children })) return [];
+    const nights = dayRange(checkIn, checkOut).length;
+    const out = [];
+    for (const hotel of hotels) {
+      const { searchKey, hotels: results } = await search(hotel.city, { checkIn, checkOut, rooms, adults });
+      const found = results.get(hotel.code);
+      if (!found) continue;
+      const d = await details(searchKey, found.HotelKey);
+      for (const o of parseOffers(d, rooms)) {
+        const perNight = Math.ceil((o.total / (nights * rooms)) * 100) / 100;
+        out.push({
+          ...o,
+          hotelCode: hotel.code,
+          cancellationText: guestTerms(o.cancellation.policy, o.cancellation.base),
+          nightly: Array(nights).fill(perNight),
+          roomsLeft: Math.max(rooms, 9), // FlyShop only says whether the rate is available
+          rateKey: encodeId({ s: searchKey, h: d.HotelKey || found.HotelKey, r: o.rateplanId, c: o.recommendationId }),
+        });
+      }
+    }
+    return out;
+  },
+
+  /**
+   * Temp booking: holds the room and takes no money. Asked before the guest pays, so a refusal costs nobody anything.
+   */
+  async hold({ rateKey, reference, rooms, guests, guest, otherGuests = [], agency, save }) {
+    const key = decodeId(rateKey);
+    if (!key?.s) throw ApiError.badRequest('This rate is no longer available');
+    if (!agency?.address || !agency?.pincode) throw new SupplierError('add the company address and PIN code in Business setup', true);
+    const held = await hotelCall('HotelTempBooking', tempBooking(key, { reference, rooms, adults: guests?.adults, guest, otherGuests, agency }));
+    if (held.IsPriceChanged) throw new SupplierError('the price changed before booking', true);
+    const done = { stage: 'held', refNo: held.BookingRefNo };
+    await save(done);
+    return done;
+  },
+
+  /**
+   * Books after the guest has paid. `trail` is what earlier attempts reached and `save` records each step before the
+   * next one, so a retry never pays FlyShop twice: held → paying → paid → ticketed.
+   */
+  async book({ rateKey, reference, rooms, guests, guest, otherGuests = [], expectedNet, agency, trail = {}, save }) {
+    const key = decodeId(rateKey);
+    let { stage, refNo } = trail;
+    if (stage === 'ticketed') return { confirmationNo: trail.voucher, providerRef: refNo };
+    if (stage === 'paying') throw new SupplierError(`the wallet payment for ${refNo} had no answer. Check it with FlyShop; it will not be paid again`, true);
+
+    if (!stage) {
+      ({ stage, refNo } = await this.hold({ rateKey, reference, rooms, guests, guest, otherGuests, agency, save }));
+    }
+
+    if (stage === 'held') {
+      await save({ stage: 'paying' });
+      let paid;
+      try {
+        paid = await call(`${env.flyshop.tradeUrl}/AddPayment`, {
+          Auth_Header: walletAuth(),
+          ClientRefNo: reference, RefNo: refNo, TransactionType: 0, ProductId: '26', // hotel product, as in FlyShop's working request
+        });
+      } catch (e) {
+        if (e.answered) await save({ stage: 'held' }); // refused: nothing was taken
+        throw e;
+      }
+      const debited = num(paid.DebitedAmount);
+      stage = 'paid';
+      await save({ stage, paymentId: String(paid.PaymentID || ''), debited, overCharged: expectedNet > 0 && debited > expectedNet + 1 });
+    }
+
+    let voucher;
+    try {
+      const done = await hotelCall('HotelTicketing', { BookingRefNo: refNo, SearchKey: key?.s || '', CorporateFlag: '1', PaymentMode: '1' }, { timeout: 90000 });
+      voucher = done.InvoiceNumber || done.HotelvoucherNumber || done.ProviderRefno || refNo;
+    } catch (e) {
+      const now = await this.requery({ providerRef: refNo }).catch(() => null);
+      if (!now?.confirmed) throw e;
+      voucher = now.voucher || refNo;
+    }
+    await save({ stage: 'ticketed', voucher });
+    return { confirmationNo: voucher, providerRef: refNo };
+  },
+
+  async requery({ providerRef }) {
+    const r = await hotelCall('HotelRequery', { BookingRefNo: providerRef, VoucherId: '' });
+    return { confirmed: String(r.TicketStatusDesc).toLowerCase() === 'confirmed', status: r.TicketStatusDesc, voucher: r.VoucherNumber || (r.InvoiceNumber !== '0' ? r.InvoiceNumber : '') };
+  },
+
+  /** `penalty` is what FlyShop keeps, in supplier money */
+  async cancel({ providerRef }) {
+    const r = await hotelCall('HotelCancellation', { BookingRefNo: providerRef });
+    return { ok: true, penalty: num(r.CancellationPenalty) };
+  },
+};

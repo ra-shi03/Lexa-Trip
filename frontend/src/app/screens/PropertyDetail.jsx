@@ -183,7 +183,7 @@ export default function PropertyDetail() {
         <div className="no-scrollbar -mx-4 mt-4 flex gap-2 overflow-x-auto px-4">
           {p.cancellationPolicy?.type === 'non_refundable'
             ? <span className="inline-flex flex-none items-center gap-1.5 rounded-full bg-surface px-3 py-1.5 text-xs font-bold"><X size={14} className="text-danger" />Non-refundable</span>
-            : <span className="inline-flex flex-none items-center gap-1.5 rounded-full bg-success/10 px-3 py-1.5 text-xs font-bold text-success"><Check size={14} />Free cancellation {p.cancellationPolicy?.freeCancellationHours ? `till ${p.cancellationPolicy.freeCancellationHours}h before` : ''}</span>}
+            : p.cancellationPolicy?.type !== 'supplier' && <span className="inline-flex flex-none items-center gap-1.5 rounded-full bg-success/10 px-3 py-1.5 text-xs font-bold text-success"><Check size={14} />Free cancellation {p.cancellationPolicy?.freeCancellationHours ? `till ${p.cancellationPolicy.freeCancellationHours}h before` : ''}</span>}
           <span className="inline-flex flex-none items-center gap-1.5 rounded-full bg-surface px-3 py-1.5 text-xs font-bold"><Clock size={14} className="text-primary" />In {p.checkInTime} · Out {p.checkOutTime}</span>
           <span className="inline-flex flex-none items-center gap-1.5 rounded-full bg-surface px-3 py-1.5 text-xs font-bold"><ShieldCheck size={14} className="text-primary" />Secure payment</span>
         </div>
@@ -271,8 +271,8 @@ export default function PropertyDetail() {
                             {plans.map((r) => (
                               <div key={r.ratePlan.code} className="rounded-brand border border-line p-3">
                                 <p className="font-bold leading-snug">{mealText(planMeal(r))}</p>
-                                <p className={cx('mt-0.5 flex items-center gap-1.5 text-[13px] font-semibold', r.ratePlan.refundable ? 'text-success' : 'text-muted')}>
-                                  {r.ratePlan.refundable ? <><Check size={14} />Free cancellation</> : <><X size={14} />Non-refundable</>}
+                                <p className={cx('mt-0.5 flex items-center gap-1.5 text-[13px] font-semibold', r.ratePlan.refundable && !r.ratePlan.termsBySupplier ? 'text-success' : 'text-muted')}>
+                                  {r.ratePlan.termsBySupplier ? 'Cancellation terms apply' : r.ratePlan.refundable ? <><Check size={14} />Free cancellation</> : <><X size={14} />Non-refundable</>}
                                 </p>
                                 {r.available ? (
                                   <div className="mt-2.5 flex items-end justify-between gap-3 border-t border-line pt-2.5">
@@ -311,7 +311,7 @@ export default function PropertyDetail() {
                 <div className="card card-pad">
                   <p className="flex items-center gap-2 font-bold"><RotateCcw size={17} className="text-primary" />Cancellation</p>
                   <p className={cx('mt-2 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px] font-bold', p.cancellationPolicy?.type === 'non_refundable' ? 'bg-danger/10 text-danger' : 'bg-success/10 text-success')}>
-                    {p.cancellationPolicy?.type === 'non_refundable' ? <><X size={14} />Non-refundable</> : <><CalendarDays size={14} />Free cancellation up to {p.cancellationPolicy?.freeCancellationHours}h before check-in</>}
+                    {p.cancellationPolicy?.type === 'non_refundable' ? <><X size={14} />Non-refundable</> : p.cancellationPolicy?.type === 'supplier' ? <><CalendarDays size={14} />Charges depend on the rate</> : <><CalendarDays size={14} />Free cancellation up to {p.cancellationPolicy?.freeCancellationHours}h before check-in</>}
                   </p>
                   {p.cancellationPolicy?.text && <PolicyPoints text={p.cancellationPolicy.text} icon={RotateCcw} className="mt-4" />}
                 </div>

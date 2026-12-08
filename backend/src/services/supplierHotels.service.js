@@ -1,6 +1,6 @@
 import Property from '../models/Property.js';
 import RoomType from '../models/RoomType.js';
-import { City } from '../models/Location.js';
+import { City, State } from '../models/Location.js';
 import { Category, Amenity } from '../models/Catalog.js';
 import { getSettings } from './settings.service.js';
 import { hotelProvider } from './providers/hotel/index.js';
@@ -22,37 +22,67 @@ export async function applyVisibility() {
   else await Property.updateMany({ source: 'api' }, { isVisible: false });
 }
 
-/** "From ₹…" used for sorting and the price filter; refreshed on sync and when the markup changes */
-export async function applyMarkupToListings() {
-  const rule = await markupRule('hotel');
-  for await (const p of Property.find({ source: 'api' }).select('+supplier').lean().cursor()) {
-    await Property.updateOne({ _id: p._id }, { minPrice: sell(rule, p.supplier.fromNet) });
-  }
-  for await (const r of RoomType.find({ supplierCode: { $exists: true } }).select('+supplierNet').lean().cursor()) {
-    await RoomType.updateOne({ _id: r._id }, { basePrice: sell(rule, r.supplierNet) });
-  }
+let repricing = Promise.resolve();
+/**
+ * "From ₹…" used for sorting and the price filter; refreshed on sync and when the markup changes (hotel page and
+ * checkout price live). One run at a time, each reading the saved markup, so the latest save wins.
+ */
+export function applyMarkupToListings() {
+  const run = repricing.then(reprice);
+  repricing = run.catch(() => {});
+  return run;
 }
 
-/** Copies the supplier's hotels for every active destination. Safe to run again: it updates in place. */
-export async function syncHotels() {
+async function reprice() {
+  const rule = await markupRule('hotel');
+  const [properties, rooms] = await Promise.all([
+    Property.find({ source: 'api' }).select('minPrice +supplier').lean(),
+    RoomType.find({ supplierCode: { $exists: true } }).select('basePrice +supplierNet').lean(),
+  ]);
+  // One request per collection, and only for prices that really change
+  const changes = (docs, field, net) => docs.flatMap((d) => {
+    const price = sell(rule, net(d));
+    return price === d[field] ? [] : [{ updateOne: { filter: { _id: d._id }, update: { [field]: price } } }];
+  });
+  const hotels = changes(properties, 'minPrice', (p) => p.supplier.fromNet);
+  const roomPrices = changes(rooms, 'basePrice', (r) => r.supplierNet);
+  await Promise.all([hotels.length && Property.bulkWrite(hotels), roomPrices.length && RoomType.bulkWrite(roomPrices)]);
+  if (hotels.length || roomPrices.length) publish('content');
+}
+
+const citiesToSync = (filter) => City.find(filter).select('name slug state +apiHotelsKey').populate('state', 'name country').lean();
+/** Changes when the hotel API or the city's name changes, so the city is asked again */
+const fetchKey = (provider, city) => `${provider.name}|${slugify(city.name)}`;
+
+let queue = Promise.resolve();
+/** One fetch at a time: two at once could save the same hotel twice */
+export function syncHotels(options) {
+  const run = queue.then(() => runSync(options));
+  queue = run.catch(() => {});
+  return run;
+}
+
+/** Copies the supplier's hotels for `cityIds`, or every active destination. Safe to run again: it updates in place. */
+async function runSync({ cityIds } = {}) {
   const provider = hotelProvider();
   if (!provider) throw ApiError.badRequest('No hotel API is set up on the server (HOTEL_PROVIDER)');
   const [cities, category, amenities, rule, on] = await Promise.all([
-    City.find({ isActive: true }).select('name slug state').lean(),
+    citiesToSync({ isActive: true, ...(cityIds && { _id: { $in: cityIds } }) }),
     Category.findOne({ slug: 'hotels' }).lean().then((c) => c || Category.findOne({ kind: { $ne: 'deals' } }).sort({ sortOrder: 1 }).lean()),
     Amenity.find().select('name').lean(),
     markupRule('hotel'),
     apiHotelsOn(),
   ]);
   if (!category) throw ApiError.badRequest('Add a property category (e.g. Hotels) first');
-  const amenityId = new Map(amenities.map((a) => [a.name.toLowerCase(), a._id]));
+  const plain = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '').replace(/^free/, '');
+  const amenityId = new Map(amenities.map((a) => [plain(a.name), a._id]));
   const seen = [];
   let failedCities = 0;
 
   for (const city of cities) {
     let hotels;
     try {
-      hotels = await provider.hotels({ city });
+      hotels = await provider.hotels({ city: { ...city, stateName: city.state?.name, countryName: city.state?.country } });
     } catch (e) {
       failedCities += 1;
       console.error('[hotel-api] sync', city.name, e.message);
@@ -66,13 +96,13 @@ export async function syncHotels() {
         category: existing?.category || category._id,
         starRating: h.starRating,
         description: h.description,
-        address: { line1: h.address, area: h.area, city: city._id, state: city.state },
+        address: { line1: h.address, area: h.area, city: city._id, state: city.state?._id },
         geo: h.geo || undefined,
         images: (h.images || []).map((url) => ({ url, alt: h.name })),
-        amenities: (h.amenities || []).map((n) => amenityId.get(String(n).toLowerCase())).filter(Boolean),
+        amenities: [...new Set((h.amenities || []).map((n) => amenityId.get(plain(n))).filter(Boolean))],
         checkInTime: h.checkInTime,
         checkOutTime: h.checkOutTime,
-        cancellationPolicy: { type: 'free', freeCancellationHours: h.freeCancellationHours ?? 24, penaltyPercent: 0 },
+        cancellationPolicy: h.cancellationPolicy || { type: 'free', freeCancellationHours: h.freeCancellationHours ?? 24, penaltyPercent: 0 },
         minPrice: sell(rule, h.fromNet),
         'supplier.fromNet': h.fromNet,
         'supplier.removed': false,
@@ -97,32 +127,167 @@ export async function syncHotels() {
       }
       await RoomType.updateMany({ property: p._id, supplierCode: { $nin: codes } }, { isActive: false });
     }
+    await City.updateOne({ _id: city._id }, { apiHotelsKey: fetchKey(provider, city) }, { timestamps: false });
   }
   // withdrawn by the supplier: hide, but keep for old bookings. Not when a city could not be read.
-  if (!failedCities) await Property.updateMany({ source: 'api', _id: { $nin: seen } }, { isVisible: false, 'supplier.removed': true });
+  const gone = provider.partialCatalog ? { 'supplier.name': { $ne: provider.name } } : { _id: { $nin: seen } };
+  const scope = cityIds ? { 'address.city': { $in: cityIds } } : {}; // other cities were not asked
+  if (!failedCities) await Property.updateMany({ source: 'api', ...scope, ...gone }, { isVisible: false, 'supplier.removed': true });
   publish('content', { scope: 'properties' });
   return { hotels: seen.length, cities: cities.length, failedCities };
 }
 
+const RETRY_MS = 30 * 60000;
+const retryAfter = new Map();
+let fetching = false;
+
 /**
- * Live "from" price for API hotels on a search page: { [propertyId]: { avg, left, roomType, … } }.
- * A supplier outage only makes its own hotels unavailable.
+ * Background job: fetches the hotels of a destination that has never been asked (a new city, one switched back on, or
+ * every city once the API hotels are first shown). One city a run. Returns how many hotels it added.
+ */
+export async function syncNewCities() {
+  if (fetching || !(await apiHotelsOn())) return 0;
+  fetching = true;
+  try {
+    const provider = hotelProvider();
+    for (const city of await citiesToSync({ isActive: true })) {
+      const key = fetchKey(provider, city);
+      if (city.apiHotelsKey === key || retryAfter.get(key) > Date.now()) continue;
+      // claimed first, so another server process does not fetch the same city
+      const claimed = await City.updateOne({ _id: city._id, apiHotelsKey: { $ne: key } }, { apiHotelsKey: key }, { timestamps: false });
+      if (!claimed.modifiedCount) continue;
+      // fetched before this job existed
+      if (!city.apiHotelsKey && await Property.exists({ source: 'api', 'supplier.name': provider.name, 'address.city': city._id })) continue;
+      const release = () => {
+        retryAfter.set(key, Date.now() + RETRY_MS);
+        return City.updateOne({ _id: city._id }, { $unset: { apiHotelsKey: 1 } }, { timestamps: false });
+      };
+      let result;
+      try {
+        result = await syncHotels({ cityIds: [city._id] });
+      } catch (e) {
+        await release();
+        throw e;
+      }
+      if (result.failedCities) await release();
+      else console.log(`[hotel-api] ${city.name}: ${result.hotels} hotels`);
+      return result.hotels;
+    }
+    return 0;
+  } finally {
+    fetching = false;
+  }
+}
+
+/** What a supplier needs to find our hotels again: its own code and the city they are in */
+async function supplierRefs(props) {
+  const cities = await City.find({ _id: { $in: props.map((p) => p.address?.city).filter(Boolean) } }).select('name slug state').lean();
+  const states = await State.find({ _id: { $in: cities.map((c) => c.state) } }).select('name country').lean();
+  return props.map((p) => {
+    const city = cities.find((c) => String(c._id) === String(p.address?.city));
+    const state = city && states.find((s) => String(s._id) === String(city.state));
+    return { code: p.supplier.code, city: city && { name: city.name, slug: city.slug, stateName: state?.name, countryName: state?.country } };
+  });
+}
+
+/**
+ * Rooms can differ from one date to another (the supplier has no fixed room list), so the hotel page adds the ones
+ * on sale for the asked dates before pricing them.
+ */
+export async function refreshRooms(propertyId, stay) {
+  const provider = hotelProvider();
+  if (!provider?.partialCatalog || !(await apiHotelsOn())) return;
+  const p = await Property.findOne({ _id: propertyId, source: 'api', 'supplier.name': provider.name }).select('+supplier').lean();
+  if (!p) return;
+  try {
+    const rates = await provider.rates({ ...stay, hotels: await supplierRefs([p]), hotelCodes: [p.supplier.code] });
+    const rule = await markupRule('hotel');
+    const nights = dayRange(stay.checkIn, stay.checkOut).length;
+    for (const code of new Set(rates.map((r) => r.roomCode))) {
+      const mine = rates.filter((r) => r.roomCode === code);
+      const net = Math.min(...mine.map((r) => r.total / (nights * stay.rooms)));
+      const room = (await RoomType.findOne({ property: p._id, supplierCode: code }))
+        || new RoomType({ property: p._id, supplierCode: code, totalRooms: 0, maxAdults: 4, baseOccupancy: 4, maxChildren: 0, maxOccupancy: 4, images: mine[0].images.map((url) => ({ url, alt: mine[0].roomName })) });
+      room.name = mine[0].roomName;
+      room.basePrice = sell(rule, round2(net));
+      room.supplierNet = round2(net);
+      room.isActive = true;
+      for (const r of mine) {
+        if (!room.ratePlans.some((x) => x.code === r.planCode)) room.ratePlans.push({ code: r.planCode, name: r.planName, mealPlan: r.mealPlan, refundable: r.refundable });
+      }
+      await room.save();
+    }
+  } catch (e) {
+    console.error('[hotel-api] rooms', e.message);
+  }
+}
+
+const SEARCH_WAIT_MS = 100; // enough for an answer the adapter already holds
+const KEEP_MS = 30 * 60000;
+const OUTAGE_MS = 60000;
+const lastPrices = new Map(); // supplier + hotel + stay → { total, until }; total 0 = not on sale
+
+/**
+ * A supplier search takes seconds, so the search page never waits for it: it gets the last known prices and
+ * `updating` until the answer is in. Returns { [hotelCode]: { total, updating } }; no `total` = nothing known yet.
+ * Only the search list uses this — hotel page and checkout ask live.
+ */
+async function quickOffers(provider, stay) {
+  const day = (d) => new Date(d).toISOString().slice(0, 10);
+  const key = (code) => [provider.name, code, day(stay.checkIn), day(stay.checkOut), stay.rooms, stay.adults, stay.children].join('|');
+  const remember = (code, total, ms) => lastPrices.set(key(code), { total, until: Date.now() + ms });
+  let answered = false;
+  const asked = provider.offers(stay).then((offers) => {
+    if (lastPrices.size > 5000) lastPrices.clear();
+    for (const code of stay.hotelCodes) remember(code, offers.find((o) => o.hotelCode === code)?.total || 0, KEEP_MS);
+    answered = true;
+  }).catch((e) => {
+    console.error('[hotel-api] search rates', e.message);
+    for (const code of stay.hotelCodes) if (!(lastPrices.get(key(code))?.until > Date.now())) remember(code, 0, OUTAGE_MS);
+    answered = true;
+  });
+  let timer;
+  await Promise.race([asked, new Promise((resolve) => { timer = setTimeout(resolve, SEARCH_WAIT_MS); })]);
+  clearTimeout(timer);
+  return Object.fromEntries(stay.hotelCodes.map((code) => {
+    const last = lastPrices.get(key(code));
+    return [code, { total: last?.until > Date.now() ? last.total : undefined, updating: !answered }];
+  }));
+}
+
+/**
+ * "From" price for API hotels on a search page: { [propertyId]: { avg, left, roomType, updating, … } }, or
+ * { pending: true } while the first answer is still on its way. A supplier outage only makes its own hotels unavailable.
  */
 export async function liveOffers(ids, roomTypes, { checkIn, checkOut, rooms, adults, children }) {
   const provider = hotelProvider();
   if (!provider || !ids.length) return {};
   const [props, codes, rule] = await Promise.all([
-    Property.find({ _id: { $in: ids }, source: 'api' }).select('+supplier').lean(),
+    Property.find({ _id: { $in: ids }, source: 'api', 'supplier.name': provider.name }).select('+supplier').lean(),
     RoomType.find({ _id: { $in: roomTypes.map((r) => r._id) } }).select('+supplierCode').lean(),
     markupRule('hotel'),
   ]);
+  const stay = { checkIn, checkOut, rooms, adults, children, hotels: await supplierRefs(props), hotelCodes: props.map((p) => p.supplier.code) };
+  const out = {};
+  if (provider.offers) {
+    // one search gives the cheapest price per hotel; rooms and plans are asked on the hotel page
+    const offers = await quickOffers(provider, stay);
+    const nights = dayRange(checkIn, checkOut).length;
+    for (const p of props) {
+      const { total, updating } = offers[p.supplier.code];
+      const room = codes.find((r) => String(r.property) === String(p._id));
+      if (!room) continue;
+      if (total === undefined) { if (updating) out[p._id] = { pending: true }; continue; }
+      if (total) out[p._id] = { avg: round2(sell(rule, total / (nights * rooms))), roomType: room.name, left: Math.max(rooms, 9), refundable: false, breakfast: false, updating };
+    }
+    return out;
+  }
   let rates = [];
   try {
-    rates = await provider.rates({ hotelCodes: props.map((p) => p.supplier.code), checkIn, checkOut, rooms, adults, children });
+    rates = await provider.rates(stay);
   } catch (e) {
     console.error('[hotel-api] search rates', e.message);
   }
-  const out = {};
   for (const p of props) {
     const mine = codes.filter((r) => String(r.property) === String(p._id));
     for (const rate of rates.filter((r) => r.hotelCode === p.supplier.code && r.roomsLeft >= rooms)) {
@@ -148,9 +313,11 @@ export async function liveRate({ property, roomTypeId, planCode, checkIn, checkO
     RoomType.findById(roomTypeId).select('+supplierCode').lean(),
     markupRule('hotel'),
   ]);
+  const why = provider.unsupported?.({ rooms, adults, children });
+  if (why) throw ApiError.badRequest(why);
   let rates;
   try {
-    rates = await provider.rates({ hotelCodes: [p.supplier.code], checkIn, checkOut, rooms, adults, children });
+    rates = await provider.rates({ hotels: await supplierRefs([p]), hotelCodes: [p.supplier.code], checkIn, checkOut, rooms, adults, children });
   } catch (e) {
     console.error('[hotel-api] rate', e.message);
     throw new ApiError(502, 'Live prices are not available just now. Please try again.');
@@ -160,6 +327,9 @@ export async function liveRate({ property, roomTypeId, planCode, checkIn, checkO
   const dates = dayRange(checkIn, checkOut);
   const nightly = rate.nightly.map((n, i) => ({ date: dates[i], amount: sell(rule, n) }));
   const baseAmount = round2(nightly.reduce((s, n) => s + n.amount, 0) * rooms);
-  const net = round2(rate.nightly.reduce((s, n) => s + n, 0) * rooms);
-  return { nightly, baseAmount, net, markup: round2(baseAmount - net), rule, roomsLeft: rate.roomsLeft, rateKey: rate.rateKey, provider: provider.name };
+  const net = round2(rate.total ?? rate.nightly.reduce((s, n) => s + n, 0) * rooms);
+  return {
+    nightly, baseAmount, net, markup: round2(baseAmount - net), rule, roomsLeft: rate.roomsLeft, rateKey: rate.rateKey, provider: provider.name,
+    taxIncluded: Boolean(provider.taxIncluded), needsGuestTitle: Boolean(provider.needsGuestTitle), cancellationText: rate.cancellationText, cancellation: rate.cancellation,
+  };
 }

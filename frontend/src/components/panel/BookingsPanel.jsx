@@ -7,7 +7,7 @@ import { DataTable, Tabs, StatusBadge, Drawer, Button, Badge, ConfirmDialog, Emp
 import { useSearchParams } from 'react-router';
 import { useFilters, SearchField, FilterSelect, DateRange, ClearFilters } from './Filters';
 import { PriceBreakdown } from '../stay/StayComponents';
-import { money, dateLabel, dateTime, titleCase, plural, toCsvDownload } from './panelUtils';
+import { money, dateLabel, dateTime, titleCase, plural, toCsvDownload, routeLabel } from './panelUtils';
 import { DocumentButton, HotelVoucher, hasDocuments } from '../stay/BookingDocuments';
 
 const TYPE_ICON = { hotel: BedDouble, bus: Bus, flight: Plane };
@@ -78,7 +78,7 @@ export function BookingsPanel({ apiBase, admin, showRevenue }) {
         columns={[
           { key: 'bookingCode', label: 'Booking', render: (b) => { const I = TYPE_ICON[b.type]; return <div className="flex items-center gap-2.5"><I size={16} className="text-muted" /><div><p className="font-semibold">{b.bookingCode}</p><p className="text-xs text-muted">{dateTime(b.createdAt)} · {titleCase(b.source || '')}</p></div></div>; } },
           { key: 'guest', label: 'Guest', render: (b) => <div><p className="font-medium">{b.primaryGuest?.name || b.user?.name}</p><p className="text-xs text-muted">{b.primaryGuest?.phone}</p></div> },
-          { key: 'stay', label: 'Details', render: (b) => (b.type === 'hotel' ? <div><p className="font-medium">{b.snapshot?.propertyName}</p><p className="text-xs text-muted">{b.snapshot?.roomName} · {dateLabel(b.checkIn)} → {dateLabel(b.checkOut)}</p></div> : <div><p className="font-medium">{b.trip?.from} → {b.trip?.to}</p><p className="text-xs text-muted">{dateLabel(b.trip?.departure)} · PNR {b.pnr || '—'}</p></div>) },
+          { key: 'stay', label: 'Details', render: (b) => (b.type === 'hotel' ? <div><p className="font-medium">{b.snapshot?.propertyName}</p><p className="text-xs text-muted">{b.snapshot?.roomName} · {dateLabel(b.checkIn)} → {dateLabel(b.checkOut)}</p></div> : <div><p className="font-medium">{routeLabel(b.trip)}</p><p className="text-xs text-muted">{dateLabel(b.trip?.departure)}{b.trip?.return ? ` – ${dateLabel(b.trip.return.departure)}` : ''} · PNR {b.pnr || '—'}</p></div>) },
           { key: 'amount', label: 'Amount', align: 'right', render: (b) => <span className="font-semibold">{money(b.pricing?.totalAmount)}</span> },
           ...(showRevenue ? [{
             key: 'commission',
@@ -131,7 +131,7 @@ function BookingDrawer({ booking: b, onClose, apiBase, admin, onChanged, showRev
         {b.type === 'hotel' ? (
           <div className="rounded-brand bg-surface p-4"><p className="font-bold">{b.snapshot?.propertyName}</p><p className="text-muted">{b.snapshot?.roomName} · {b.ratePlan?.name}</p><p className="mt-2">{dateLabel(b.checkIn)} → {dateLabel(b.checkOut)} · {plural(b.nights || 0, 'night')} · {plural(b.rooms || 0, 'room')} · {plural(b.guests?.adults || 0, 'adult')}{b.guests?.children ? `, ${b.guests.children} child` : ''}</p></div>
         ) : (
-          <div className="rounded-brand bg-surface p-4"><p className="font-bold">{b.trip?.from} → {b.trip?.to}</p><p className="text-muted">{b.trip?.operator || `${b.trip?.airline} ${b.trip?.flightNo}`}</p><p className="mt-2">{dateTime(b.trip?.departure)} · PNR {b.pnr || '—'}</p>{b.passengers?.map((p, i) => <p key={i} className="text-xs text-muted">{p.fullName} {p.seatNo ? `· seat ${p.seatNo}` : ''}</p>)}</div>
+          <div className="rounded-brand bg-surface p-4"><p className="font-bold">{routeLabel(b.trip)}</p><p className="text-muted">{b.trip?.operator || `${b.trip?.airline} ${b.trip?.flightNo}`}</p><p className="mt-2">{dateTime(b.trip?.departure)} · PNR {b.pnr || '—'}</p>{b.trip?.return && <p>Return: {b.trip.return.airline} {b.trip.return.flightNo} · {dateTime(b.trip.return.departure)}</p>}{b.passengers?.map((p, i) => <p key={i} className="text-xs text-muted">{p.fullName} {p.seatNo ? `· seat ${p.seatNo}` : ''}</p>)}</div>
         )}
         {b.paymentMethod === 'at_property' && !['cancelled', 'failed', 'expired'].includes(b.status) && (
           <div className={b.paymentStatus === 'paid' ? 'rounded-brand border border-success/30 bg-success/10 p-3.5 text-success' : 'rounded-brand border border-warning/30 bg-warning/10 p-3.5'}>

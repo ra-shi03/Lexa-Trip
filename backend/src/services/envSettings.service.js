@@ -84,7 +84,17 @@ export const ENV_GROUPS = [
     secret('ANTHROPIC_API_KEY', 'Anthropic (Claude) API key'),
   ] }, // which company and model is used: Admin → Developer → AI model
   { title: 'Travel and channel APIs', fields: [
-    select('HOTEL_PROVIDER', 'Hotel API', [{ value: 'none', label: 'None (vendor hotels only)' }, { value: 'mock', label: 'Sandbox (made-up hotels, testing only)' }]),
+    select('HOTEL_PROVIDER', 'Hotel API', [{ value: 'none', label: 'None (vendor hotels only)' }, { value: 'flyshop', label: 'FlyShop' }, { value: 'mock', label: 'Sandbox (made-up hotels, testing only)' }]),
+    select('BUS_PROVIDER', 'Bus API', [{ value: 'mock', label: 'Sandbox (made-up buses, testing only)' }, { value: 'flyshop', label: 'FlyShop' }]),
+    select('FLIGHT_PROVIDER', 'Flight API', [{ value: 'mock', label: 'Sandbox (made-up flights, testing only)' }, { value: 'flyshop', label: 'FlyShop' }]),
+    text('FLYSHOP_USER_ID', 'FlyShop user id', { hint: 'One login for hotels, buses and flights' }),
+    secret('FLYSHOP_PASSWORD', 'FlyShop password'),
+    text('FLYSHOP_IP_ADDRESS', 'FlyShop IP address', { hint: 'The server IP registered with FlyShop' }),
+    text('FLYSHOP_HOTEL_URL', 'FlyShop hotel API address', { hint: 'Empty = test server', check: match(/^https?:\/\/\S+$/, 'Enter a web address') }),
+    text('FLYSHOP_FLIGHT_URL', 'FlyShop flight API address', { hint: 'Empty = test server', check: match(/^https?:\/\/\S+$/, 'Enter a web address') }),
+    text('FLYSHOP_BUS_URL', 'FlyShop bus API address', { hint: 'Empty = test server', check: match(/^https?:\/\/\S+$/, 'Enter a web address') }),
+    text('FLYSHOP_TRADE_URL', 'FlyShop trade API address', { hint: 'Empty = test server', check: match(/^https?:\/\/\S+$/, 'Enter a web address') }),
+    number('FLYSHOP_MAX_HOTELS', 'Hotels per destination', 1, 100, { current: () => env.flyshop.maxHotels }),
     secret('CHANNEL_WEBHOOK_SECRET', 'Channel manager webhook secret', { check: match(/^\S{16,200}$/, 'At least 16 characters, no spaces') }),
   ] },
   { title: 'Google Search Console', fields: [

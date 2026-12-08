@@ -7,9 +7,10 @@ import { PriceBreakdown } from '../../components/stay/StayComponents';
 import { PolicyPoints } from '../../components/stay/PolicyPoints';
 import { CheckoutCoupons } from '../../components/stay/CheckoutCoupons';
 import { ExtraMembers } from '../../components/stay/ExtraMembers';
+import { OtherGuests } from '../../components/stay/OtherGuests';
 import { PaymentStep } from '../../components/travel/PaymentStep';
 import { PaymentExitPopup } from '../../components/travel/PaymentExitPopup';
-import { Input, Textarea, Button, Stepper, Img, Alert, PageLoader, ErrorState, Badge } from '../../components/ui';
+import { Input, Select, Textarea, Button, Stepper, Img, Alert, PageLoader, ErrorState, Badge } from '../../components/ui';
 import { api } from '../../lib/api';
 import { useApi } from '../../hooks/useApi';
 import { useAuth } from '../../context/AuthContext';
@@ -46,6 +47,7 @@ export default function Checkout() {
   const [guest, setGuest] = useState({ name: user?.name || '', email: user?.email || '', phone: cleanPhone(user?.phone) });
   const [requests, setRequests] = useState('');
   const [errors, setErrors] = useState({});
+  const [others, setOthers] = useState([]);
   const [booking, setBooking] = useState(null);
   const [busy, setBusy] = useState(false);
   const [idemKey] = useState(uid);
@@ -127,11 +129,12 @@ export default function Checkout() {
   };
 
   const fillGuest = (name, email, phone) => {
-    setGuest({
+    setGuest((g) => ({
+      title: g.title,
       name: String(name || '').replace(/[^A-Za-z .'-]/g, '').slice(0, 60),
       email: String(email || '').trim().toLowerCase(),
       phone: cleanPhone(phone),
-    });
+    }));
     setErrors({});
   };
 
@@ -208,6 +211,7 @@ export default function Checkout() {
         couponCode: applied || undefined,
         applyDeal,
         primaryGuest: { ...guest, name: guest.name.trim(), email: guest.email.trim().toLowerCase() },
+        otherGuests: quote.needsGuestTitle ? others.slice(0, quote.guests.adults - 1) : undefined,
         specialRequests: requests,
         idempotencyKey: idemKey,
       });
@@ -296,9 +300,13 @@ export default function Checkout() {
                 )}
 
                 <div className="grid gap-4 sm:grid-cols-2">
+                  {quote.needsGuestTitle && (
+                    <Select label="Title" required value={guest.title || ''} onChange={(e) => setGuest({ ...guest, title: e.target.value || undefined })} options={[{ value: '', label: 'Choose' }, { value: 'Mr', label: 'Mr' }, { value: 'Mrs', label: 'Mrs' }, { value: 'Ms', label: 'Ms' }]} className="sm:col-span-2" />
+                  )}
                   <Input label="Full name (as on ID)" required value={guest.name} error={errors.name} onChange={(e) => setGuest({ ...guest, name: e.target.value })} className="sm:col-span-2" />
                   <Input label="Email" type="email" required value={guest.email} error={errors.email} onChange={(e) => setGuest({ ...guest, email: e.target.value })} />
                   <Input label="Mobile number" inputMode="numeric" maxLength={10} required value={guest.phone} error={errors.phone} onChange={(e) => setGuest({ ...guest, phone: e.target.value.replace(/\D/g, '') })} />
+                  {quote.needsGuestTitle && <div className="sm:col-span-2"><OtherGuests count={quote.guests.adults - 1} value={others} onChange={setOthers} /></div>}
                   <ReminderConsent compact source="checkout" className="sm:col-span-2" />
                   <div className="sm:col-span-2">
                     <div className="mb-2 flex flex-wrap gap-1.5">
@@ -352,6 +360,8 @@ export default function Checkout() {
                   </h2>
                   {policy?.type === 'non_refundable' ? (
                     <Badge tone="warning">Non-refundable</Badge>
+                  ) : policy?.type === 'supplier' ? (
+                    <Badge tone="neutral">Charges depend on the rate</Badge>
                   ) : policy?.freeCancellationHours > 0 ? (
                     <Badge tone="success">Free cancellation ({policy.freeCancellationHours}h prior)</Badge>
                   ) : null}
@@ -454,7 +464,7 @@ export default function Checkout() {
               </div>
               <div className="flex flex-wrap gap-1.5 pt-1">
                 <Badge tone="primary">{quote.ratePlan.name}</Badge>
-                {quote.ratePlan.refundable ? <Badge tone="success">Refundable</Badge> : <Badge tone="warning">Non-refundable</Badge>}
+                {quote.ratePlan.termsBySupplier ? <Badge tone="neutral">Cancellation terms apply</Badge> : quote.ratePlan.refundable ? <Badge tone="success">Refundable</Badge> : <Badge tone="warning">Non-refundable</Badge>}
                 {pricing.dealSavings > 0 && <Badge tone="success"><Sparkles size={11} />Deal saved {money(pricing.dealSavings)}</Badge>}
                 {pricing.discount > 0 && <Badge tone="success"><Sparkles size={11} />{pricing.couponCode || 'Coupon'} saved {money(pricing.discount)}</Badge>}
                 {pricing.extraGuestAmount > 0 && <Badge tone="primary">Extra guest +{money(pricing.extraGuestAmount)}</Badge>}

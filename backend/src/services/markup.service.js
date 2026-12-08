@@ -34,8 +34,14 @@ export async function busFare(provider, { tripId, seats, supplierFare }) {
 }
 
 // ── flight ──
-export function markFare(rule, fare, seated) {
-  const perPax = sell(rule, fare.perPax);
+/**
+ * Markup is per passenger per journey: a special return fare (one price for both ways, `flight.return`) carries a
+ * flat markup twice, like an onward and a return flight bought together.
+ */
+export function markFare(rule, fare, seated, journeys = 1) {
+  const perJourney = journeys > 1 && rule?.type === 'flat' ? { ...rule, value: (Number(rule.value) || 0) * journeys } : rule;
+  const perPax = sell(perJourney, fare.perPax);
   return { ...fare, perPax, total: round2(fare.total + (perPax - fare.perPax) * seated) };
 }
-export const markFlight = (rule, flight, seated) => ({ ...flight, fares: flight.fares.map((f) => markFare(rule, f, seated)) });
+export const journeysOf = (flight) => (flight?.return ? 2 : 1);
+export const markFlight = (rule, flight, seated) => ({ ...flight, fares: flight.fares.map((f) => markFare(rule, f, seated, journeysOf(flight))) });

@@ -138,6 +138,7 @@ r.delete('/env/:key', masterOnly, sys.envReset);
 
 r.get('/hotel-api', masterOnly, sys.hotelApiStatus);
 r.post('/hotel-api/sync', masterOnly, sys.hotelApiSync);
+r.post('/hotel-api/test', masterOnly, sys.hotelApiTest);
 r.put('/settings/:section', sys.updateSettings);
 r.post('/settings/partner-terms', masterOnly, uploadLimiter, documentUpload.single('file'), sys.uploadPartnerTerms);
 r.delete('/settings/partner-terms', masterOnly, sys.removePartnerTerms);

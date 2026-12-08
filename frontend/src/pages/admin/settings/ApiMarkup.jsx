@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw, Save, BedDouble, Bus, Plane } from 'lucide-react';
+import { RefreshCw, PlugZap, Save, BedDouble, Bus, Plane } from 'lucide-react';
 import { PageHeader, Button, Input, Select, Toggle, Alert, Badge, ConfirmDialog, PageLoader, ErrorState } from '../../../components/ui';
 import { useApi } from '../../../hooks/useApi';
 import { api } from '../../../lib/api';
@@ -54,6 +54,10 @@ export function ApiMarkupSettings() {
     reloadPublic();
     toast.success(apiHotels ? 'API hotels are now shown to guests' : 'API hotels are hidden');
   });
+  const test = () => run('test', async () => {
+    const { message } = await api.post('/admin/hotel-api/test');
+    toast.success(message);
+  });
   const sync = () => run('sync', async () => {
     const { message } = await api.post('/admin/hotel-api/sync');
     await status.reload();
@@ -67,13 +71,13 @@ export function ApiMarkupSettings() {
       <section className="card card-pad mb-4 space-y-4">
         <div className="flex flex-wrap items-center gap-3">
           <h2 className="min-w-0 flex-1 font-extrabold">Hotel API</h2>
-          {hotel.provider ? <Badge tone={hotel.sandbox ? 'warning' : 'success'}>{hotel.sandbox ? 'Sandbox (sample data)' : hotel.provider}</Badge> : <Badge tone="neutral">Not set up</Badge>}
+          {hotel.provider ? <Badge tone={hotel.sandbox ? 'warning' : 'success'}>{hotel.provider === 'flyshop' ? `FlyShop${hotel.sandbox ? ' test server' : ''}` : hotel.sandbox ? 'Sandbox (sample data)' : hotel.provider}</Badge> : <Badge tone="neutral">Not set up</Badge>}
         </div>
         {!hotel.provider && <Alert tone="warning">Choose a hotel API under Developer → Env management.</Alert>}
-        {hotel.sandbox && <Alert tone="warning">These are made-up hotels for testing. Do not show them to real guests.</Alert>}
+        {hotel.sandbox && <Alert tone="warning">{hotel.provider === 'flyshop' ? 'This is FlyShop’s test server. Bookings made now are not real, so do not show these hotels to real guests.' : 'These are made-up hotels for testing. Do not show them to real guests.'}</Alert>}
         <Toggle
           label="Show API hotels to guests"
-          description="Vendor hotels are not affected."
+          description="Vendor hotels are not affected. While on, a new destination gets its API hotels by itself within a few minutes."
           checked={hotel.enabled}
           disabled={!hotel.provider || busy === 'toggle'}
           onChange={(on) => (on ? setTurnOn(true) : setEnabled(false))}
@@ -82,6 +86,7 @@ export function ApiMarkupSettings() {
           <p className="min-w-0 flex-1 text-sm text-muted">
             {hotel.hotels ? `${hotel.hotels} API hotels, ${hotel.visible} shown. Last update ${dateTime(hotel.updatedAt)}.` : 'No API hotels yet. Fetch them for your active destinations.'}
           </p>
+          <Button icon={PlugZap} variant="outline" loading={busy === 'test'} disabled={!hotel.provider} onClick={test}>Test connection</Button>
           <Button icon={RefreshCw} variant="outline" loading={busy === 'sync'} disabled={!hotel.provider} onClick={sync}>Fetch hotels</Button>
         </div>
       </section>
@@ -113,7 +118,7 @@ export function ApiMarkupSettings() {
       </section>
 
       <ConfirmDialog open={turnOn} onClose={() => setTurnOn(false)} onConfirm={() => setEnabled(true)} loading={busy === 'toggle'} tone="primary" title="Show API hotels to guests?" confirmLabel="Show them"
-        message={hotel.sandbox ? 'These are sample hotels, not real ones. Anyone using this database will see them and could book them.' : 'API hotels will appear in search beside vendor hotels.'} />
+        message={hotel.sandbox ? 'These are test hotels, not real bookings. Anyone using this database will see them and could book them.' : 'API hotels will appear in search beside vendor hotels.'} />
     </div>
   );
 }

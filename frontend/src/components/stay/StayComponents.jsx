@@ -59,6 +59,7 @@ export function PropertyRow({ p, query, saved, onToggleSave }) {
               <p className="text-2xl font-extrabold text-ink">{money(p.nightlyFrom)}</p>
               <p className="text-xs text-muted">per night{p.totalFrom ? ` · ${money(p.totalFrom)} total` : ''}</p>
               <p className="text-[11px] text-muted">+ taxes &amp; fees</p>
+              {p.priceUpdating && <p className="text-[11px] font-semibold text-primary" role="status">Checking latest price…</p>}
             </>
           ) : (
             <p className="text-sm font-bold text-danger">Not available for these dates</p>

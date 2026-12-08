@@ -159,7 +159,7 @@ export async function deleteAccount(req, res) {
   const upcoming = await Booking.countDocuments({
     user: req.user._id,
     status: { $in: ['confirmed', 'pending_approval', 'checked_in'] },
-    $or: [{ checkOut: { $gte: now } }, { 'trip.departure': { $gte: now.toISOString() } }],
+    $or: [{ checkOut: { $gte: now } }, { 'trip.departure': { $gte: now.toISOString() } }, { 'trip.return.departure': { $gte: now.toISOString() } }],
   });
   if (upcoming) throw ApiError.badRequest(`You have ${upcoming} upcoming trip${upcoming > 1 ? 's' : ''}. Cancel or complete them before deleting your account.`);
   const u = req.user;

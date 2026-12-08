@@ -126,7 +126,17 @@ function build(source) {
     vapidKey: source.FIREBASE_WEB_VAPID_KEY || '',
   },
 
-  hotelProvider: source.HOTEL_PROVIDER || '', // empty = no hotel API; 'mock' = sandbox hotels
+  hotelProvider: source.HOTEL_PROVIDER || '', // empty = no hotel API; 'flyshop'; 'mock' = sandbox hotels
+  flyshop: {
+    userId: source.FLYSHOP_USER_ID || '',
+    password: source.FLYSHOP_PASSWORD || '',
+    ipAddress: source.FLYSHOP_IP_ADDRESS || '1', // sent with every call; FlyShop may require the server's public IP
+    hotelUrl: (source.FLYSHOP_HOTEL_URL || 'http://uat.flyshop.in/HotelHost/HotelAPIService.svc/JSONService').replace(/\/+$/, ''),
+    airUrl: (source.FLYSHOP_FLIGHT_URL || 'http://uat.flyshop.in/AirlineHost/AirAPIService.svc/JSONService').replace(/\/+$/, ''),
+    busUrl: (source.FLYSHOP_BUS_URL || 'http://uat.flyshop.in/BusHost/BusAPIService.svc/JSONService').replace(/\/+$/, ''),
+    tradeUrl: (source.FLYSHOP_TRADE_URL || 'http://uat.flyshop.in/TradeHost/TradeAPIService.svc/JSONService').replace(/\/+$/, ''),
+    maxHotels: Number(source.FLYSHOP_MAX_HOTELS) || 20, // per destination
+  },
   busProvider: source.BUS_PROVIDER || 'mock',
   flightProvider: source.FLIGHT_PROVIDER || 'mock',
   /** Shared secret the channel manager sends in `x-channel-secret`; the webhook is off while empty */

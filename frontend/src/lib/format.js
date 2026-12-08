@@ -61,6 +61,8 @@ export const duration = (min) => `${Math.floor(min / 60)}h ${String(min % 60).pa
 export const nights = (a, b) => Math.max(0, Math.round((new Date(b) - new Date(a)) / 86400000));
 export const plural = (n, word, pluralWord) => `${n} ${n === 1 ? word : pluralWord || `${word}s`}`;
 export const titleCase = (s = '') => s.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
+/** A bus or flight route; a round-trip flight ends where it started */
+export const routeLabel = (trip, sep = '→') => (trip ? `${trip.from} ${sep} ${trip.to}${trip.return ? ` ${sep} ${trip.from}` : ''}` : '');
 export const timeAgo = (d) => {
   const s = (Date.now() - new Date(d)) / 1000;
   if (s < 60) return 'just now';

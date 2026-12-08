@@ -8,7 +8,7 @@ import { useToast } from '../../context/ToastContext';
 import { useApi } from '../../hooks/useApi';
 import { api } from '../../lib/api';
 import { useSocket } from '../../lib/socket';
-import { cx, timeAgo, dateLabel, money } from '../../lib/format';
+import { cx, timeAgo, dateLabel, money, routeLabel } from '../../lib/format';
 
 const TOPICS = [
   { value: 'booking', label: 'Booking', icon: CalendarCheck, example: 'I need to change my check-in date' },
@@ -30,7 +30,7 @@ function Status({ ticket }) {
   return <Badge tone="warning">Waiting for us</Badge>;
 }
 
-const bookingName = (b) => `${b.bookingCode} · ${b.snapshot?.propertyName || (b.trip?.from ? `${b.trip.from} → ${b.trip.to}` : b.type)}${b.checkIn ? ` · ${dateLabel(b.checkIn)}` : ''}${b.pricing?.totalAmount ? ` · ${money(b.pricing.totalAmount)}` : ''}`;
+const bookingName = (b) => `${b.bookingCode} · ${b.snapshot?.propertyName || (b.trip?.from ? routeLabel(b.trip) : b.type)}${b.checkIn ? ` · ${dateLabel(b.checkIn)}` : ''}${b.pricing?.totalAmount ? ` · ${money(b.pricing.totalAmount)}` : ''}`;
 
 /** Every booking a guest might need help with — not only the upcoming ones */
 const allBookings = async () => {

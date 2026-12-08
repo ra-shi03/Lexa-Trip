@@ -2,8 +2,9 @@ import { processQueue, checkSentStatuses } from '../services/messaging/messaging
 import { sendCheckinReminders } from '../services/messaging/reminders.js';
 import { sendAbandonedReminders } from '../services/messaging/abandoned.js';
 import { emitBookingEvent } from '../services/messaging/booking.events.js';
-import { expireHolds } from '../services/booking.service.js';
+import { expireHolds, settleSupplierCharges } from '../services/booking.service.js';
 import { reconcile } from '../services/reconciliation.service.js';
+import { syncNewCities } from '../services/supplierHotels.service.js';
 import { publishScheduled } from '../services/seo/content.service.js';
 import Booking from '../models/Booking.js';
 import { toDay } from '../utils/helpers.js';
@@ -20,6 +21,8 @@ const jobs = [
   { name: 'checkin-reminders', everyMs: 15 * 60_000, run: sendCheckinReminders },
   { name: 'abandoned-visits', everyMs: 5 * 60_000, run: sendAbandonedReminders },
   { name: 'publish-scheduled-seo', everyMs: 60_000, run: publishScheduled },
+  { name: 'api-hotels-new-cities', everyMs: 60_000, run: syncNewCities },
+  { name: 'flight-cancellation-charges', everyMs: 30 * 60_000, run: settleSupplierCharges }, // money-free: only records the refund amount
   // payment reconciliation: these jobs never move money (see services/reconciliation.service.js)
   { name: 'payments-self-heal', everyMs: 10 * 60_000, run: async () => (await reconcile({ type: 'selfheal', askGateway: true }))?.repaired },
   { name: 'payments-full-check', everyMs: 60 * 60_000, run: async () => (await reconcile({ type: 'full', askGateway: true }))?.repaired },

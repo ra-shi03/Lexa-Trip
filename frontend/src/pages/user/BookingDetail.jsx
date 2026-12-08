@@ -96,12 +96,22 @@ export default function BookingDetail() {
             )}
             {b.type !== 'hotel' && b.trip && (
               <>
-                <div className="flex items-center gap-3">{b.type === 'bus' ? <Bus className="text-primary" /> : <Plane className="text-primary" />}<div><h2 className="text-lg font-extrabold">{b.trip.from} → {b.trip.to}</h2><p className="text-sm text-muted">{b.trip.operator || `${b.trip.airline} ${b.trip.flightNo}`} · {b.trip.busType || titleCase(b.trip.cabin || '')}</p></div></div>
+                <div className="flex items-center gap-3">{b.type === 'bus' ? <Bus className="text-primary" /> : <Plane className="text-primary" />}<div><h2 className="text-lg font-extrabold">{b.trip.from} → {b.trip.to}{b.trip.return ? ` → ${b.trip.from}` : ''}</h2><p className="text-sm text-muted">{b.trip.operator || `${b.trip.airline} ${b.trip.flightNo}`} · {b.trip.busType || titleCase(b.trip.cabin || '')}</p></div></div>
                 <div className="grid grid-cols-3 items-center gap-2 rounded-brand bg-surface p-4 text-center text-sm">
                   <div><p className="text-xl font-extrabold">{time(b.trip.departure)}</p><p className="text-xs text-muted">{dateFull(b.trip.departure)}</p></div>
                   <div className="text-xs text-muted">{duration(b.trip.durationMin)}<div className="my-1 h-px bg-line" />{b.trip.stops ? `${b.trip.stops} stop` : b.type === 'flight' ? 'Non-stop' : ''}</div>
                   <div><p className="text-xl font-extrabold">{time(b.trip.arrival)}</p><p className="text-xs text-muted">{dateFull(b.trip.arrival)}</p></div>
                 </div>
+                {b.trip.return && (
+                  <>
+                    <p className="text-sm"><b>Return</b> · {b.trip.return.from} → {b.trip.return.to} · {b.trip.return.airline} {b.trip.return.flightNo}</p>
+                    <div className="grid grid-cols-3 items-center gap-2 rounded-brand bg-surface p-4 text-center text-sm">
+                      <div><p className="text-xl font-extrabold">{time(b.trip.return.departure)}</p><p className="text-xs text-muted">{dateFull(b.trip.return.departure)}</p></div>
+                      <div className="text-xs text-muted">{duration(b.trip.return.durationMin)}<div className="my-1 h-px bg-line" />{b.trip.return.stops ? `${b.trip.return.stops} stop` : 'Non-stop'}</div>
+                      <div><p className="text-xl font-extrabold">{time(b.trip.return.arrival)}</p><p className="text-xs text-muted">{dateFull(b.trip.return.arrival)}</p></div>
+                    </div>
+                  </>
+                )}
                 {b.trip.boardingPoint && <p className="text-sm"><b>Boarding:</b> {b.trip.boardingPoint} · <b>Drop:</b> {b.trip.droppingPoint}</p>}
                 <div><p className="mb-2 text-sm font-bold">Passengers</p><ul className="divide-y divide-line rounded-brand border border-line text-sm">{b.passengers?.map((p, i) => <li key={i} className="flex justify-between px-3 py-2"><span>{p.fullName} {p.age ? `· ${p.age}y` : ''} {p.gender ? `· ${p.gender}` : ''}</span>{p.seatNo && <Badge tone="primary">Seat {p.seatNo}</Badge>}</li>)}</ul></div>
               </>

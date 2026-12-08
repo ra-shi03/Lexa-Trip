@@ -12,7 +12,7 @@ import { api } from '../../../lib/api';
 import { useAuth } from '../../../context/AuthContext';
 import { useSettings } from '../../../context/SettingsContext';
 import { useToast } from '../../../context/ToastContext';
-import { dateLabel, money, timeAgo, cx, titleCase, isoDate } from '../../../lib/format';
+import { dateLabel, money, timeAgo, cx, titleCase, isoDate, routeLabel } from '../../../lib/format';
 
 export function AccountLayout() {
   const { user, logout } = useAuth();
@@ -212,7 +212,7 @@ export function Trips() {
             <Link key={b._id} to={`/booking/${b._id}`} className="card flex items-center gap-4 p-4 transition hover:shadow-card">
               <span className="grid h-12 w-12 flex-none place-items-center rounded-brand bg-primary-soft text-primary"><Icon size={22} /></span>
               <div className="min-w-0 flex-1">
-                <p className="truncate font-bold">{b.type === 'hotel' ? b.snapshot?.propertyName : `${b.trip?.from} → ${b.trip?.to}`}</p>
+                <p className="truncate font-bold">{b.type === 'hotel' ? b.snapshot?.propertyName : routeLabel(b.trip)}</p>
                 <p className="text-sm text-muted">{b.type === 'hotel' ? `${dateLabel(b.checkIn)} – ${dateLabel(b.checkOut)} · ${b.snapshot?.city}` : `${dateLabel(b.trip?.departure)} · ${b.trip?.operator || b.trip?.airline}`}</p>
                 <p className="text-xs text-muted">{b.bookingCode}</p>
               </div>

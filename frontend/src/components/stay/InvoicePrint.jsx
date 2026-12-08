@@ -100,6 +100,17 @@ export function InvoicePrint({ booking: b }) {
               <div><span>Duration</span><b>{duration(b.trip.durationMin)}</b><em>{b.trip.stops ? `${b.trip.stops} stop` : b.type === 'flight' ? 'Non-stop' : ''}</em></div>
               <div><span>Passengers</span><b>{b.passengers?.length || 0}</b><em>{b.passengers?.map((p) => p.seatNo).filter(Boolean).join(', ')}</em></div>
             </div>
+            {b.trip.return && (
+              <>
+                <p className="inv-strong">Return: {b.trip.return.from} to {b.trip.return.to}</p>
+                <p>{b.trip.return.airline} {b.trip.return.flightNo}</p>
+                <div className="inv-grid">
+                  <div><span>Departure</span><b>{time(b.trip.return.departure)}</b><em>{dateFull(b.trip.return.departure)}</em></div>
+                  <div><span>Arrival</span><b>{time(b.trip.return.arrival)}</b><em>{dateFull(b.trip.return.arrival)}</em></div>
+                  <div><span>Duration</span><b>{duration(b.trip.return.durationMin)}</b><em>{b.trip.return.stops ? `${b.trip.return.stops} stop` : 'Non-stop'}</em></div>
+                </div>
+              </>
+            )}
           </>
         ) : null}
       </section>
