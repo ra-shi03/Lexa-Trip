@@ -78,6 +78,7 @@ export function AdminShell() {
       { to: '/admin/pages/refund', label: 'Refund Policy', icon: ReceiptText, perm: 'content' },
       { to: '/admin/pages/cancellation', label: 'Cancellation Policy', icon: CircleX, perm: 'content' },
       { to: '/admin/pages/contact', label: 'Contact Us', icon: Mail, perm: 'content' },
+      { to: '/admin/pages/support', label: 'Support Page', icon: LifeBuoy, perm: 'content' },
       { to: '/admin/faqs', label: 'FAQs', icon: HelpCircle, perm: 'content' },
     ] },
     { section: 'SEO CMS', items: [

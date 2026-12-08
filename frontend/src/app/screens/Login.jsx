@@ -118,7 +118,7 @@ export default function Login() {
   const phoneOk = /^[6-9]\d{9}$/.test(form.phone);
 
   return (
-    <div className="relative flex min-h-[100dvh] flex-col overflow-x-hidden bg-bg lg:grid lg:grid-cols-[1.05fr_1fr]">
+    <div className="auth-screen flex flex-col overflow-x-hidden bg-bg lg:grid lg:grid-cols-[1.05fr_1fr]">
       {/* ───────── Hero (photo, brand badge, copy) ───────── */}
       <section
         className="relative z-0 flex-1 overflow-hidden bg-secondary lg:sticky lg:top-0 lg:h-[100dvh] lg:flex-none"

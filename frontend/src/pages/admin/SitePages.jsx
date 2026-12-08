@@ -17,6 +17,7 @@ const HEADINGS = {
   refund: ['Refund Policy', 'When and how money is returned'],
   cancellation: ['Cancellation Policy', 'How customers can cancel a booking'],
   contact: ['Contact Us', 'How customers can reach you'],
+  support: ['Support Page', 'The public help page (/p/support)'],
 };
 
 /** Admin → Pages: one editor per main page (route /admin/pages/:key) */

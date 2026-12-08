@@ -13,6 +13,7 @@ const PAGES = [
   ['cancellation-policy', 'Cancellation policy', RotateCcw],
   ['refund-policy', 'Refund policy', ReceiptText],
   ['contact-us', 'Contact us', Mail],
+  ['support', 'Support', LifeBuoy],
 ];
 const OFFSET = 130; // sticky site / app header + the section chips
 
@@ -128,7 +129,7 @@ export function PolicyView({ page, slug, base = '/p', support = true }) {
 
         <article ref={article} onClick={follow} className="max-w-3xl space-y-3">
           {intro && <div className="prose-lt rounded-brand border-l-4 border-primary bg-primary-soft px-4 py-3 [&>*:first-child]:!mt-0 [&>*:last-child]:!mb-0" dangerouslySetInnerHTML={{ __html: intro }} />}
-          {slug === 'contact-us' && <SupportContacts />}
+          {(slug === 'contact-us' || slug === 'support') && <SupportContacts />}
           {sections.map((s, i) => (
             <section key={s.id} id={s.id} className={cx('card card-pad transition', active === s.id && 'border-primary/50 shadow-card')}>
               <h2 className="flex items-start gap-3 text-base font-extrabold">

@@ -1,4 +1,5 @@
 import { readPrivateFile } from '../../services/privateStorage.service.js';
+import { defaultPage } from '../../services/sitePages.service.js';
 import { getSettings } from '../../services/settings.service.js';
 import { listCountries, statesIn, DEFAULT_COUNTRY } from '../../services/country.service.js';
 import { featuredStays } from '../../services/featured.service.js';
@@ -189,7 +190,8 @@ export async function offers(_req, res) {
 }
 
 export async function page(req, res) {
-  const p = await Page.findOne({ slug: req.params.slug, isActive: true }).lean();
+  const saved = await Page.findOne({ slug: req.params.slug }).lean();
+  const p = saved ? saved.isActive && saved : defaultPage(req.params.slug);
   if (!p) throw ApiError.notFound('Page not found');
   ok(res, p);
 }

@@ -1,4 +1,5 @@
 import { Page } from '../models/Catalog.js';
+import { PAGES } from '../seed/sitePages.js';
 import { ApiError } from '../utils/ApiError.js';
 import { ok } from '../utils/response.js';
 import { cleanHtml, stripHtml } from '../utils/sanitizeHtml.js';
@@ -11,7 +12,10 @@ export const SITE_PAGES = {
   refund: { slug: 'refund-policy', title: 'Refund policy' },
   cancellation: { slug: 'cancellation-policy', title: 'Cancellation policy' },
   contact: { slug: 'contact-us', title: 'Contact us' },
+  support: { slug: 'support', title: 'Support' },
 };
+/** Shown until the page is first saved, so the Support address works as soon as the site is deployed */
+export const defaultPage = (slug) => (slug === 'support' ? { ...PAGES.find((p) => p.slug === slug), isActive: true } : null);
 export const FEATURE_COLORS = ['primary', 'secondary', 'success', 'warning', 'danger']; // theme tokens only
 
 const text = (value, max) => String(value || '').trim().slice(0, max);
@@ -41,7 +45,7 @@ export const sitePages = {
   async get(req, res) {
     const { slug, title } = config(req.params.key);
     const page = await Page.findOne({ slug }).lean();
-    ok(res, page || { slug, title, content: '', isActive: true, isNew: true });
+    ok(res, page || { slug, title, content: '', isActive: true, ...defaultPage(slug), isNew: true });
   },
   async save(req, res) {
     const { slug } = config(req.params.key);

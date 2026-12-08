@@ -13,6 +13,9 @@
 }
 
 body { overscroll-behavior-y: none; }
+/* Login is pinned to the top: an iPhone can't pull the page down; a tall form scrolls inside the screen */
+html:has(.auth-screen), html:has(.auth-screen) body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+.auth-screen { position: fixed; inset: 0; overflow-y: auto; overscroll-behavior: none; }
 .app-frame { position: relative; margin: 0 auto; width: 100%; max-width: 480px; min-height: 100dvh; background: var(--lt-bg); }
 @media (min-width: 481px) {
   body { background: color-mix(in srgb, var(--lt-secondary) 8%, #e9ebf0); }

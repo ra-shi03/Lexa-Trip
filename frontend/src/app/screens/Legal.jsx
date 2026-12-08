@@ -7,7 +7,7 @@ import { useApi } from '@/hooks/useApi';
 import { api } from '@/lib/api';
 import { ArticleSkeleton } from '../Skeletons';
 
-const TITLES = { 'terms-and-conditions': 'Terms & conditions', 'privacy-policy': 'Privacy policy' };
+const TITLES = { 'terms-and-conditions': 'Terms & conditions', 'privacy-policy': 'Privacy policy', support: 'Support' };
 
 /**
  * /legal/:slug — Terms, Privacy and the other policy pages as an in-app screen that needs no sign-in

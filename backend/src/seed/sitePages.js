@@ -16,6 +16,21 @@ const ul = (...items) => `<ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul>
 
 export const PAGES = [
   {
+    slug: 'support',
+    title: 'Support',
+    content: [
+      p('Need help with a booking, payment or refund? We are here for you.'),
+      h('Raise a support request'),
+      p('Sign in to the app, open <b>Help & support</b> from your profile and mention your booking reference. Replies appear there.'),
+      h('Cancel a booking'),
+      p('Open <b>My trips</b>, choose the booking and select Cancel. The refund amount is shown before you confirm.'),
+      h('Refunds'),
+      p('Money goes back to the way you paid. For timings, see our <a href="/p/refund-policy">Refund policy</a>.'),
+      h('Delete your account'),
+      p('Open your profile in the app and choose <b>Delete account</b>.'),
+    ].join(''),
+  },
+  {
     slug: 'about-us',
     title: 'About us',
     content: h('Our promise') + p('We want booking a trip to be clear from the first search to the last night: honest prices with taxes shown before you pay, and help when plans change.'),
