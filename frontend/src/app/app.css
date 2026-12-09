@@ -12,7 +12,8 @@
   --breakpoint-2xl: 99999px;
 }
 
-body { overscroll-behavior-y: none; }
+html, body { overflow-x: clip; overscroll-behavior: none; max-width: 100%; }
+.app-frame { overflow-x: clip; }
 /* Login is pinned to the top: an iPhone can't pull the page down; a tall form scrolls inside the screen */
 html:has(.auth-screen), html:has(.auth-screen) body { height: 100%; overflow: hidden; overscroll-behavior: none; }
 .auth-screen { position: fixed; inset: 0; overflow-y: auto; overscroll-behavior: none; }

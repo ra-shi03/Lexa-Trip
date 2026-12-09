@@ -11,6 +11,7 @@ import { escapeRegex, addDays, toDay, round2 } from '../utils/helpers.js';
 import { pageMeta } from '../utils/queryBuilder.js';
 
 import { today, daysFromToday } from '../utils/clock.js';
+const AVAILABILITY_SCAN = 150;
 const SORTS = {
   recommended: { isFeatured: -1, 'rating.avg': -1, minPrice: 1 },
   price_asc: { minPrice: 1 },
@@ -73,11 +74,14 @@ export async function searchProperties(params) {
 
   const pg = Math.max(1, Number(page));
   const lim = Math.min(50, Number(limit) || 12);
-  const [items, total, priceStats] = await Promise.all([
+  // Available-only: availability is known only after pricing, so look at the best-ranked stays (up to
+  // AVAILABILITY_SCAN), keep the open ones, and page over those — pages stay full and the total is honest.
+  const scan = onlyAvailable ? AVAILABILITY_SCAN : 0;
+  const [items, matched, priceStats] = await Promise.all([
     Property.find(filter)
       .sort(SORTS[sort] || SORTS.recommended)
-      .skip((pg - 1) * lim)
-      .limit(lim)
+      .skip(scan ? 0 : (pg - 1) * lim)
+      .limit(scan || lim)
       .populate('category', 'name slug icon')
       .populate('address.city', 'name slug')
       .populate('amenities', 'name slug icon')
@@ -166,7 +170,9 @@ export async function searchProperties(params) {
     }),
   );
 
-  const list = onlyAvailable ? results.filter((r) => r.available) : results;
+  const open = onlyAvailable ? results.filter((r) => r.available) : results;
+  const list = onlyAvailable ? open.slice((pg - 1) * lim, pg * lim) : open;
+  const total = onlyAvailable ? open.length : matched;
   return {
     items: list,
     meta: {

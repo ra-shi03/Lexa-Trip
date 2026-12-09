@@ -10,6 +10,7 @@ import { PolicyPoints } from '@/components/stay/PolicyPoints';
 import { CheckoutCoupons } from '@/components/stay/CheckoutCoupons';
 import { ExtraMembers } from '@/components/stay/ExtraMembers';
 import { OtherGuests } from '@/components/stay/OtherGuests';
+import { StayDatesEditor } from '@/components/stay/StayDatesEditor';
 import { PaymentStep } from '@/components/travel/PaymentStep';
 import { PaymentExitPopup } from '@/components/travel/PaymentExitPopup';
 import { Button, Img, Alert, ErrorState, Badge } from '@/components/ui';
@@ -46,6 +47,7 @@ export default function Checkout() {
   const [applyDeal, setApplyDeal] = useState(() => !(feature('coupons') && rememberedOffer()));
   const [couponError, setCouponError] = useState('');
   const [editOfferOpen, setEditOfferOpen] = useState(false);
+  const [editDates, setEditDates] = useState(false);
 
   const [guest, setGuest] = useState({ name: user?.name || '', email: user?.email || '', phone: cleanPhone(user?.phone) });
   const [others, setOthers] = useState([]);
@@ -125,6 +127,7 @@ export default function Checkout() {
   }, [input, applied, applyDeal, toast]);
 
   const rules = {
+    title: (v) => (quote?.needsGuestTitle && !v ? 'Choose Mr, Mrs or Ms' : ''),
     name: (v) => (v.trim().length < 2 ? 'Enter the guest’s full name' : !/^[A-Za-z][A-Za-z .'-]*$/.test(v.trim()) ? 'Use letters only, as on the ID' : ''),
     email: (v) => (!v ? 'Enter your email for the voucher' : !EMAIL_RE.test(v.trim()) ? 'Enter a valid email, e.g. name@gmail.com' : ''),
     phone: (v) => (!v ? 'Enter your mobile number' : v.length < 10 ? `Enter ${10 - v.length} more digit${10 - v.length > 1 ? 's' : ''}` : !/^[6-9]/.test(v) ? 'Mobile number must start with 6, 7, 8 or 9' : ''),
@@ -151,6 +154,14 @@ export default function Checkout() {
     next.set('adults', String(adults));
     next.set('children', String(children));
     setSp(next, { replace: true });
+  };
+
+  const updateDates = (checkIn, checkOut) => {
+    const next = new URLSearchParams(sp);
+    next.set('checkIn', checkIn);
+    next.set('checkOut', checkOut);
+    setSp(next, { replace: true });
+    setEditDates(false);
   };
 
   const hasChip = (label) => new RegExp(`(^|,\\s*)${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(,|$)`, 'i').test(requests);
@@ -210,7 +221,7 @@ export default function Checkout() {
   };
 
   const proceed = async () => {
-    if (!valid) { setTouched({ name: true, email: true, phone: true }); toast.error('Please fix the highlighted fields'); return; }
+    if (!valid) { setTouched({ name: true, email: true, phone: true, title: true }); toast.error('Please fix the highlighted fields'); return; }
     setBusy(true);
     try {
       const { data } = await api.post('/me/bookings/hotel', {
@@ -271,7 +282,14 @@ export default function Checkout() {
 
         <div className="grid grid-cols-2 divide-x divide-line border-t border-line text-sm">
           <div className="p-3.5">
-            <p className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted"><Calendar size={13} />Dates</p>
+            <p className="flex items-center justify-between gap-1 text-xs font-semibold uppercase tracking-wide text-muted">
+              <span className="flex items-center gap-1.5"><Calendar size={13} />Dates</span>
+              {!booking && (
+                <button type="button" onClick={() => setEditDates((v) => !v)} className="text-[11px] font-bold normal-case text-primary">
+                  {editDates ? 'Close' : 'Edit'}
+                </button>
+              )}
+            </p>
             <p className="mt-1 font-bold leading-snug">{dateFull(quote.checkIn)} → {dateFull(quote.checkOut)}</p>
             <p className="mt-0.5 text-xs text-muted">
               {plural(quote.nights, 'night')}
@@ -294,6 +312,8 @@ export default function Checkout() {
             </p>
           </div>
         </div>
+
+        {editDates && !booking && <StayDatesEditor checkIn={quote.checkIn} checkOut={quote.checkOut} onApply={updateDates} onCancel={() => setEditDates(false)} />}
 
         <div className="flex flex-wrap gap-1.5 border-t border-line px-4 py-3">
           <Badge tone="primary">{quote.ratePlan.name}</Badge>
@@ -383,8 +403,8 @@ export default function Checkout() {
 
             <div className="space-y-5">
               {quote.needsGuestTitle && (
-                <Field id="g-title" label="Title" icon={User}>
-                  <select id="g-title" value={guest.title || ''} onChange={(e) => setGuest({ ...guest, title: e.target.value || undefined })} className={fieldCls()}>
+                <Field id="g-title" label="Title" icon={User} error={shown('title')} good={ok('title')}>
+                  <select id="g-title" value={guest.title || ''} onBlur={() => touch('title')} onChange={(e) => { touch('title'); setGuest({ ...guest, title: e.target.value || undefined }); }} className={fieldCls(shown('title'), ok('title'))}>
                     <option value="">Choose</option>
                     <option value="Mr">Mr</option>
                     <option value="Mrs">Mrs</option>

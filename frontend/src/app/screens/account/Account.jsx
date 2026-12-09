@@ -114,7 +114,7 @@ export function Profile() {
   };
 
   return (
-    <form onSubmit={save} className="mx-auto max-w-2xl pb-24" noValidate>
+    <form onSubmit={save} className="mx-auto max-w-2xl" noValidate>
       {/* Header: photo + completion */}
       <section className="overflow-hidden rounded-[22px] bg-secondary text-white">
         <div className="relative px-5 pb-5 pt-6">
@@ -185,13 +185,15 @@ export function Profile() {
       </section>
 
       {/* Save bar — appears when something changed */}
-      <div className={cx('sticky bottom-4 z-20 mt-6 transition-all duration-300', dirty || saved ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-6 opacity-0')}>
+      {(dirty || saved) && (
+      <div className="sticky bottom-4 z-20 mt-6 animate-fade-up">
         <div className="flex items-center gap-2 rounded-full border border-line bg-card p-2 pl-5 shadow-pop">
           <span className="min-w-0 flex-1 whitespace-nowrap text-sm font-semibold">{saved && !dirty ? <span className="flex items-center gap-1.5 text-success"><CheckCircle2 size={16} />All changes saved</span> : 'Unsaved changes'}</span>
           {dirty && <Button type="button" size="sm" variant="ghost" className="rounded-full" onClick={() => { setForm(initial); setErrors({}); }}>Discard</Button>}
           <Button type="submit" size="sm" className="rounded-full px-5" loading={busy} disabled={!dirty}>{welcome ? 'Save & continue' : 'Save'}</Button>
         </div>
       </div>
+      )}
     </form>
   );
 }

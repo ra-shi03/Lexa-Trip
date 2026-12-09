@@ -20,7 +20,8 @@ export async function busSearch(req, res) {
   const p = busProvider();
   const key = JSON.stringify(['bus', p.name, p.sandbox, String(from).trim().toLowerCase(), String(to).trim().toLowerCase(), date]);
   const { value, searching, retryIn } = await quickSearch(key, () => p.search({ from, to, date }));
-  const trips = (value || []).map((t) => markTrip(rule, t));
+  // only buses that have not left and still have seats
+  const trips = (value || []).filter((t) => t.seatsAvailable > 0 && new Date(t.departure) > new Date()).map((t) => markTrip(rule, t));
   ok(res, trips, { count: trips.length, provider: p.name, sandbox: p.sandbox, searching, retryIn });
 }
 
@@ -50,7 +51,9 @@ export async function flightSearch(req, res) {
   const found = value || { outbound: [], inbound: returnDate ? [] : null, combos: [] };
   const rule = await markupRule('flight');
   const seated = pax.adults + pax.children;
-  const priced = (list) => list && list.map((f) => markFlight(rule, f, seated));
+  // only flights that have not left and have a fare with enough seats for everyone travelling
+  const bookable = (f) => new Date(f.departure) > new Date() && (f.seatsLeft === undefined || f.seatsLeft >= seated);
+  const priced = (list) => list && list.filter(bookable).map((f) => markFlight(rule, f, seated));
   ok(res, { outbound: priced(found.outbound), inbound: priced(found.inbound), combos: priced(found.combos || []) }, { provider: p.name, sandbox: p.sandbox, searching, retryIn });
 }
 

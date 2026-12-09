@@ -8,6 +8,7 @@ import { PolicyPoints } from '../../components/stay/PolicyPoints';
 import { CheckoutCoupons } from '../../components/stay/CheckoutCoupons';
 import { ExtraMembers } from '../../components/stay/ExtraMembers';
 import { OtherGuests } from '../../components/stay/OtherGuests';
+import { StayDatesEditor } from '../../components/stay/StayDatesEditor';
 import { PaymentStep } from '../../components/travel/PaymentStep';
 import { PaymentExitPopup } from '../../components/travel/PaymentExitPopup';
 import { Input, Select, Textarea, Button, Stepper, Img, Alert, PageLoader, ErrorState, Badge } from '../../components/ui';
@@ -43,6 +44,7 @@ export default function Checkout() {
   const [applyDeal, setApplyDeal] = useState(() => !(feature('coupons') && rememberedOffer()));
   const [couponError, setCouponError] = useState('');
   const [editOfferOpen, setEditOfferOpen] = useState(false);
+  const [editDates, setEditDates] = useState(false);
 
   const [guest, setGuest] = useState({ name: user?.name || '', email: user?.email || '', phone: cleanPhone(user?.phone) });
   const [requests, setRequests] = useState('');
@@ -119,8 +121,17 @@ export default function Checkout() {
     return () => { active = false; };
   }, [input, applied, applyDeal, toast]);
 
+  const updateDates = (checkIn, checkOut) => {
+    const next = new URLSearchParams(sp);
+    next.set('checkIn', checkIn);
+    next.set('checkOut', checkOut);
+    setSp(next, { replace: true });
+    setEditDates(false);
+  };
+
   const validate = () => {
     const e = {};
+    if (quote?.needsGuestTitle && !guest.title) e.title = 'Choose Mr, Mrs or Ms';
     if (guest.name.trim().length < 2) e.name = 'Enter the guest’s full name';
     if (!/^\S+@\S+\.\S+$/.test(guest.email)) e.email = 'Enter a valid email for your voucher';
     if (!/^[6-9]\d{9}$/.test(guest.phone)) e.phone = 'Enter a valid 10-digit mobile number';
@@ -301,7 +312,7 @@ export default function Checkout() {
 
                 <div className="grid gap-4 sm:grid-cols-2">
                   {quote.needsGuestTitle && (
-                    <Select label="Title" required value={guest.title || ''} onChange={(e) => setGuest({ ...guest, title: e.target.value || undefined })} options={[{ value: '', label: 'Choose' }, { value: 'Mr', label: 'Mr' }, { value: 'Mrs', label: 'Mrs' }, { value: 'Ms', label: 'Ms' }]} className="sm:col-span-2" />
+                    <Select label="Title" required error={errors.title} value={guest.title || ''} onChange={(e) => setGuest({ ...guest, title: e.target.value || undefined })} options={[{ value: '', label: 'Choose' }, { value: 'Mr', label: 'Mr' }, { value: 'Mrs', label: 'Mrs' }, { value: 'Ms', label: 'Ms' }]} className="sm:col-span-2" />
                   )}
                   <Input label="Full name (as on ID)" required value={guest.name} error={errors.name} onChange={(e) => setGuest({ ...guest, name: e.target.value })} className="sm:col-span-2" />
                   <Input label="Email" type="email" required value={guest.email} error={errors.email} onChange={(e) => setGuest({ ...guest, email: e.target.value })} />
@@ -445,7 +456,15 @@ export default function Checkout() {
               </div>
             </div>
             <div className="space-y-2 border-t border-line p-4 text-sm">
-              <p className="flex items-center gap-2"><Calendar size={15} className="text-muted" />{dateFull(quote.checkIn)} → {dateFull(quote.checkOut)}</p>
+              <div className="flex items-center justify-between gap-2">
+                <p className="flex items-center gap-2"><Calendar size={15} className="text-muted" />{dateFull(quote.checkIn)} → {dateFull(quote.checkOut)}</p>
+                {!booking && (
+                  <button type="button" onClick={() => setEditDates((v) => !v)} className="text-xs font-bold text-primary hover:underline">
+                    {editDates ? 'Close' : 'Edit'}
+                  </button>
+                )}
+              </div>
+              {editDates && !booking && <StayDatesEditor checkIn={quote.checkIn} checkOut={quote.checkOut} onApply={updateDates} onCancel={() => setEditDates(false)} />}
               {(quote.property.checkInTime || quote.property.checkOutTime) && (
                 <p className="flex items-center gap-2 text-xs text-muted">
                   <Clock size={14} />

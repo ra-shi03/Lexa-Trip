@@ -127,7 +127,8 @@ export async function cities(req, res) {
 }
 
 export async function search(req, res) {
-  const { items, meta } = await searchProperties(req.query);
+  // guests only see stays that can be booked for their dates (`onlyAvailable=false` keeps the full list)
+  const { items, meta } = await searchProperties({ ...req.query, onlyAvailable: req.query.onlyAvailable !== 'false' });
   ok(res, items, meta);
 }
 
