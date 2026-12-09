@@ -2,6 +2,7 @@ import { formatDay, formatDateTime } from '../../utils/clock.js';
 import { round2 } from '../../utils/helpers.js';
 import { MEAL_PLANS } from '../../constants/enums.js';
 import { sellerLine } from '../company.service.js';
+import { env } from '../../config/env.js';
 
 /**
  * What each PDF says, as plain data: { title, meta, sections: [{ heading, rows: [[label, value, bold?]] }], notes }.
@@ -130,17 +131,77 @@ export function documentContent(kind, b, { brand, company }) {
       notes: ['Payouts are made as per your agreement with LexaTrip.'],
     };
   }
+  return guestVoucher(b, { brand, company, common });
+}
+
+const inr = (n) => `INR ${new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(n) || 0)}`;
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const sentence = (t) => (/[.!?]$/.test(t) ? t : `${t}.`);
+
+/** The guest's two-page voucher: the booking, then the policies. Never reads commission or supplier figures. */
+function guestVoucher(b, { brand, common }) {
+  const p = b.property;
+  const rooms = b.rooms || 1;
+  const adults = b.guests?.adults || 0;
+  const children = b.guests?.children || 0;
+  const guests = adults + children;
+  const people = [plural(adults, 'Adult'), children ? plural(children, 'Child') : null].filter(Boolean).join(' • ');
+  const refundable = b.ratePlan?.refundable !== false;
+  const inTime = p?.checkInTime || '14:00';
+  const outTime = p?.checkOutTime || '11:00';
+  const state = p?.address?.state;
+  const location = [b.snapshot?.city, state?.name, state?.country || 'India'].filter(Boolean).join(', ');
+  const meal = MEAL_PLANS[b.ratePlan?.mealPlan] || b.ratePlan?.mealPlan;
+  const atHotel = b.paymentMethod === 'at_property';
+  const total = b.pricing?.totalAmount;
+  const rules = [...(p?.houseRules || []), p?.petPolicy, p?.childPolicy].filter(Boolean).map(sentence);
+  const website = String(env.siteUrl || '').replace(/^https?:\/\//, '').replace(/\/$/, '') || 'www.lexatrip.com';
+  const hours = p?.cancellationPolicy?.freeCancellationHours ?? 24;
+  const policies = [
+    ['Cancellation policy', refundable
+      ? cancellationText(b, p?.cancellationPolicy)
+      : 'The booked rate is NON-REFUNDABLE. A standard cancellation refund is not available under this rate. Any exception or waiver requires written approval from LexaTrip and the hotel.'],
+    ['Modification policy', 'Changes to guest name, dates, room category, occupancy or stay duration are subject to hotel approval and availability. Additional charges may apply. A change is confirmed only after written confirmation.'],
+    ['No-show & early departure', refundable
+      ? `If the guest does not arrive on the check-in date or leaves before the booked check-out date, the charges in the cancellation policy (free cancellation up to ${hours} hours before check-in) apply.`
+      : 'If the guest does not arrive on the check-in date or leaves before the booked check-out date, refund eligibility is governed by the non-refundable rate and the booking terms.'],
+    ['Check-in & check-out', `Check-in: ${inTime}. Check-out: ${outTime}. Carry valid government-issued photo identification for all guests. Early check-in and late check-out are subject to hotel availability and may involve extra charges.`],
+    ['Guests & extra charges', `The reservation is for ${people.replace(' • ', ' and ').toLowerCase()}. Any extra bed, additional person, meal, food, beverage, activity, tax or service not expressly included may be charged directly by the hotel.`],
+    rules.length && ['Hotel rules', rules.join(' ')],
+  ].filter(Boolean);
+  const stay = (title, value, sub) => ({ title, value, sub });
+  const vday = (d) => day(d).replace(/(\w+),\s(\d{4})/, '$1 $2'); // "Sat, 15 Aug 2026"
+
   return {
     ...common,
+    layout: 'voucher',
     title: 'Booking Voucher',
-    meta,
-    sections: [
-      { heading: 'Stay', rows: [...stayRows(b, p), ['Property phone', p?.contact?.phone]] },
-      { heading: 'Guest', rows: guestRows(b) },
-      { heading: 'Price', rows: chargeRows(b) },
-      { heading: 'Cancellation policy', rows: [['Policy', cancellationText(b, p?.cancellationPolicy)]] },
-      ...cancelledRows,
+    subtitle: 'HOTEL RESERVATION • GUEST COPY',
+    code: b.bookingCode,
+    bookedOn: formatDateTime(b.createdAt, { day: 'numeric', month: 'short', year: 'numeric' }),
+    property: b.snapshot?.propertyName,
+    location,
+    status: b.status === 'cancelled' ? 'CANCELLED' : 'CONFIRMED',
+    stayGrid: [
+      stay('STAY', plural(b.nights || 1, 'Night'), plural(rooms, 'Room')),
+      stay('CHECK-IN', vday(b.checkIn), `After ${inTime}`),
+      stay('CHECK-OUT', vday(b.checkOut), `Before ${outTime}`),
+      stay('GUESTS', plural(guests, 'Guest'), people),
     ],
-    notes: ['Please carry a valid government photo ID. Check-in is subject to the property’s house rules.'],
+    guest: { name: b.primaryGuest?.name, detail: people, contact: [b.primaryGuest?.phone, b.primaryGuest?.email].filter(Boolean).join(' · ') || 'Not provided' },
+    room: { name: b.snapshot?.roomName, detail: plural(rooms, 'Room'), meal: meal || '' },
+    payment: {
+      total: inr(total),
+      totalLabel: atHotel ? 'Amount to pay at the hotel' : 'Total amount',
+      arrangement: paymentText(b).replace(/^./, (c) => c.toUpperCase()),
+      note: 'Any extras not included in the booking are payable directly to the hotel.',
+    },
+    inclusions: [
+      meal && `${meal} (as per booked rate plan)`,
+      refundable ? 'Free cancellation as per the cancellation policy' : 'Non-refundable rate',
+      b.specialRequests && `Special request: ${b.specialRequests}`,
+    ].filter(Boolean),
+    policies,
+    support: { email: brand.supportEmail || 'support@lexatrip.com', phone: brand.supportPhone, website },
   };
 }

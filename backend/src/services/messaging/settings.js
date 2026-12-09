@@ -34,7 +34,7 @@ function cleanAbandoned(a = {}) {
 }
 
 export const cleanMessaging = (body = {}) => ({
-  testMode: body.testMode !== false, // only an explicit "off" ever sends for real
+  testMode: body.testMode === true, // real sending is the default; only an explicit "on" holds messages back
   whatsapp: { enabled: body.whatsapp?.enabled !== false },
   email: { enabled: body.email?.enabled !== false },
   abandoned: cleanAbandoned(body.abandoned),

@@ -205,7 +205,7 @@ export const DEFAULT_SETTINGS = {
   /** Added on top of supplier (API) prices; master admin only. type: percent | flat (₹ per room-night / seat / passenger) */
   markup: { hotel: { type: 'percent', value: 0 }, bus: { type: 'percent', value: 0 }, flight: { type: 'percent', value: 0 } },
   messaging: {
-    testMode: true, // nothing leaves the server until the master admin switches this off
+    testMode: false, // real WhatsApp / email are sent (product decision); the master admin can still switch test mode on
     whatsapp: { enabled: true },
     email: { enabled: true },
     adminPhones: [], // who in the team gets the admin copies

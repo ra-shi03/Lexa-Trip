@@ -1,3 +1,4 @@
+import { env } from '../config/env.js';
 import Booking from '../models/Booking.js';
 import Property from '../models/Property.js';
 import RoomType from '../models/RoomType.js';
@@ -112,7 +113,7 @@ export async function createHotelBooking({ user, input, source = 'web' }) {
     } catch (e) {
       console.error('[hotel-api] hold', booking.bookingCode, e.detail || e.message);
       await Booking.deleteOne({ _id: booking._id }); // nothing was paid or held
-      throw e.detail ? new ApiError(502, 'This hotel could not hold the room just now. You have not been charged. Please try another room or hotel.') : e;
+      throw e.detail ? new ApiError(502, 'This hotel could not hold the room just now. You have not been charged. Please try another room or hotel.', env.isProd ? undefined : { supplierReason: e.detail }) : e; // the reason is for developers only
     }
   }
   return booking;
