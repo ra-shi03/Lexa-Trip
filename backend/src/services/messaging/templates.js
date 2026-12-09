@@ -1,4 +1,5 @@
 import { formatDay, formatDateTime } from '../../utils/clock.js';
+import { stamp, cancellationLine, directionsUrl } from './stayFacts.js';
 
 /**
  * What each booking event says to whom. WhatsApp names and the ORDER of `values` must match the text approved by
@@ -36,15 +37,26 @@ const WHATSAPP = {
     admin: { name: 'lt_pending_admin', values: (c) => [c.code, c.property, c.guest, ...stay(c), c.total] },
   },
   'booking.confirmed': {
-    customer: { name: 'lt_confirmed_customer', attach: 'customer_voucher', values: (c) => [c.guest, c.code, c.property, ...stay(c), c.room, c.total, c.support] },
+    customer: {
+      name: 'lt_confirmed_customer', attach: 'customer_voucher', values: (c) => [c.guest, c.code, c.property, ...stay(c), c.room, c.total, c.support],
+      // the fuller text (docs/WHATSAPP-TEMPLATES.md, "v2"); used as soon as WhatsApp has approved it, the older text until then
+      upgrade: { name: 'lt_confirmed_customer_v2', values: (c) => [c.guest, c.code, c.propertyTitle, c.checkInFull, c.checkOutFull, c.directions, c.propertyPhone, c.cancelLine, c.support] },
+    },
     // `c.commission` exists only in the hotel's own context; without it there is nothing truthful to send
     vendor: {
       attach: 'vendor_voucher',
       name: (c) => (c.payAtProperty ? 'lt_confirmed_vendor_pay_at_hotel' : 'lt_confirmed_vendor'),
       values: (c) => [c.code, c.property, c.guest, ...stay(c), c.room, c.total, ...(c.payAtProperty ? [c.payable] : [c.commission, c.share])],
       needs: 'commission',
+      upgrade: {
+        name: (c) => (c.payAtProperty ? 'lt_confirmed_vendor_pay_at_hotel_v2' : 'lt_confirmed_vendor_v2'),
+        values: (c) => [c.code, c.propertyTitle, c.guest, c.guestPhone, c.checkInFull, c.checkOutFull, c.roomGuests, c.total, ...(c.payAtProperty ? [c.payable] : [c.commission, c.share])],
+      },
     },
-    admin: { name: 'lt_confirmed_admin', values: (c) => [c.code, c.property, c.guest, ...stay(c), c.total, c.paymentType] },
+    admin: {
+      name: 'lt_confirmed_admin', values: (c) => [c.code, c.property, c.guest, ...stay(c), c.total, c.paymentType],
+      upgrade: { name: 'lt_confirmed_admin_v2', values: (c) => [c.code, c.propertyTitle, c.guest, c.guestPhone, c.checkInFull, c.checkOutFull, c.roomGuests, c.total, c.paymentType] },
+    },
   },
   'booking.rejected': {
     customer: { name: 'lt_rejected_customer', values: (c) => [c.guest, c.property, c.code, ...stay(c), c.refund, c.support] },
@@ -111,7 +123,10 @@ export function whatsappMessage(event, role, ctx) {
   const t = WHATSAPP[event]?.[role];
   // the booking texts are about stays only
   if (!t || (!t.anyType && !ctx.hotel) || (t.needs && ctx[t.needs] === undefined)) return null;
-  return { templateName: typeof t.name === 'function' ? t.name(ctx) : t.name, values: t.values(ctx).map(clean), ...(t.attach ? { attach: t.attach } : {}) };
+  const named = (x) => ({ templateName: typeof x.name === 'function' ? x.name(ctx) : x.name, values: x.values(ctx).map(clean) });
+  const message = { ...named(t), ...(t.attach ? { attach: t.attach } : {}) };
+  // the fuller text first; the sender falls back to the older approved one while WhatsApp has not approved it
+  return t.upgrade ? { ...named(t.upgrade), legacy: named(t), ...(t.attach ? { attach: t.attach } : {}) } : message;
 }
 
 const esc = (v) => String(v ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
@@ -208,6 +223,7 @@ ${seller ? `<p style="font-size:12px;color:#5B6478">${esc(seller)}</p>` : ''}</d
 
 export function emailMessage(event, role, ctx, { seller = '' } = {}) {
   if (event === 'visit.abandoned') return reminderEmail(ctx, seller);
+  if (event === 'booking.confirmed' && ctx.hotel && INTRO[role]?.[event]) return confirmedEmail(role, ctx, seller);
   const intro = INTRO[role]?.[event];
   if (!intro) return null;
   const rows = detailRows(event, role, ctx).filter(Boolean);
@@ -232,7 +248,7 @@ export const money = (n) => new Intl.NumberFormat('en-IN', { maximumFractionDigi
 const day = (d) => (d ? formatDay(d, { day: 'numeric', month: 'short', year: 'numeric' }) : '-');
 
 /** Everything a message may mention. Deliberately holds no commission or payout figure. */
-export function bookingContext(b, { guestName, support, checkInTime }) {
+export function bookingContext(b, { guestName, support, checkInTime, property }) {
   const hotel = b.type === 'hotel';
   const refunded = Number(b.cancellation?.refundAmount) || 0;
   const payAtProperty = b.paymentMethod === 'at_property';
@@ -256,7 +272,74 @@ export function bookingContext(b, { guestName, support, checkInTime }) {
     reason: b.cancellation?.reason || 'Not given',
     support: support || 'our support team',
     refundAmount: money(refunded),
-    checkInTime: checkInTime || '14:00',
+    checkInTime: checkInTime || property?.checkInTime || '14:00',
     channelRef: b.channelBookingRef,
+    ...(hotel ? stayFacts(b, property) : {}),
+  };
+}
+
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** What a confirmation tells about the stay itself: times, place, phone, cancellation, who is coming */
+function stayFacts(b, property) {
+  const adults = b.guests?.adults || 0;
+  const children = b.guests?.children || 0;
+  const guests = [plural(adults, 'adult'), children ? plural(children, 'child') : null].filter(Boolean).join(', ');
+  const rooms = b.rooms || 1;
+  return {
+    propertyTitle: [b.snapshot?.propertyName, b.snapshot?.city].filter(Boolean).join(', '),
+    checkInFull: stamp(b.checkIn, property?.checkInTime || '14:00'),
+    checkOutFull: stamp(b.checkOut, property?.checkOutTime || '11:00'),
+    directions: directionsUrl(property, b.snapshot) || 'Not available',
+    propertyPhone: property?.contact?.phone || 'Not available',
+    cancelLine: cancellationLine(b, property),
+    guestPhone: b.primaryGuest?.phone || 'Not given',
+    guestsText: guests,
+    roomGuests: `${b.snapshot?.roomName} x ${rooms} (${guests})`,
+    nights: b.nights || 1,
+    mealPlan: b.ratePlan?.mealPlan,
+  };
+}
+
+/**
+ * The confirmation email for a stay, in the familiar booking-site layout: greeting, one clear "confirmed", then the
+ * facts a guest needs on arrival. Partners get the same card plus the guest and their own figures.
+ */
+function confirmedEmail(role, ctx, seller) {
+  const customer = role === 'customer';
+  const vendor = role === 'vendor';
+  const own = vendor && ctx.commission !== undefined;
+  const rows = [
+    ['Booking ID', ctx.code],
+    ['Property', ctx.propertyTitle || ctx.property],
+    !customer && ['Guest', `${ctx.guest}${ctx.guestPhone && ctx.guestPhone !== 'Not given' ? ` · ${ctx.guestPhone}` : ''}`],
+    ['Check-in', ctx.checkInFull],
+    ['Check-out', ctx.checkOutFull],
+    ['Room', ctx.roomGuests],
+    customer && ctx.propertyPhone !== 'Not available' && ['Property phone', ctx.propertyPhone],
+    !vendor && [ctx.payAtProperty ? 'To pay at the property' : 'Total amount', `Rs ${ctx.total}`],
+    role === 'admin' && ['Payment', ctx.paymentType],
+    vendor && [ctx.payAtProperty ? 'Collect from the guest' : 'Guest total', `Rs ${ctx.total}`],
+    own && !ctx.payAtProperty && ['Commission', `Rs ${ctx.commission}`],
+    own && !ctx.payAtProperty && ['Your share', `Rs ${ctx.share}`],
+    own && ctx.payAtProperty && ['Payable to LexaTrip', `Rs ${ctx.payable}`],
+    customer && ['Cancellation policy', ctx.cancelLine],
+  ].filter(Boolean);
+  const cell = 'padding:9px 0;border-bottom:1px solid #E6E8EE;vertical-align:top';
+  const maps = ctx.directions && ctx.directions !== 'Not available'
+    ? `<p style="margin:18px 0 0"><a href="${esc(ctx.directions)}" style="background:#F26B1D;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold">Property directions</a></p>` : '';
+  const lead = customer
+    ? `<p style="margin:0 0 6px;font-size:16px">Dear <b>${esc(ctx.guest)}</b>,</p><p style="margin:0 0 16px">Thank you for booking your stay with LexaTrip. Your booking is <b style="color:#15803D">confirmed</b>. Your voucher is attached.</p>`
+    : `<p style="margin:0 0 16px">${role === 'vendor' ? 'You have a new confirmed booking.' : 'A booking has been confirmed.'} The voucher is attached.</p>`;
+  return {
+    attach: attachmentFor('booking.confirmed', role, ctx),
+    subject: `${customer ? 'Booking confirmed' : 'New confirmed booking'} · ${ctx.code} · ${ctx.property}`,
+    html: `<div style="font-family:Arial,sans-serif;color:#14213D;max-width:600px;margin:auto;border:1px solid #E6E8EE;border-radius:10px;overflow:hidden">
+<div style="background:#14213D;color:#fff;padding:16px 24px;font-size:18px;font-weight:bold">Booking confirmed</div>
+<div style="padding:24px">${lead}
+<table cellpadding="0" cellspacing="0" style="width:100%;font-size:14px">${rows.map(([k, v]) => `<tr><td style="${cell};color:#5B6478;width:38%;padding-right:12px">${k}</td><td style="${cell}"><b>${esc(v)}</b></td></tr>`).join('')}</table>
+${maps}
+${customer ? `<p style="margin:18px 0 0;font-size:13px">Manage your booking any time in <b>My Bookings</b> on LexaTrip. For help, contact ${esc(ctx.support)}.</p><p style="margin:14px 0 0">We wish you a comfortable stay.<br><b>Team LexaTrip</b></p>` : ''}
+${seller ? `<p style="font-size:12px;color:#5B6478;margin-top:20px">${esc(seller)}</p>` : ''}</div></div>`,
   };
 }

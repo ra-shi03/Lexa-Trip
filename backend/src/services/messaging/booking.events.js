@@ -55,9 +55,9 @@ async function aboutBooking(event, booking) {
     booking.user ? User.findById(booking.user).select('name email phone').lean() : null,
     // bus and flight bookings have no vendor
     booking.type === 'hotel' && booking.vendor ? Vendor.findById(booking.vendor).select('email phone').lean() : null,
-    event === 'booking.checkin_reminder' ? Property.findById(booking.property).select('checkInTime').lean() : null,
+    booking.type === 'hotel' && booking.property ? Property.findById(booking.property).select('checkInTime checkOutTime geo contact cancellationPolicy').lean() : null,
   ]);
-  const ctx = bookingContext(booking, { guestName: user?.name, support: await supportContact(), checkInTime: property?.checkInTime });
+  const ctx = bookingContext(booking, { guestName: user?.name, support: await supportContact(), checkInTime: property?.checkInTime, property });
   const record = vendor ? await Booking.findById(booking._id).select('+financials').lean() : null;
   // only the hotel's copy knows commission, and only for the two messages that state it
   const own = ['booking.confirmed', 'booking.completed'].includes(event) ? vendorMoney(record?.financials, booking.pricing?.totalAmount) : {};

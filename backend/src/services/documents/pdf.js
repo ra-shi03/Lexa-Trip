@@ -91,15 +91,17 @@ export async function renderPdf(content, { version }) {
 
 const GREEN = '#15803D';
 const GREEN_BG = '#E8F5EC';
-const GREY_BG = '#F4F5F7';
+const GREY_BG = '#F7F7F8';
 const FADE = '#8A92A3';
+const RED = '#B91C3B';
+const TEAL = '#4F9A94';
 
 /**
- * The guest voucher: page 1 the booking, page 2 the policies, each with the support / app footer.
- * Drawn at fixed positions on A4 (595 x 842) — the content is short by design, so nothing flows over.
+ * The stay voucher (guest or hotel copy). Content flows down A4 pages: each page has the header on top and the
+ * support footer at the bottom, and a block that does not fit moves to the next page.
  */
 async function renderVoucher(c, image) {
-  const doc = new PDFDocument({ size: 'A4', margin: 0, info: { Title: c.title } });
+  const doc = new PDFDocument({ size: 'A4', margin: 0, bufferPages: false, info: { Title: c.title } });
   const chunks = [];
   const done = new Promise((resolve, reject) => {
     doc.on('data', (d) => chunks.push(d));
@@ -109,110 +111,225 @@ async function renderVoucher(c, image) {
   const L = 46;
   const R = 549;
   const W = R - L;
-  const text = (t, x, y, { font = 'Helvetica', size = 9, color = NAVY, ...opts } = {}) => {
-    doc.font(font).fontSize(size).fillColor(color).text(safe(t), x, y, opts);
+  const BOTTOM = 728;
+  let y = 0;
+  const text = (t, x, ty, { font = 'Helvetica', size = 9, color = NAVY, ...opts } = {}) => {
+    doc.font(font).fontSize(size).fillColor(color).text(safe(t), x, ty, opts);
   };
-  const rule = (y, color = NAVY, w = 0.8) => doc.moveTo(L, y).lineTo(R, y).lineWidth(w).strokeColor(color).stroke();
+  const heightOf = (t, width, size = 9, font = 'Helvetica', lineGap = 0) => {
+    doc.font(font).fontSize(size);
+    return doc.heightOfString(safe(t), { width, lineGap });
+  };
+  const rule = (ry, color = LINE, w = 0.6) => doc.moveTo(L, ry).lineTo(R, ry).lineWidth(w).strokeColor(color).stroke();
+  const star = (cx, cy, r, fill) => {
+    const pts = [];
+    for (let i = 0; i < 10; i += 1) {
+      const rad = (Math.PI / 5) * i - Math.PI / 2;
+      const rr = i % 2 ? r * 0.42 : r;
+      pts.push([cx + rr * Math.cos(rad), cy + rr * Math.sin(rad)]);
+    }
+    doc.moveTo(...pts[0]);
+    pts.slice(1).forEach((pt) => doc.lineTo(...pt));
+    doc.closePath().fillColor(fill).fill();
+  };
 
-  const header = (title, subtitle) => {
-    doc.rect(24, 24, 547, 794).lineWidth(0.8).strokeColor(NAVY).stroke();
-    if (image) doc.image(image, L, 40, { fit: [130, 60] });
-    else text(c.brandName, L, 58, { font: 'Helvetica-Bold', size: 18, color: ORANGE });
-    text(title, L, 52, { font: 'Helvetica-Bold', size: 19, align: 'center', width: W });
-    text(subtitle, L, 76, { font: 'Helvetica-Bold', size: 7, color: ORANGE, align: 'center', width: W });
-    text(`ID: ${c.code}`, L, 56, { font: 'Helvetica-Bold', size: 8, color: MUTED, align: 'right', width: W });
-    text(`Booked: ${c.bookedOn}`, L, 72, { font: 'Helvetica-Bold', size: 8, color: MUTED, align: 'right', width: W });
-    rule(112);
+  const header = () => {
+    if (image) doc.image(image, L, 34, { fit: [120, 46] });
+    else text(c.brandName, L, 46, { font: 'Helvetica-Bold', size: 18, color: ORANGE });
+    text(c.title, L, 48, { font: 'Helvetica-Bold', size: 15, align: 'center', width: W });
+    text(`Booking Id: `, L, 36, { size: 8.5, color: MUTED, align: 'right', width: W - 84 });
+    text(c.code, R - 84, 36, { font: 'Helvetica-Bold', size: 8.5, align: 'right', width: 84 });
+    let hy = 50;
+    if (c.reference) {
+      text('Hotel Confirmation Number: ', L, hy, { size: 8.5, color: MUTED, align: 'right', width: W - 84 });
+      text(c.reference, R - 84, hy, { font: 'Helvetica-Bold', size: 8.5, align: 'right', width: 84 });
+      hy += 14;
+    }
+    text(`(Booked on ${c.bookedOn})`, L, hy, { size: 8.5, color: FADE, align: 'right', width: W });
+    y = 100;
   };
 
   const footer = () => {
-    doc.moveTo(L, 740).lineTo(R, 740).lineWidth(0.6).strokeColor(LINE).stroke();
-    text('FOR ANY SUPPORT', L, 752, { font: 'Helvetica-Bold', size: 8, color: ORANGE });
-    text([c.support.email, c.support.phone].filter(Boolean).join('   '), L, 768, { font: 'Helvetica-Bold', size: 9.5 });
-    doc.roundedRect(L, 786, 240, 18, 4).fillColor('#FFF3E8').fill();
-    text(c.support.website, L + 10, 791, { font: 'Helvetica-Bold', size: 9, color: ORANGE });
-    text('AVAILABLE ON', 400, 752, { font: 'Helvetica-Bold', size: 7, color: MUTED });
-    ['Google Play', 'App Store'].forEach((name, i) => {
-      const y = 766 + i * 25;
-      doc.roundedRect(400, y, 106, 20, 5).fillColor(NAVY).fill();
-      text(name, 400, y + 6, { font: 'Helvetica-Bold', size: 8.5, color: '#FFFFFF', align: 'center', width: 106 });
-    });
+    rule(746);
+    text('FOR ANY SUPPORT', L, 756, { font: 'Helvetica-Bold', size: 8, color: ORANGE });
+    text([c.support.email, c.support.phone].filter(Boolean).join('   '), L, 770, { font: 'Helvetica-Bold', size: 9.5 });
+    text(c.support.website, L, 788, { font: 'Helvetica-Bold', size: 9, color: ORANGE });
+    if (c.seller) text(c.seller, L, 804, { size: 6.5, color: FADE, width: W });
   };
 
-  // ── page 1 ──
-  header(c.title, c.subtitle);
-  text(c.property, L, 130, { font: 'Helvetica-Bold', size: 15, width: 380 });
-  const nameH = doc.heightOfString(safe(c.property), { width: 380 });
-  text(c.location, L, 130 + nameH + 4, { size: 9, color: MUTED, width: 380 });
-  text(`Booking reference: ${c.code}`, L, 130 + nameH + 22, { font: 'Helvetica-Bold', size: 9, color: ORANGE });
-  const tone = c.status === 'CANCELLED' ? '#DC2626' : GREEN;
+  const page = () => { footer(); doc.addPage({ size: 'A4', margin: 0 }); header(); };
+  const ensure = (h) => { if (y + h > BOTTOM) page(); };
+  const section = (heading) => { ensure(44); y += 10; text(heading, L, y, { font: 'Helvetica-Bold', size: 13 }); y += 24; };
+  const bullets = (lines, { x = L + 12, size = 8.5, color = '#5B6478' } = {}) => {
+    for (const line of lines) {
+      const h = heightOf(line, W - (x - L) - 14, size);
+      ensure(h + 7);
+      doc.circle(x - 6, y + 4, 1.2).fillColor(FADE).fill();
+      text(line, x, y, { size, color, width: W - (x - L) - 14 });
+      y += h + 5;
+    }
+  };
+
+  header();
+  const tone = c.status === 'CANCELLED' ? RED : GREEN;
+
+  // ── property card ──
+  const cardTop = y;
+  const nameW = 340;
+  const nameH = heightOf(c.property, nameW, 15);
+  const addrH = c.address ? heightOf(c.address, 380, 8.5) : 0;
+  const contacts = [c.phone && ['Phone', c.phone], c.email && ['Email', c.email]].filter(Boolean);
+  const cardH = 20 + nameH + (c.stars ? 22 : 8) + addrH + 8 + contacts.length * 14 + 14;
+  doc.roundedRect(L, cardTop, W, cardH, 6).lineWidth(0.8).strokeColor(LINE).stroke();
+  let cy = cardTop + 16;
+  text(c.property, L + 16, cy, { font: 'Helvetica-Bold', size: 15, width: nameW });
+  cy += nameH + 6;
+  if (c.stars) {
+    for (let i = 0; i < 5; i += 1) star(L + 22 + i * 14, cy + 6, 6, i < c.stars ? NAVY : '#DADDE3');
+    cy += 22;
+  } else cy += 4;
+  if (c.address) { text(c.address, L + 16, cy, { size: 8.5, color: MUTED, width: 380 }); cy += addrH + 8; }
+  for (const [k, v] of contacts) { text(`${k}: `, L + 16, cy, { size: 8.5, color: MUTED, continued: true }); text(v, { font: 'Helvetica-Bold', size: 8.5, color: NAVY, continued: false }); cy += 14; }
+  // stamp
   doc.save();
-  doc.rotate(-12, { origin: [490, 165] });
-  doc.circle(490, 165, 44).lineWidth(3).strokeColor(tone).stroke();
-  text(c.status, 446, 160, { font: 'Helvetica-Bold', size: c.status === 'CANCELLED' ? 10 : 11, color: tone, align: 'center', width: 88 });
+  doc.rotate(-10, { origin: [R - 62, cardTop + 52] });
+  doc.circle(R - 62, cardTop + 52, 38).lineWidth(2.4).strokeColor(tone).stroke();
+  text(c.status, R - 100, cardTop + 47, { font: 'Helvetica-Bold', size: c.status === 'CANCELLED' ? 9 : 10, color: tone, align: 'center', width: 76 });
   doc.restore();
-  rule(222);
+  y = cardTop + cardH;
 
-  doc.roundedRect(L, 234, W, 38, 8).fillColor(c.status === 'CANCELLED' ? '#FDECEC' : GREEN_BG).fill();
-  doc.circle(L + 22, 253, 9).fillColor(tone).fill();
-  if (c.status === 'CANCELLED') doc.moveTo(L + 18, 249).lineTo(L + 26, 257).moveTo(L + 26, 249).lineTo(L + 18, 257).lineWidth(1.8).strokeColor('#FFFFFF').stroke();
-  else doc.moveTo(L + 17.5, 253).lineTo(L + 21, 256.5).lineTo(L + 27, 249.5).lineWidth(1.8).strokeColor('#FFFFFF').stroke();
-  text(`BOOKING STATUS: ${c.status}`, L + 42, 247, { font: 'Helvetica-Bold', size: 11, color: tone });
+  // ── stay / guests / room block ──
+  const colX = L + 150;
+  const sepBlock = (label, draw, h) => {
+    ensure(h + 8);
+    rule(y);
+    text(label, L + 16, y + 12, { font: 'Helvetica-Bold', size: 10.5, width: 130 });
+    draw(y + 12);
+    y += h;
+  };
+  sepBlock(c.stay.nights, (by) => {
+    text('Check-in', colX, by, { font: 'Helvetica-Bold', size: 8.5, color: MUTED });
+    text(c.stay.checkIn.date, colX, by + 14, { font: 'Helvetica-Bold', size: 11 });
+    text(c.stay.checkIn.time, colX, by + 30, { size: 8.5, color: MUTED });
+    text('Check-out', colX + 170, by, { font: 'Helvetica-Bold', size: 8.5, color: MUTED });
+    text(c.stay.checkOut.date, colX + 170, by + 14, { font: 'Helvetica-Bold', size: 11 });
+    text(c.stay.checkOut.time, colX + 170, by + 30, { size: 8.5, color: MUTED });
+  }, 64);
+  const gh = 36 + (c.guest.requests ? heightOf(`Special request: ${c.guest.requests}`, 330, 8.5) + 6 : 0) + 14;
+  sepBlock(c.guest.count, (by) => {
+    text(c.guest.name, colX, by, { font: 'Helvetica-Bold', size: 10.5, width: 330 });
+    text(`${c.guest.people}`, colX, by + 15, { size: 8.5, color: MUTED });
+    text(c.guest.contact, colX, by + 29, { size: 8.5, color: MUTED, width: 330 });
+    if (c.guest.requests) text(`Special request: ${c.guest.requests}`, colX, by + 45, { size: 8.5, color: MUTED, width: 330 });
+  }, Math.max(gh + 10, 66));
+  const incH = c.room.inclusions.reduce((n, l) => n + heightOf(l, 320, 8.5) + 5, 0);
+  sepBlock(c.room.count, (by) => {
+    text(c.room.name, colX, by, { font: 'Helvetica-Bold', size: 11, width: 340 });
+    let ry = by + 17;
+    if (c.room.meal) { text(`Meal plan: ${c.room.meal}`, colX, ry, { size: 8.5, color: MUTED }); ry += 13; }
+    text(c.room.people, colX, ry, { size: 8.5, color: MUTED });
+    ry += 17;
+    for (const line of c.room.inclusions) {
+      doc.circle(colX + 4, ry + 4, 1.2).fillColor(FADE).fill();
+      text(line, colX + 14, ry, { size: 8.5, color: '#5B6478', width: 320 });
+      ry += heightOf(line, 320, 8.5) + 5;
+    }
+  }, 40 + (c.room.meal ? 13 : 0) + incH + 14);
+  sepBlock(c.paid.label, (by) => {
+    text(c.paid.total, colX, by, { font: 'Helvetica-Bold', size: 13 });
+    if (c.paid.saved) {
+      const sw = doc.font('Helvetica-Bold').fontSize(8.5).widthOfString(c.paid.saved) + 16;
+      doc.roundedRect(colX + 100, by - 1, sw, 17, 8).fillColor(GREEN_BG).fill();
+      text(c.paid.saved, colX + 108, by + 3.5, { font: 'Helvetica-Bold', size: 8.5, color: GREEN });
+    }
+    text(c.paid.note, colX, by + 20, { size: 8.5, color: MUTED, width: 330 });
+  }, 58);
+  // cancellation banner
+  ensure(34);
+  rule(y);
+  doc.rect(L, y, W, 28).fillColor(c.cancellation.free ? GREEN_BG : GREY_BG).fill();
+  text(c.cancellation.line, L + 14, y + 9, { font: 'Helvetica-Bold', size: 9, color: c.cancellation.free ? GREEN : NAVY, width: W - 28 });
+  y += 28;
 
-  doc.rect(L, 272, W, 74).fillColor(GREY_BG).fill();
-  const colW = W / 4;
-  c.stayGrid.forEach((g, i) => {
-    const x = L + i * colW + 14;
-    if (i) doc.moveTo(L + i * colW, 284).lineTo(L + i * colW, 336).lineWidth(0.6).strokeColor('#D5D8DF').stroke();
-    text(g.title, x, 286, { font: 'Helvetica-Bold', size: 7, color: FADE });
-    text(g.value, x, 302, { font: 'Helvetica-Bold', size: 10, width: colW - 18 });
-    text(g.sub, x, 320, { size: 7.5, color: FADE, width: colW - 18 });
-  });
+  section('Important information');
+  bullets(c.important);
 
-  rule(356, '#D5D8DF', 0.6);
-  doc.moveTo(L + W / 2, 356).lineTo(L + W / 2, 460).lineWidth(0.6).strokeColor('#D5D8DF').stroke();
-  const mid = L + W / 2 + 16;
-  text('GUEST', L + 14, 372, { font: 'Helvetica-Bold', size: 7, color: FADE });
-  text(c.guest.name, L + 14, 388, { font: 'Helvetica-Bold', size: 11, width: W / 2 - 30 });
-  text(c.guest.detail, L + 14, 406, { size: 8.5, color: MUTED });
-  text('GUEST CONTACT', L + 14, 428, { font: 'Helvetica-Bold', size: 7, color: FADE });
-  text(c.guest.contact, L + 14, 442, { size: 8.5, color: MUTED, width: W / 2 - 30 });
-  text('ROOM', mid, 372, { font: 'Helvetica-Bold', size: 7, color: FADE });
-  text(c.room.name, mid, 388, { font: 'Helvetica-Bold', size: 11, width: W / 2 - 30 });
-  text(c.room.detail, mid, 406, { size: 8.5, color: MUTED });
-  if (c.room.meal) {
-    text('MEAL PLAN', mid, 428, { font: 'Helvetica-Bold', size: 7, color: FADE });
-    text(c.room.meal, mid, 442, { font: 'Helvetica-Bold', size: 8.5, color: ORANGE, width: W / 2 - 30 });
+  // ── cancellation timeline ──
+  section('Cancellation Policy');
+  const cl = heightOf(c.cancellation.line, W, 9);
+  ensure(cl + 60);
+  text(c.cancellation.line, L, y, { size: 9, color: '#5B6478', width: W });
+  y += cl + 12;
+  if (c.cancellation.free && c.cancellation.until) {
+    const barW = 380;
+    doc.roundedRect(L, y, barW, 16, 8).fillColor('#EEF0F3').fill();
+    doc.roundedRect(L, y, barW * 0.62, 16, 8).fillColor(TEAL).fill();
+    text(`Free Cancellation before ${c.cancellation.until.short}, ${c.cancellation.until.time}`, L + 12, y + 4.5, { font: 'Helvetica-Bold', size: 7.5, color: '#FFFFFF' });
+    text('Now', L, y + 22, { font: 'Helvetica-Bold', size: 8 });
+    text(c.cancellation.until.short, L + barW * 0.62 - 20, y + 22, { font: 'Helvetica-Bold', size: 8 });
+    text('Check-in', L + barW - 38, y + 22, { font: 'Helvetica-Bold', size: 8 });
+    y += 40;
   }
-  rule(460, NAVY, 0.8);
 
-  text('PAYMENT DETAILS', L + 14, 476, { font: 'Helvetica-Bold', size: 7, color: FADE });
-  text(c.payment.totalLabel, L + 14, 494, { size: 8.5, color: MUTED });
-  text(c.payment.total, L + 14, 509, { font: 'Helvetica-Bold', size: 13 });
-  text('Payment status', 300, 494, { size: 8.5, color: MUTED });
-  text(c.payment.arrangement, 300, 511, { font: 'Helvetica-Bold', size: 9, width: R - 300 });
-  text(c.payment.note, L + 14, 534, { size: 7.5, color: FADE });
-  rule(556, NAVY, 0.8);
-
-  text('INCLUSIONS', L + 14, 572, { font: 'Helvetica-Bold', size: 7, color: FADE });
-  let y = 592;
-  for (const line of c.inclusions) {
-    doc.circle(L + 17, y + 4, 2).fillColor(ORANGE).fill();
-    text(line, L + 28, y, { size: 8.5, width: W - 40 });
-    y += doc.heightOfString(safe(line), { width: W - 40 }) + 7;
+  // ── price break-up ──
+  const rowsH = c.breakup.length * 22 + 66;
+  ensure(rowsH + 30);
+  y += 10;
+  doc.rect(L, y, W, rowsH).fillColor(GREY_BG).fill();
+  text('Booking Price Break-up', L + 16, y + 14, { font: 'Helvetica-Bold', size: 12 });
+  let py = y + 40;
+  for (const [label, value, kind] of c.breakup) {
+    text(label, L + 16, py, { size: 9, color: '#5B6478', width: 320 });
+    text(value, L + 16, py, { font: 'Helvetica-Bold', size: 9, color: kind === 'neg' ? RED : NAVY, align: 'right', width: W - 32 });
+    py += 22;
   }
-  footer();
+  rule(py - 4, '#D5D8DF', 0.8);
+  text('TOTAL', L + 16, py + 6, { font: 'Helvetica-Bold', size: 11 });
+  text(c.total, L + 16, py + 6, { font: 'Helvetica-Bold', size: 11, align: 'right', width: W - 32 });
+  y += rowsH + 6;
 
-  // ── page 2 ──
-  doc.addPage({ size: 'A4', margin: 0 });
-  header('Guest Policies', 'IMPORTANT INFORMATION FOR YOUR STAY');
-  y = 134;
+  // ── hotel's own earnings ──
+  if (c.earnings?.length) {
+    section('Your earnings');
+    for (const [label, value, bold] of c.earnings) {
+      ensure(20);
+      text(label, L + 16, y, { font: bold ? 'Helvetica-Bold' : 'Helvetica', size: 9, color: bold ? NAVY : '#5B6478', width: 320 });
+      text(value, L + 16, y, { font: 'Helvetica-Bold', size: 9, align: 'right', width: W - 32 });
+      y += 20;
+    }
+  }
+
+  // ── amenities ──
+  if (c.amenities.length) {
+    section('Hotel Amenities');
+    for (const [heading, items] of c.amenities) {
+      const h = heightOf(items, W - 32, 8.5);
+      ensure(h + 30);
+      text(heading, L + 16, y, { font: 'Helvetica-Bold', size: 9.5 });
+      text(items, L + 16, y + 14, { size: 8.5, color: '#5B6478', width: W - 32 });
+      y += h + 28;
+    }
+  }
+
+  // ── rules and policies ──
+  section('Rules and policies');
+  for (const [heading, lines] of c.ruleGroups) {
+    ensure(40);
+    text(heading, L + 4, y, { font: 'Helvetica-Bold', size: 9.5 });
+    y += 16;
+    bullets(lines);
+    y += 6;
+  }
   for (const [heading, body] of c.policies) {
-    text(heading.toUpperCase(), L + 14, y, { font: 'Helvetica-Bold', size: 8, color: ORANGE });
-    text(body, L + 14, y + 15, { size: 8.5, width: W - 28, lineGap: 2 });
-    y += 15 + doc.heightOfString(safe(body), { width: W - 28, lineGap: 2 }) + 14;
-    rule(y - 6, LINE, 0.6);
-    y += 8;
+    const h = heightOf(body, W - 8, 8.5, 'Helvetica', 2);
+    ensure(h + 34);
+    text(heading, L + 4, y, { font: 'Helvetica-Bold', size: 9.5 });
+    text(body, L + 4, y + 15, { size: 8.5, color: '#5B6478', width: W - 8, lineGap: 2 });
+    y += h + 30;
+  }
+  if (c.notes?.length) {
+    ensure(30);
+    for (const n of c.notes) { text(n, L, y, { size: 8, color: FADE, width: W }); y += 14; }
   }
   footer();
   doc.end();

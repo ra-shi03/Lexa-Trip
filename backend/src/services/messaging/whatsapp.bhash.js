@@ -95,10 +95,21 @@ async function codeFor(name) {
 
 export async function send({ to, payload }) {
   let { templateCode } = payload;
+  let { values } = payload;
   try {
     templateCode ||= await codeFor(payload.templateName);
   } catch (e) {
-    throw new SendError(e.message, e.kind === 'permanent' ? 'permanent' : 'retry'); // the message itself was not sent
+    // a newer wording that WhatsApp has not approved yet: send the older approved one instead
+    if (payload.legacy && e.kind === 'permanent') {
+      try {
+        templateCode = await codeFor(payload.legacy.templateName);
+        values = payload.legacy.values;
+      } catch (again) {
+        throw new SendError(again.message, again.kind === 'permanent' ? 'permanent' : 'retry');
+      }
+    } else {
+      throw new SendError(e.message, e.kind === 'permanent' ? 'permanent' : 'retry'); // the message itself was not sent
+    }
   }
   const r = await authed('/customer/api/v1/campaign/sendMessage', {
     method: 'POST',
@@ -106,7 +117,7 @@ export async function send({ to, payload }) {
       businessCode: cfg().businessCode,
       templateCode,
       mobileNumbers: to.replace(/^\+/, ''),
-      values: (payload.values || []).map((value, i) => ({ variable: String(i + 1), value: String(value) })),
+      values: (values || []).map((value, i) => ({ variable: String(i + 1), value: String(value) })),
       ...(payload.document ? { header: { type: 'DOCUMENT', value: payload.document } } : {}),
     }),
   });
