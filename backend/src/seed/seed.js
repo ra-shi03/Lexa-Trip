@@ -19,7 +19,7 @@ import Property from '../models/Property.js';
 import RoomType from '../models/RoomType.js';
 import { PricingRule } from '../models/Inventory.js';
 import { State, City } from '../models/Location.js';
-import { Category, Amenity, Coupon, Banner, Page, Faq } from '../models/Catalog.js';
+import { Category, Amenity, Coupon, Page, Faq } from '../models/Catalog.js';
 import { Review } from '../models/Misc.js';
 import HotelCategory from '../models/seo/HotelCategory.js';
 import SeoHotel from '../models/seo/SeoHotel.js';
@@ -277,11 +277,6 @@ async function run() {
     { code: 'LEXA10', title: '10% off stays', description: 'Get 10% off on hotels & villas (max ₹1,500).', discountType: 'percent', value: 10, maxDiscount: 1500, minAmount: 2000, services: ['hotel'], perUserLimit: 3 },
     { code: 'FIRSTTRIP', title: '₹500 off your first trip', description: 'Flat ₹500 off on bookings above ₹3,000.', discountType: 'flat', value: 500, minAmount: 3000, services: ['hotel', 'bus', 'flight'], perUserLimit: 1 },
     { code: 'BUS100', title: '₹100 off bus tickets', description: 'Flat ₹100 off on bus bookings above ₹800.', discountType: 'flat', value: 100, minAmount: 800, services: ['bus'] },
-  ]);
-  await Banner.insertMany([
-    { title: 'Monsoon in the Lake City', subtitle: 'Up to 25% off Udaipur stays', image: IMG.udaipur, link: '/search?city=Udaipur', ctaLabel: 'Explore Udaipur', placement: 'home_offers', sortOrder: 1 },
-    { title: 'Beach villas for the gang', subtitle: 'Private pools in North Goa', image: IMG.goa, link: '/search?city=Goa&category=villas', ctaLabel: 'View villas', placement: 'home_offers', sortOrder: 2 },
-    { title: 'Mountains are calling', subtitle: 'Cosy homestays in Manali', image: IMG.manali, link: '/search?city=Manali', ctaLabel: 'Find stays', placement: 'home_offers', sortOrder: 3 },
   ]);
   await seedSitePages();
 

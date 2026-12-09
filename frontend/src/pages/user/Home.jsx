@@ -1,4 +1,3 @@
-import { linkOn } from '../../lib/quickServices';
 import { useEffect, useRef } from 'react';
 import { Link } from 'react-router';
 import { Sparkles, ShieldCheck, BadgePercent, Headphones, ArrowRight, Copy, BedDouble, Bus, Plane, Search, CalendarCheck, Luggage, Smartphone, ChevronsDown } from 'lucide-react';
@@ -101,17 +100,10 @@ export default function Home() {
         </Link>
       </Container>
     ),
-    offers: (data?.offerBanners?.length > 0 || (feature('coupons') && data?.offers?.length > 0)) && (
+    offers: (feature('coupons') && data?.offers?.length > 0) && (
       <Container className="pt-12">
         <SectionHead title="Deals for you" link={feature('coupons') ? '/offers' : undefined} />
         <div className="no-scrollbar -mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
-          {data.offerBanners?.filter((b) => linkOn(b.link || '/search', feature)).map((b) => (
-            <Link key={b._id} to={b.link || '/search'} className="hover-lift group relative h-48 w-[300px] flex-none snap-start overflow-hidden rounded-brand-lg sm:w-[360px]">
-              <Img src={b.image} alt={b.title} className="absolute inset-0 h-full w-full transition duration-700 group-hover:scale-110" />
-              <div className="absolute inset-0 bg-gradient-to-t from-secondary/90 via-secondary/30 to-transparent" />
-              <div className="absolute bottom-0 p-5 text-white"><p className="text-lg font-extrabold leading-tight">{b.title}</p><p className="text-sm text-white/80">{b.subtitle}</p></div>
-            </Link>
-          ))}
           {feature('coupons') && data.offers?.map((o) => (
             <div key={o._id} className="flex w-[260px] flex-none snap-start flex-col justify-between rounded-brand-lg border border-dashed border-primary/50 bg-primary-soft/50 p-5">
               <div><p className="font-extrabold text-secondary">{o.title}</p><p className="mt-1 text-xs text-muted line-clamp-2">{o.description}</p></div>

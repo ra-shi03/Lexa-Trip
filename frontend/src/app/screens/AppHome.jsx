@@ -10,7 +10,7 @@ import { useSettings } from '@/context/SettingsContext';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { money, platformHour } from '@/lib/format';
-import { visibleServices, linkOn } from '@/lib/quickServices';
+import { visibleServices } from '@/lib/quickServices';
 import { dealEnds } from '@/lib/deals';
 import { QuickServicesSkeleton, PropertyCardSkeleton } from '../Skeletons';
 import { ReviewPrompt } from '@/components/stay/ReviewPrompt';
@@ -57,10 +57,10 @@ export default function AppHome() {
   const hour = platformHour();
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
-  // Offers: today's deal stays (admin offer banners when no deal is live) alternate with coupons in ONE carousel
+  // Offers: vendor deal stays (only while live) alternate with admin coupons in ONE carousel; nothing else is shown
   const offerCards = useMemo(() => {
     const stays = (feature('hotels') ? data?.dealStays || [] : []).map((p) => ({ kind: 'deal', id: `d${p._id}`, p }));
-    const lead = stays.length ? stays : (data?.offerBanners || []).filter((b) => linkOn(b.link || '/search', feature)).map((b) => ({ kind: 'banner', id: `b${b._id}`, b }));
+    const lead = stays;
     const coupons = feature('coupons') ? (data?.offers || []).map((o) => ({ kind: 'coupon', id: `c${o._id}`, o })) : [];
     const out = [];
     for (let i = 0; i < Math.max(lead.length, coupons.length); i += 1) { if (lead[i]) out.push(lead[i]); if (coupons[i]) out.push(coupons[i]); }
@@ -219,12 +219,6 @@ export default function AppHome() {
                   <p className="truncate text-xs text-white/80">{[c.p.city?.name, dealEnds(c.p.deal)].filter(Boolean).join(' · ')}</p>
                   <p className="mt-1 text-sm">{c.p.nightlyOriginal && <s className="mr-1.5 text-white/60">{money(c.p.nightlyOriginal)}</s>}<b>{money(c.p.nightlyFrom)}</b><span className="text-white/80"> / night</span></p>
                 </div>
-              </Link>
-            ) : c.kind === 'banner' ? (
-              <Link key={c.id} aria-hidden={c.dup || undefined} tabIndex={c.dup ? -1 : undefined} to={c.b.link || '/search'} className="hover-lift group relative block h-40 w-[280px] overflow-hidden rounded-brand-lg">
-                <Img src={c.b.image} alt={c.b.title} className="absolute inset-0 h-full w-full transition duration-700 group-hover:scale-110" />
-                <div className="absolute inset-0 bg-gradient-to-t from-secondary/90 via-secondary/20 to-transparent" />
-                <div className="absolute bottom-0 p-4 text-white"><p className="font-extrabold leading-tight">{c.b.title}</p><p className="text-xs text-white/80">{c.b.subtitle}</p></div>
               </Link>
             ) : (
               <button key={c.id} aria-hidden={c.dup || undefined} tabIndex={c.dup ? -1 : undefined} onClick={() => { navigator.clipboard?.writeText(c.o.code); toast.success(`Code ${c.o.code} copied`); }} className="flex h-40 w-[230px] flex-col justify-between rounded-brand-lg border border-dashed border-primary/60 bg-primary-soft/50 p-4 text-left transition active:scale-[.98]">
