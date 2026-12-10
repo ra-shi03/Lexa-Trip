@@ -46,7 +46,7 @@ export async function settings(_req, res) {
 // vendor deal publishes a change (live.service); the short TTL covers everything else (e.g. rooms selling out).
 const HOME_TTL = 30_000;
 let homeCache = null;
-onLive(() => { homeCache = null; });
+onLive((e) => { if (e.topic !== 'booking') homeCache = null; }); // booking writes are frequent and change nothing on the home page
 
 export async function home(_req, res) {
   if (!homeCache || Date.now() - homeCache.at > HOME_TTL) {

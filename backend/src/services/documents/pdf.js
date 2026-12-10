@@ -154,6 +154,68 @@ async function renderVoucher(c, image) {
     storeButton(400, 790, 'apple');
   };
 
+  if (c.variant === 'invoice') {
+    header(c.title, c.subtitle);
+    const half = W / 2 - 30;
+    const party = (label, who, x) => {
+      text(label, x, 130, { font: 'Helvetica-Bold', size: 7, color: FADE });
+      text(who.name, x, 146, { font: 'Helvetica-Bold', size: 11, width: half });
+      let py = 146 + doc.heightOfString(safe(who.name), { width: half }) + 5;
+      for (const [k, v] of who.lines) {
+        const line = `${k}: ${v}`;
+        text(line, x, py, { size: 8.5, color: MUTED, width: half });
+        py += doc.heightOfString(safe(line), { width: half }) + 4;
+      }
+      return py;
+    };
+    const mid = L + W / 2 + 16;
+    let y = Math.max(party('BILLED BY', c.billedBy, L + 14), party('BILLED TO', c.billedTo, mid)) + 10;
+    doc.moveTo(L + W / 2, 124).lineTo(L + W / 2, y - 8).lineWidth(0.6).strokeColor('#D5D8DF').stroke();
+    rule(y);
+
+    text(c.property, L + 14, y + 16, { font: 'Helvetica-Bold', size: 13, width: W - 28 });
+    y += 16 + doc.heightOfString(safe(c.property), { width: W - 28 }) + 4;
+    text(c.room, L + 14, y, { size: 9, color: MUTED, width: W - 28 });
+    y += 22;
+    doc.rect(L, y, W, 58).fillColor(GREY_BG).fill();
+    c.stayGrid.forEach((g, i) => {
+      const x = L + i * (W / 4) + 14;
+      if (i) doc.moveTo(L + i * (W / 4), y + 10).lineTo(L + i * (W / 4), y + 48).lineWidth(0.6).strokeColor('#D5D8DF').stroke();
+      text(g.title, x, y + 13, { font: 'Helvetica-Bold', size: 7, color: FADE });
+      text(g.value, x, y + 27, { font: 'Helvetica-Bold', size: 10, width: W / 4 - 18 });
+      text(g.sub, x, y + 43, { size: 7.5, color: FADE });
+    });
+    y += 78;
+
+    text('PAYMENT DETAILS', L + 14, y, { font: 'Helvetica-Bold', size: 7, color: FADE });
+    y += 20;
+    for (const [label, value, bold] of c.charges) {
+      if (bold) { rule(y - 4, LINE, 0.8); y += 6; }
+      text(label, L + 14, y, { font: bold ? 'Helvetica-Bold' : 'Helvetica', size: bold ? 12 : 9, color: bold ? NAVY : MUTED });
+      text(value, L + 14, y, { font: 'Helvetica-Bold', size: bold ? 12 : 9, align: 'right', width: W - 28 });
+      y += bold ? 24 : 18;
+    }
+    text('Payment status', L + 14, y, { size: 9, color: MUTED });
+    text(c.payment, L + 14, y, { font: 'Helvetica-Bold', size: 9, color: GREEN, align: 'right', width: W - 28 });
+    y += 22;
+    rule(y);
+    y += 14;
+    if (c.cancellation.length) {
+      text('CANCELLATION', L + 14, y, { font: 'Helvetica-Bold', size: 7, color: '#DC2626' });
+      y += 16;
+      for (const [label, value] of c.cancellation) {
+        text(label, L + 14, y, { size: 9, color: MUTED });
+        text(value, L + 14, y, { font: 'Helvetica-Bold', size: 9, align: 'right', width: W - 28 });
+        y += 18;
+      }
+      y += 6;
+    }
+    text(c.note, L + 14, y, { size: 7.5, color: FADE, width: W - 28 });
+    footer();
+    doc.end();
+    return done;
+  }
+
   // ── page 1 ──
   header(c.title, c.subtitle);
   text(c.property, L, 130, { font: 'Helvetica-Bold', size: 15, width: 380 });

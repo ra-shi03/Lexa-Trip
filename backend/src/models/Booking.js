@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { BOOKING_STATUS, BOOKING_TYPES, PAYMENT_STATUS } from '../constants/enums.js';
+import { publish } from '../services/live.service.js';
 
 const passengerSchema = new mongoose.Schema(
   {
@@ -120,5 +121,13 @@ bookingSchema.methods.pushStatus = function pushStatus(status, by = 'system', no
   this.status = status;
   this.statusHistory.push({ status, by, note });
 };
+
+// Open booking lists (vendor, admin, guest) re-fetch by themselves: every write says "a booking changed".
+// The event carries no booking data; each screen re-reads through its own permission-checked API.
+const changed = () => publish('booking');
+bookingSchema.post('save', changed);
+bookingSchema.post(['updateOne', 'updateMany', 'findOneAndUpdate'], (result) => {
+  if (result && (result.modifiedCount === undefined || result.modifiedCount > 0)) changed();
+});
 
 export default mongoose.model('Booking', bookingSchema);

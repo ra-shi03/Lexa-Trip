@@ -102,21 +102,7 @@ export function documentContent(kind, b, { brand, company }) {
   const seller = sellerLine(company) || brand.appName;
   const common = { brandName: brand.appName, logoUrl: brand.logoUrl, cancelled, support, seller };
 
-  if (kind === 'invoice') {
-    return {
-      ...common,
-      title: 'Booking Invoice',
-      meta,
-      sections: [
-        { heading: 'Billed by', rows: [['Name', company.name || brand.appName, true], ['Address', [company.address, company.state, company.pincode].filter(Boolean).join(', ')], ['GSTIN', company.gstin], ['CIN', company.cin]] },
-        { heading: 'Billed to', rows: [['Name', b.primaryGuest?.name, true], ['Email', b.primaryGuest?.email], ['Phone', b.primaryGuest?.phone]] },
-        { heading: 'Stay', rows: [['Property', b.snapshot?.propertyName], ['Room', `${b.snapshot?.roomName} x ${b.rooms || 1}`], ['Dates', `${day(b.checkIn)} to ${day(b.checkOut)} (${b.nights} night(s))`]] },
-        { heading: 'Amount', rows: chargeRows(b) },
-        ...cancelledRows,
-      ],
-      notes: ['This is a computer-generated invoice and does not require a signature.'],
-    };
-  }
+  if (kind === 'invoice') return stayInvoice(b, { brand, company, common, cancelledRows });
   if (kind === 'vendor_voucher') {
     return {
       ...common,
@@ -140,6 +126,48 @@ const inr = (n) => `INR ${new Intl.NumberFormat('en-IN', { minimumFractionDigits
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const sentence = (t) => (/[.!?]$/.test(t) ? t : `${t}.`);
 
+/** The support details printed at the foot of the voucher and the invoice */
+function supportBlock(brand) {
+  // a bare domain is printed as www.…; a development address is never printed on a document
+  const host = String(env.siteUrl || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const website = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(host) ? `www.${host.replace(/^www\./i, '')}` : 'www.lexatrip.com';
+  return { email: brand.supportEmail || 'support@lexatrip.com', phone: brand.supportPhone, website };
+}
+
+/** The guest's invoice, drawn in the same frame as the voucher. Never reads commission or supplier figures. */
+function stayInvoice(b, { brand, company, common, cancelledRows }) {
+  const filled = (rows) => rows.filter(([, v]) => v);
+  const guests = (b.guests?.adults || 0) + (b.guests?.children || 0);
+  const vday = (d) => day(d).replace(/(\w+),\s(\d{4})/, '$1 $2');
+  return {
+    ...common,
+    layout: 'voucher',
+    variant: 'invoice',
+    title: 'Booking Invoice',
+    subtitle: 'HOTEL RESERVATION • GUEST COPY',
+    code: b.bookingCode,
+    bookedOn: formatDateTime(b.createdAt, { day: 'numeric', month: 'short', year: 'numeric' }),
+    billedBy: {
+      name: company.name || brand.appName,
+      lines: filled([['Address', [company.address, company.state, company.pincode].filter(Boolean).join(', ')], ['GSTIN', company.gstin], ['CIN', company.cin]]),
+    },
+    billedTo: { name: b.primaryGuest?.name || 'Guest', lines: filled([['Phone', b.primaryGuest?.phone], ['Email', b.primaryGuest?.email]]) },
+    property: b.snapshot?.propertyName,
+    room: `${b.snapshot?.roomName} x ${b.rooms || 1}`,
+    stayGrid: [
+      { title: 'STAY', value: plural(b.nights || 1, 'Night'), sub: plural(b.rooms || 1, 'Room') },
+      { title: 'CHECK-IN', value: vday(b.checkIn), sub: '' },
+      { title: 'CHECK-OUT', value: vday(b.checkOut), sub: '' },
+      { title: 'GUESTS', value: plural(guests, 'Guest'), sub: '' },
+    ],
+    charges: chargeRows(b),
+    payment: paymentText(b).replace(/^./, (c) => c.toUpperCase()),
+    cancellation: cancelledRows[0]?.rows || [],
+    note: 'This is a computer-generated invoice and does not require a signature.',
+    support: supportBlock(brand),
+  };
+}
+
 /** The guest's two-page voucher: the booking, then the policies. Never reads commission or supplier figures. */
 function guestVoucher(b, { brand, common }) {
   const p = b.property;
@@ -157,9 +185,6 @@ function guestVoucher(b, { brand, common }) {
   const atHotel = b.paymentMethod === 'at_property';
   const total = b.pricing?.totalAmount;
   const rules = [...(p?.houseRules || []), p?.petPolicy, p?.childPolicy].filter(Boolean).map(sentence);
-  // a bare domain is printed as www.…; a development address is never printed on a voucher
-  const host = String(env.siteUrl || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
-  const website = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(host) ? `www.${host.replace(/^www\./i, '')}` : 'www.lexatrip.com';
   const hours = p?.cancellationPolicy?.freeCancellationHours ?? 24;
   const policies = [
     ['Cancellation policy', refundable
@@ -206,6 +231,6 @@ function guestVoucher(b, { brand, common }) {
       b.specialRequests && `Special request: ${b.specialRequests}`,
     ].filter(Boolean),
     policies,
-    support: { email: brand.supportEmail || 'support@lexatrip.com', phone: brand.supportPhone, website },
+    support: supportBlock(brand),
   };
 }

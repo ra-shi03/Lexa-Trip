@@ -7,6 +7,7 @@ import cluster from 'node:cluster';
  * no page refresh. Events carry no data beyond the topic, so the stream is safe to expose publicly.
  *
  * Topics:  settings → theme, branding, features, home layout, app (quick services, onboarding)…
+ *          booking  → a booking was made or changed (booking lists re-fetch)
  *          content  → banners, categories, destinations, coupons, properties, reviews, pages…
  *
  * Fan-out: single process → in-memory; CLUSTER_WORKERS>1 → workers relay through the primary (server.js).
