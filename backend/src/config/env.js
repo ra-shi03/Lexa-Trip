@@ -61,7 +61,16 @@ function build(source) {
   serveFrontend: source.SERVE_FRONTEND === 'true',
 
   devOtp: source.DEV_OTP || '123456',
-  otpProvider: source.OTP_PROVIDER || 'console',
+  // 'console' = nothing is sent and everyone uses DEV_OTP: while USE_DEFAULT_OTP is true, or unset with no SMS key
+  otpProvider: source.USE_DEFAULT_OTP === 'true' || (source.USE_DEFAULT_OTP !== 'false' && !source.SMS_INDIA_HUB_API_KEY)
+    ? 'console' : 'smsindiahub',
+  smsindiahub: {
+    apiKey: source.SMS_INDIA_HUB_API_KEY || '',
+    senderId: source.SMS_INDIA_HUB_SENDER_ID || '',
+    templateId: source.SMS_INDIA_HUB_DLT_TEMPLATE_ID || '',
+    peId: source.SMS_INDIA_HUB_PE_ID || '',
+    message: source.SMS_INDIA_HUB_OTP_MESSAGE || '',
+  },
 
   smtp: {
     host: source.SMTP_HOST,

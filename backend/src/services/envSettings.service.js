@@ -61,7 +61,13 @@ export const ENV_GROUPS = [
     number('NOTIFY_RETENTION_DAYS', 'Keep message records (days)', 7, 3650, { current: () => env.messaging.retentionDays }),
   ] },
   { title: 'Login OTP', fields: [
-    secret('DEV_OTP', 'Default OTP', { check: match(/^\d{6}$/, 'Enter 6 digits'), hint: 'Every guest logs in with this code until an SMS provider is connected' }),
+    select('USE_DEFAULT_OTP', 'Login OTP delivery', [{ value: 'true', label: 'Default OTP for everyone (no SMS)' }, { value: 'false', label: 'Send by SMS (SMS India Hub)' }], { hint: 'Save the SMS details below before choosing SMS', current: () => String(env.otpProvider === 'console') }),
+    secret('SMS_INDIA_HUB_API_KEY', 'SMS India Hub API key'),
+    text('SMS_INDIA_HUB_SENDER_ID', 'Sender ID', { check: match(/^[A-Za-z0-9]{6}$/, 'The 6-character approved sender ID') }),
+    text('SMS_INDIA_HUB_DLT_TEMPLATE_ID', 'DLT template ID', { check: match(/^\d{10,25}$/, 'Digits only') }),
+    text('SMS_INDIA_HUB_PE_ID', 'DLT entity (PE) ID', { check: match(/^\d{10,25}$/, 'Digits only'), hint: 'Optional' }),
+    text('SMS_INDIA_HUB_OTP_MESSAGE', 'OTP message', { check: match(/##var##|\{#var#\}/, 'Paste the approved text, with ##var## where the code goes'), hint: 'Exactly as approved on DLT. The last ##var## is the code; any before it is the app name' }),
+    secret('DEV_OTP', 'Default OTP', { check: match(/^\d{6}$/, 'Enter 6 digits'), hint: 'Used only while no SMS is sent' }),
   ] },
   { title: 'Push notifications (Firebase)', fields: [
     secret('FIREBASE_SERVICE_ACCOUNT', 'Service account key (JSON)', { type: 'textarea', check: keyFile }),
