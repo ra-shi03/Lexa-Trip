@@ -23,7 +23,7 @@ export function hasDocuments(b) {
   return AFTER_CONFIRM.includes(b.status) || (b.status === 'cancelled' && b.statusHistory?.some((h) => h.status === 'confirmed'));
 }
 
-const load = (id) => Booking.findById(id).select('+financials +supplierTrail').populate({ path: 'property', select: 'name address contact checkInTime checkOutTime cancellationPolicy houseRules petPolicy childPolicy starRating amenities', populate: [{ path: 'address.state', select: 'name country' }, { path: 'amenities', select: 'name group' }] }).lean();
+const load = (id) => Booking.findById(id).select('+financials +supplierTrail').populate({ path: 'property', select: 'name address contact checkInTime checkOutTime cancellationPolicy houseRules petPolicy childPolicy', populate: { path: 'address.state', select: 'name country' } }).lean();
 
 async function write(content, version) {
   const buffer = await renderPdf(content, { version });

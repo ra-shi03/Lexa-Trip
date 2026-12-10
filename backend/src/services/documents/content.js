@@ -3,7 +3,7 @@ import { round2 } from '../../utils/helpers.js';
 import { MEAL_PLANS } from '../../constants/enums.js';
 import { sellerLine } from '../company.service.js';
 import { env } from '../../config/env.js';
-import { clockLabel, freeUntilParts, freeWindowClosed, closedLine } from '../messaging/stayFacts.js';
+import { freeWindowClosed, closedLine } from '../messaging/stayFacts.js';
 
 /**
  * What each PDF says, as plain data: { title, meta, sections: [{ heading, rows: [[label, value, bold?]] }], notes }.
@@ -30,6 +30,24 @@ function paymentText(b) {
   if (atHotel) return `Pay at hotel: ${money(b.pricing.totalAmount)} to be paid`;
   return String(b.paymentStatus || '').replace('_', ' ');
 }
+
+const stayRows = (b, p) => [
+  ['Property', b.snapshot?.propertyName, true],
+  ['Address', [...new Set([p?.address?.line1, p?.address?.area, b.snapshot?.city].filter(Boolean))].join(', ')],
+  ['Room type', `${b.snapshot?.roomName} x ${b.rooms || 1}`],
+  ['Meal plan', MEAL_PLANS[b.ratePlan?.mealPlan] || b.ratePlan?.mealPlan],
+  ['Rate plan', b.ratePlan?.refundable === false ? 'Non-refundable' : 'Refundable as per policy'],
+  ['Check-in', `${day(b.checkIn)}${p?.checkInTime ? ` from ${p.checkInTime}` : ''}`, true],
+  ['Check-out', `${day(b.checkOut)}${p?.checkOutTime ? ` until ${p.checkOutTime}` : ''}`, true],
+  ['Nights', b.nights],
+];
+
+const guestRows = (b) => [
+  ['Name', b.primaryGuest?.name, true],
+  ['Phone', b.primaryGuest?.phone],
+  ['Guests', `${b.guests?.adults || 0} adult(s), ${b.guests?.children || 0} child(ren)`],
+  ['Special requests', b.specialRequests],
+];
 
 function chargeRows(b) {
   const p = b.pricing || {};
@@ -96,33 +114,34 @@ export function documentContent(kind, b, { brand, company }) {
         { heading: 'Amount', rows: chargeRows(b) },
         ...cancelledRows,
       ],
-      notes: [`This is a computer-generated invoice and does not require a signature.`, websiteName()],
+      notes: ['This is a computer-generated invoice and does not require a signature.'],
     };
   }
   if (kind === 'vendor_voucher') {
-    return { ...stayVoucher(b, { brand, common, audience: 'vendor' }), earnings: vendorMoneyRows(b), notes: ['Payouts are made as per your agreement with LexaTrip.'] };
+    return {
+      ...common,
+      title: 'Vendor Booking Voucher',
+      meta,
+      sections: [
+        { heading: 'Stay', rows: stayRows(b, p) },
+        { heading: 'Guest', rows: guestRows(b) },
+        { heading: 'Cancellation policy', rows: [['Policy', cancellationText(b, p?.cancellationPolicy)]] },
+        { heading: 'Guest charges', rows: chargeRows(b) },
+        { heading: 'Your earnings', rows: vendorMoneyRows(b) },
+        ...cancelledRows,
+      ],
+      notes: ['Payouts are made as per your agreement with LexaTrip.'],
+    };
   }
-  return stayVoucher(b, { brand, common, audience: 'customer' });
+  return guestVoucher(b, { brand, company, common });
 }
 
-const inr = (n) => `INR ${new Intl.NumberFormat('en-IN', { minimumFractionDigits: Number.isInteger(Number(n)) ? 0 : 2, maximumFractionDigits: 2 }).format(Number(n) || 0)}`;
+const inr = (n) => `INR ${new Intl.NumberFormat('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(Number(n) || 0)}`;
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const sentence = (t) => (/[.!?]$/.test(t) ? t : `${t}.`);
-const GROUPS = { general: 'General services', room: 'Room amenities', food: 'Food and drinks', wellness: 'Health and wellness', business: 'Business facilities', family: 'Family and kids', accessibility: 'Accessibility', safety: 'Safety and security' };
 
-/** The address printed on documents: a bare domain is shown as www.…; a development address is never printed */
-function websiteName() {
-  const host = String(env.siteUrl || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
-  return /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(host) ? `www.${host.replace(/^www\./i, '')}` : 'www.lexatrip.com';
-}
-
-/**
- * The stay voucher, laid out like the booking-site vouchers guests know: page 1 the booking, then room, cancellation,
- * price break-up, hotel amenities and the rules. Used for the guest copy and (with the hotel's earnings added) the
- * hotel copy. The guest copy never reads commission or supplier figures.
- */
-function stayVoucher(b, { brand, common, audience }) {
-  const vendor = audience === 'vendor';
+/** The guest's two-page voucher: the booking, then the policies. Never reads commission or supplier figures. */
+function guestVoucher(b, { brand, common }) {
   const p = b.property;
   const rooms = b.rooms || 1;
   const adults = b.guests?.adults || 0;
@@ -132,45 +151,16 @@ function stayVoucher(b, { brand, common, audience }) {
   const refundable = b.ratePlan?.refundable !== false;
   const inTime = p?.checkInTime || '14:00';
   const outTime = p?.checkOutTime || '11:00';
+  const state = p?.address?.state;
+  const location = [b.snapshot?.city, state?.name, state?.country || 'India'].filter(Boolean).join(', ');
   const meal = MEAL_PLANS[b.ratePlan?.mealPlan] || b.ratePlan?.mealPlan;
   const atHotel = b.paymentMethod === 'at_property';
-  const pr = b.pricing || {};
-  const saved = round2((pr.discount || 0) + (pr.dealSavings || 0));
-  const rules = [...(p?.houseRules || [])].filter(Boolean).map(sentence);
-  const website = websiteName();
+  const total = b.pricing?.totalAmount;
+  const rules = [...(p?.houseRules || []), p?.petPolicy, p?.childPolicy].filter(Boolean).map(sentence);
+  // a bare domain is printed as www.…; a development address is never printed on a voucher
+  const host = String(env.siteUrl || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
+  const website = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(host) ? `www.${host.replace(/^www\./i, '')}` : 'www.lexatrip.com';
   const hours = p?.cancellationPolicy?.freeCancellationHours ?? 24;
-  // vendors often type the whole address into the first line: don't repeat the parts it already holds
-  const addressLine = [p?.address?.line1, p?.address?.area, b.snapshot?.city, p?.address?.state?.name, p?.address?.pincode]
-    .filter(Boolean)
-    .reduce((out, part) => (out.toLowerCase().includes(String(part).toLowerCase()) ? out : [out, part].filter(Boolean).join(', ')), '') || b.snapshot?.address || b.snapshot?.city;
-  const paid = ['paid', 'refunded', 'partially_refunded'].includes(b.paymentStatus);
-  const cancelled = b.status === 'cancelled';
-  const refund = Number(b.cancellation?.refundAmount) || 0;
-  const until = cancelled ? null : freeUntilParts(b, p);
-  let refundText = refund > 0 ? `Refund: ${inr(refund)}.` : 'No refund as per the cancellation policy.';
-  if (b.cancellation?.supplierPending) refundText = 'The refund will be confirmed once the supplier states its charge.';
-  if (!paid || (atHotel && refund <= 0)) refundText = 'No payment had been collected online.';
-  const cancelledLine = `Cancelled on ${formatDateTime(b.cancellation?.requestedAt || b.updatedAt)}.${vendor ? '' : ` ${refundText}`}`;
-  const title = [b.primaryGuest?.title, b.primaryGuest?.name].filter(Boolean).join(' ');
-  const vday = (d) => formatDay(d, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace(/,(\s\d{4})$/, '$1'); // "Sat, 24 Oct 2026"
-
-  // grouped hotel amenities
-  const byGroup = new Map();
-  for (const a of p?.amenities || []) {
-    if (!a?.name) continue;
-    const g = GROUPS[a.group] || 'General services';
-    byGroup.set(g, [...(byGroup.get(g) || []), a.name]);
-  }
-
-  const breakup = [
-    pr.baseAmount !== undefined && ['Room charges (incl. offers)', inr(pr.baseAmount)],
-    pr.mealPlanAmount ? ['Meal plan', inr(pr.mealPlanAmount)] : null,
-    pr.extraGuestAmount ? ['Extra guests', inr(pr.extraGuestAmount)] : null,
-    pr.discount ? [`Coupon discount${pr.couponCode ? ` (${pr.couponCode})` : ''}`, `- ${inr(pr.discount)}`, 'neg'] : null,
-    ['Taxes & GST', inr(pr.taxes || 0)],
-    pr.fees ? ['Convenience fee', inr(pr.fees)] : null,
-  ].filter(Boolean);
-
   const policies = [
     ['Cancellation policy', refundable
       ? cancellationText(b, p?.cancellationPolicy)
@@ -181,71 +171,40 @@ function stayVoucher(b, { brand, common, audience }) {
       : 'If the guest does not arrive on the check-in date or leaves before the booked check-out date, refund eligibility is governed by the non-refundable rate and the booking terms.'],
     ['Check-in & check-out', `Check-in: ${inTime}. Check-out: ${outTime}. Carry valid government-issued photo identification for all guests. Early check-in and late check-out are subject to hotel availability and may involve extra charges.`],
     ['Guests & extra charges', `The reservation is for ${people.replace(' • ', ' and ').toLowerCase()}. Any extra bed, additional person, meal, food, beverage, activity, tax or service not expressly included may be charged directly by the hotel.`],
-  ];
-  const ruleGroups = [
-    ['Guest profile', ['Primary guest should be at least 18 years of age.', p?.childPolicy && sentence(p.childPolicy)].filter(Boolean)],
-    ['Id proof related', ['Passport, Driving License, Govt. ID and Aadhaar are accepted as ID proof(s).']],
-    p?.petPolicy && ['Pet(s) related', [sentence(p.petPolicy)]],
-    rules.length && ['Other rules', rules],
+    rules.length && ['Hotel rules', rules.join(' ')],
   ].filter(Boolean);
+  const stay = (title, value, sub) => ({ title, value, sub });
+  const vday = (d) => day(d).replace(/(\w+),\s(\d{4})/, '$1 $2'); // "Sat, 15 Aug 2026"
 
   return {
     ...common,
     layout: 'voucher',
-    audience,
-    title: vendor ? 'Vendor Booking Voucher' : 'Booking Voucher',
+    title: 'Booking Voucher',
+    subtitle: 'HOTEL RESERVATION • GUEST COPY',
     code: b.bookingCode,
-    reference: !vendor && (b.pnr || b.providerRef) ? String(b.pnr || b.providerRef) : '',
     bookedOn: formatDateTime(b.createdAt, { day: 'numeric', month: 'short', year: 'numeric' }),
     property: b.snapshot?.propertyName,
-    stars: Math.round(p?.starRating || 0),
-    address: addressLine,
-    phone: p?.contact?.phone || '',
-    email: p?.contact?.email || '',
+    location,
     status: b.status === 'cancelled' ? 'CANCELLED' : 'CONFIRMED',
-    stay: {
-      nights: plural(b.nights || 1, 'Night'),
-      checkIn: { date: vday(b.checkIn), time: `After ${clockLabel(inTime)}` },
-      checkOut: { date: vday(b.checkOut), time: `Before ${clockLabel(outTime)}` },
-    },
-    guest: {
-      count: plural(guests, 'Guest'),
-      people,
-      name: title,
-      contact: [b.primaryGuest?.email, b.primaryGuest?.phone].filter(Boolean).join(', ') || 'Not provided',
-      requests: b.specialRequests || '',
-    },
-    room: {
-      count: plural(rooms, 'Room'),
-      name: b.snapshot?.roomName,
-      meal: meal || '',
-      people,
-      inclusions: [
-        meal && `${meal} (as per booked rate plan)`,
-        !refundable ? 'Non-refundable rate' : until ? 'Free cancellation as per the cancellation policy' : null,
-      ].filter(Boolean),
-    },
-    paid: {
-      label: atHotel ? 'Pay at hotel' : paid ? 'Paid Amount' : 'Total Amount',
-      total: inr(pr.totalAmount),
-      saved: saved > 0 ? `You saved ${inr(saved)}` : '',
-      note: atHotel ? 'To be paid to the hotel at the property' : !paid ? 'Payment not received' : paymentText(b).replace(/^./, (c) => c.toUpperCase()),
-    },
-    cancellation: {
-      line: cancelled ? cancelledLine : !refundable ? 'Non-refundable rate' : until ? `Free Cancellation (100% refund) till ${until.full}.` : cancellationText(b, p?.cancellationPolicy),
-      until,
-      free: refundable && Boolean(until),
-      cancelled,
-    },
-    important: [
-      'Carry a valid government photo ID for every guest. Local IDs are not accepted.',
-      'Any extras not included in the booking are payable directly to the hotel.',
-      'Your booking invoice is available in My Bookings on LexaTrip.',
+    stayGrid: [
+      stay('STAY', plural(b.nights || 1, 'Night'), plural(rooms, 'Room')),
+      stay('CHECK-IN', vday(b.checkIn), `After ${inTime}`),
+      stay('CHECK-OUT', vday(b.checkOut), `Before ${outTime}`),
+      stay('GUESTS', plural(guests, 'Guest'), people),
     ],
-    breakup,
-    total: inr(pr.totalAmount),
-    amenities: [...byGroup].map(([heading, items]) => [heading, items.join(', ')]),
-    ruleGroups,
+    guest: { name: b.primaryGuest?.name, detail: people, contact: [b.primaryGuest?.phone, b.primaryGuest?.email].filter(Boolean).join(' · ') || 'Not provided' },
+    room: { name: b.snapshot?.roomName, detail: plural(rooms, 'Room'), meal: meal || '' },
+    payment: {
+      total: inr(total),
+      totalLabel: atHotel ? 'Amount to pay at the hotel' : 'Total amount',
+      arrangement: paymentText(b).replace(/^./, (c) => c.toUpperCase()),
+      note: 'Any extras not included in the booking are payable directly to the hotel.',
+    },
+    inclusions: [
+      meal && `${meal} (as per booked rate plan)`,
+      !refundable ? 'Non-refundable rate' : freeWindowClosed(b, p) ? null : 'Free cancellation as per the cancellation policy',
+      b.specialRequests && `Special request: ${b.specialRequests}`,
+    ].filter(Boolean),
     policies,
     support: { email: brand.supportEmail || 'support@lexatrip.com', phone: brand.supportPhone, website },
   };
