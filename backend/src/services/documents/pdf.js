@@ -149,12 +149,34 @@ async function renderVoucher(c, image) {
     y = 100;
   };
 
+  // the two store buttons, with the real marks drawn as vectors (no image files needed)
+  const APPLE = 'M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701';
+  const playMark = (x, my, size) => {
+    const pt = (u, v) => [x + u * size, my + (v - 0.5) * size];
+    const tri = (pts, color) => { doc.moveTo(...pt(...pts[0])); pts.slice(1).forEach((q) => doc.lineTo(...pt(...q))); doc.closePath().fillColor(color).fill(); };
+    tri([[0.1, 0.02], [0.1, 0.98], [0.52, 0.5]], '#00C3FF'); // blue
+    tri([[0.1, 0.02], [0.72, 0.38], [0.52, 0.5]], '#00F076'); // green
+    tri([[0.1, 0.98], [0.72, 0.62], [0.52, 0.5]], '#FF3A44'); // red
+    tri([[0.72, 0.38], [0.94, 0.5], [0.72, 0.62], [0.52, 0.5]], '#FFD500'); // yellow
+  };
+  const storeButton = (x, by, kind) => {
+    const w = 124;
+    doc.roundedRect(x, by, w, 30, 6).fillColor(NAVY).fill();
+    if (kind === 'play') playMark(x + 10, by + 15, 17);
+    else { doc.save(); doc.translate(x + 9, by + 5.5).scale(0.8).path(APPLE).fillColor('#FFFFFF').fill(); doc.restore(); }
+    text(kind === 'play' ? 'GET IT ON' : 'Download on the', x + 34, by + 5.5, { font: 'Helvetica', size: 6, color: '#FFFFFF' });
+    text(kind === 'play' ? 'Google Play' : 'App Store', x + 34, by + 14, { font: 'Helvetica-Bold', size: 10.5, color: '#FFFFFF' });
+  };
+
   const footer = () => {
     rule(746);
     text('FOR ANY SUPPORT', L, 756, { font: 'Helvetica-Bold', size: 8, color: ORANGE });
     text([c.support.email, c.support.phone].filter(Boolean).join('   '), L, 770, { font: 'Helvetica-Bold', size: 9.5 });
     text(c.support.website, L, 788, { font: 'Helvetica-Bold', size: 9, color: ORANGE });
-    if (c.seller) text(c.seller, L, 804, { size: 6.5, color: FADE, width: W });
+    if (c.seller) text(c.seller, L, 804, { size: 6.5, color: FADE, width: 330 });
+    text('AVAILABLE ON', R - 124, 754, { font: 'Helvetica-Bold', size: 7, color: MUTED });
+    storeButton(R - 124, 765, 'play');
+    storeButton(R - 124, 799, 'apple');
   };
 
   const page = () => { footer(); doc.addPage({ size: 'A4', margin: 0 }); header(); };
@@ -244,12 +266,13 @@ async function renderVoucher(c, image) {
     }
     text(c.paid.note, colX, by + 20, { size: 8.5, color: MUTED, width: 330 });
   }, 58);
-  // cancellation banner
-  ensure(34);
+  // cancellation banner (grows with the text: supplier terms can run to several lines)
+  const bannerH = heightOf(c.cancellation.line, W - 28, 9, 'Helvetica-Bold') + 18;
+  ensure(bannerH + 6);
   rule(y);
-  doc.rect(L, y, W, 28).fillColor(c.cancellation.free ? GREEN_BG : GREY_BG).fill();
-  text(c.cancellation.line, L + 14, y + 9, { font: 'Helvetica-Bold', size: 9, color: c.cancellation.free ? GREEN : NAVY, width: W - 28 });
-  y += 28;
+  doc.rect(L, y, W, bannerH).fillColor(c.cancellation.cancelled ? '#FDECEC' : c.cancellation.free ? GREEN_BG : GREY_BG).fill();
+  text(c.cancellation.line, L + 14, y + 9, { font: 'Helvetica-Bold', size: 9, color: c.cancellation.cancelled ? RED : c.cancellation.free ? GREEN : NAVY, width: W - 28 });
+  y += bannerH;
 
   section('Important information');
   bullets(c.important);

@@ -3,7 +3,7 @@ import { round2 } from '../../utils/helpers.js';
 import { MEAL_PLANS } from '../../constants/enums.js';
 import { sellerLine } from '../company.service.js';
 import { env } from '../../config/env.js';
-import { clockLabel, freeUntilParts } from '../messaging/stayFacts.js';
+import { clockLabel, freeUntilParts, freeWindowClosed, closedLine } from '../messaging/stayFacts.js';
 
 /**
  * What each PDF says, as plain data: { title, meta, sections: [{ heading, rows: [[label, value, bold?]] }], notes }.
@@ -18,6 +18,7 @@ function cancellationText(b, policy = {}) {
   if (b.ratePlan?.refundable === false) return 'Non-refundable rate.';
   if (policy.type === 'supplier') return b.supplierTrail?.terms || 'As per the rate booked.';
   if (policy.type === 'non_refundable') return 'Non-refundable.';
+  if (freeWindowClosed(b, { ...b.property, cancellationPolicy: policy })) return closedLine({ cancellationPolicy: policy });
   const hours = policy.freeCancellationHours ?? 24;
   const after = policy.type === 'partial' ? `${policy.penaltyPercent || 0}% of the amount is charged` : 'the first night is charged';
   return `Free cancellation until ${hours} hours before check-in; after that ${after}.`;
@@ -95,7 +96,7 @@ export function documentContent(kind, b, { brand, company }) {
         { heading: 'Amount', rows: chargeRows(b) },
         ...cancelledRows,
       ],
-      notes: ['This is a computer-generated invoice and does not require a signature.'],
+      notes: [`This is a computer-generated invoice and does not require a signature.`, websiteName()],
     };
   }
   if (kind === 'vendor_voucher') {
@@ -108,6 +109,12 @@ const inr = (n) => `INR ${new Intl.NumberFormat('en-IN', { minimumFractionDigits
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const sentence = (t) => (/[.!?]$/.test(t) ? t : `${t}.`);
 const GROUPS = { general: 'General services', room: 'Room amenities', food: 'Food and drinks', wellness: 'Health and wellness', business: 'Business facilities', family: 'Family and kids', accessibility: 'Accessibility', safety: 'Safety and security' };
+
+/** The address printed on documents: a bare domain is shown as www.…; a development address is never printed */
+function websiteName() {
+  const host = String(env.siteUrl || '').replace(/^https?:\/\//, '').replace(/\/$/, '');
+  return /^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i.test(host) ? `www.${host.replace(/^www\./i, '')}` : 'www.lexatrip.com';
+}
 
 /**
  * The stay voucher, laid out like the booking-site vouchers guests know: page 1 the booking, then room, cancellation,
@@ -130,12 +137,22 @@ function stayVoucher(b, { brand, common, audience }) {
   const pr = b.pricing || {};
   const saved = round2((pr.discount || 0) + (pr.dealSavings || 0));
   const rules = [...(p?.houseRules || [])].filter(Boolean).map(sentence);
-  const website = String(env.siteUrl || '').replace(/^https?:\/\//, '').replace(/\/$/, '') || 'www.lexatrip.com';
+  const website = websiteName();
   const hours = p?.cancellationPolicy?.freeCancellationHours ?? 24;
-  const addressLine = [...new Set([p?.address?.line1, p?.address?.area, b.snapshot?.city, p?.address?.state?.name, p?.address?.pincode].filter(Boolean))].join(', ') || b.snapshot?.address || b.snapshot?.city;
-  const until = freeUntilParts(b, p);
+  // vendors often type the whole address into the first line: don't repeat the parts it already holds
+  const addressLine = [p?.address?.line1, p?.address?.area, b.snapshot?.city, p?.address?.state?.name, p?.address?.pincode]
+    .filter(Boolean)
+    .reduce((out, part) => (out.toLowerCase().includes(String(part).toLowerCase()) ? out : [out, part].filter(Boolean).join(', ')), '') || b.snapshot?.address || b.snapshot?.city;
+  const paid = ['paid', 'refunded', 'partially_refunded'].includes(b.paymentStatus);
+  const cancelled = b.status === 'cancelled';
+  const refund = Number(b.cancellation?.refundAmount) || 0;
+  const until = cancelled ? null : freeUntilParts(b, p);
+  let refundText = refund > 0 ? `Refund: ${inr(refund)}.` : 'No refund as per the cancellation policy.';
+  if (b.cancellation?.supplierPending) refundText = 'The refund will be confirmed once the supplier states its charge.';
+  if (!paid || (atHotel && refund <= 0)) refundText = 'No payment had been collected online.';
+  const cancelledLine = `Cancelled on ${formatDateTime(b.cancellation?.requestedAt || b.updatedAt)}.${vendor ? '' : ` ${refundText}`}`;
   const title = [b.primaryGuest?.title, b.primaryGuest?.name].filter(Boolean).join(' ');
-  const vday = (d) => formatDay(d, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }); // "Sat, 24 Oct 2026"
+  const vday = (d) => formatDay(d, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }).replace(/,(\s\d{4})$/, '$1'); // "Sat, 24 Oct 2026"
 
   // grouped hotel amenities
   const byGroup = new Map();
@@ -205,24 +222,25 @@ function stayVoucher(b, { brand, common, audience }) {
       people,
       inclusions: [
         meal && `${meal} (as per booked rate plan)`,
-        refundable ? 'Free cancellation as per the cancellation policy' : 'Non-refundable rate',
+        !refundable ? 'Non-refundable rate' : until ? 'Free cancellation as per the cancellation policy' : null,
       ].filter(Boolean),
     },
     paid: {
-      label: atHotel ? 'Pay at hotel' : 'Paid Amount',
+      label: atHotel ? 'Pay at hotel' : paid ? 'Paid Amount' : 'Total Amount',
       total: inr(pr.totalAmount),
       saved: saved > 0 ? `You saved ${inr(saved)}` : '',
-      note: atHotel ? 'To be paid to the hotel at the property' : paymentText(b) === 'Paid online' ? 'Paid online' : paymentText(b).replace(/^./, (c) => c.toUpperCase()),
+      note: atHotel ? 'To be paid to the hotel at the property' : !paid ? 'Payment not received' : paymentText(b).replace(/^./, (c) => c.toUpperCase()),
     },
     cancellation: {
-      line: !refundable ? 'Non-refundable rate' : until ? `Free Cancellation (100% refund) till ${until.full}.` : cancellationText(b, p?.cancellationPolicy),
+      line: cancelled ? cancelledLine : !refundable ? 'Non-refundable rate' : until ? `Free Cancellation (100% refund) till ${until.full}.` : cancellationText(b, p?.cancellationPolicy),
       until,
       free: refundable && Boolean(until),
+      cancelled,
     },
     important: [
       'Carry a valid government photo ID for every guest. Local IDs are not accepted.',
       'Any extras not included in the booking are payable directly to the hotel.',
-      'GST invoice can be collected directly from the property.',
+      'Your booking invoice is available in My Bookings on LexaTrip.',
     ],
     breakup,
     total: inr(pr.totalAmount),

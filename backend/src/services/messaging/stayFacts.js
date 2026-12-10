@@ -2,6 +2,8 @@
  * Small facts about a stay that the confirmation message and the voucher both state, worked out in one place.
  * Times are the property's own ("destination time"): a calendar day plus the property's clock time, no zone maths.
  */
+import { parts } from '../../utils/clock.js';
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -33,19 +35,38 @@ export function stamp(day, hhmm) {
 /** Date part only, same style: "24-Oct-2026, Saturday" */
 export const dayLabel = (day) => (day ? dayText(wall(day)) : '-');
 
-/** The moment free cancellation ends, or null when the rate has none */
-export function freeUntil(b, property) {
+/** The deadline by the rate's rules, whether or not it had already passed */
+function deadline(b, property) {
   const policy = property?.cancellationPolicy || {};
   if (b.ratePlan?.refundable === false || ['non_refundable', 'supplier'].includes(policy.type) || !b.checkIn) return null;
   const start = wall(b.checkIn, property?.checkInTime || '14:00');
   return new Date(start.getTime() - (policy.freeCancellationHours ?? 24) * 3600000);
 }
 
+/** True when the booking was made after its own free-cancellation deadline (booked close to check-in) */
+export function freeWindowClosed(b, property) {
+  const until = deadline(b, property);
+  if (!until) return false;
+  const p = parts(b.createdAt || new Date());
+  return until.getTime() <= Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);
+}
+
+/** The moment free cancellation ends, or null when this booking has no free period */
+export function freeUntil(b, property) {
+  return freeWindowClosed(b, property) ? null : deadline(b, property);
+}
+
+/** What cancelling costs once there is no free period */
+const charge = (policy) => (policy.type === 'partial' ? `${policy.penaltyPercent || 0}% of the amount is charged` : 'the first night is charged');
+
+export const closedLine = (property) => `The free cancellation period had already ended when this booking was made. If you cancel, ${charge(property?.cancellationPolicy || {})}.`;
+
 /** One sentence for the guest */
 export function cancellationLine(b, property) {
   const policy = property?.cancellationPolicy || {};
-  if (b.ratePlan?.refundable === false || policy.type === 'non_refundable') return 'Non-refundable. This booking cannot be cancelled for a refund.';
+  if (b.ratePlan?.refundable === false || policy.type === 'non_refundable') return 'Non-refundable rate.';
   if (policy.type === 'supplier') return 'As per the rate booked. The terms are on your voucher.';
+  if (freeWindowClosed(b, property)) return closedLine(property);
   const until = freeUntil(b, property);
   const when = `${dayText(until)}, ${clockLabel(`${String(until.getUTCHours()).padStart(2, '0')}:${String(until.getUTCMinutes()).padStart(2, '0')}`)} (Destination Time)`;
   const after = policy.type === 'partial' ? ` After that ${policy.penaltyPercent || 0}% of the amount is charged.` : ' After that the first night is charged.';
