@@ -23,9 +23,9 @@ function build(source) {
   /** Number of proxies in front of Node (Nginx/LB = 1). Needed for correct client IPs in rate limiting. */
   trustProxy: Number(source.TRUST_PROXY ?? 1),
   clusterWorkers: Number(source.CLUSTER_WORKERS || 0), // 0 = single process, -1 = one per CPU
-  /** Rate limiting — every number is tunable from .env (see .env.example) */
   /** Google Places + Geocoding, called only from the server (services/places.service.js) */
   googleMapsKey: source.GOOGLE_MAPS_API_KEY || '',
+  /** Rate limiting — every number is tunable from .env (see .env.example) */
   rateLimit: {
     enabled: source.RATE_LIMIT_ENABLED !== 'false',
     windowSec: num('RATE_LIMIT_WINDOW_SEC', 60),
@@ -115,11 +115,9 @@ function build(source) {
   },
 
   ai: {
-    provider: source.AI_PROVIDER || 'gemini',
     geminiKey: source.GEMINI_API_KEY,
     openaiKey: source.OPENAI_API_KEY,
     anthropicKey: source.ANTHROPIC_API_KEY,
-    geminiModel: source.GEMINI_MODEL || 'gemini-2.5-flash',
   },
 
   /** Used when Admin → Developer → Image setting is set to Cloudinary */
@@ -134,9 +132,7 @@ function build(source) {
   /** Public browser config for push. Empty here = the website uses its own VITE_FIREBASE_* build values */
   firebaseWeb: {
     apiKey: source.FIREBASE_WEB_API_KEY || '',
-    authDomain: source.FIREBASE_WEB_AUTH_DOMAIN || '',
     projectId: source.FIREBASE_WEB_PROJECT_ID || '',
-    storageBucket: source.FIREBASE_WEB_STORAGE_BUCKET || '',
     messagingSenderId: source.FIREBASE_WEB_SENDER_ID || '',
     appId: source.FIREBASE_WEB_APP_ID || '',
     vapidKey: source.FIREBASE_WEB_VAPID_KEY || '',
@@ -157,7 +153,6 @@ function build(source) {
   flightProvider: source.FLIGHT_PROVIDER || 'mock',
   /** Shared secret the channel manager sends in `x-channel-secret`; the webhook is off while empty */
   channelWebhookSecret: source.CHANNEL_WEBHOOK_SECRET || '',
-  channelManagerProvider: source.CHANNEL_MANAGER_PROVIDER || 'mock',
 
   gsc: {
     serviceAccount: source.GSC_SERVICE_ACCOUNT, // key pasted as JSON

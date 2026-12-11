@@ -75,9 +75,7 @@ export const ENV_GROUPS = [
   { title: 'Push notifications (Firebase)', fields: [
     secret('FIREBASE_SERVICE_ACCOUNT', 'Service account key (JSON)', { type: 'textarea', check: keyFile }),
     text('FIREBASE_WEB_API_KEY', 'Web API key'),
-    text('FIREBASE_WEB_AUTH_DOMAIN', 'Auth domain'),
     text('FIREBASE_WEB_PROJECT_ID', 'Project ID'),
-    text('FIREBASE_WEB_STORAGE_BUCKET', 'Storage bucket'),
     text('FIREBASE_WEB_SENDER_ID', 'Messaging sender ID'),
     text('FIREBASE_WEB_APP_ID', 'App ID'),
     text('FIREBASE_WEB_VAPID_KEY', 'Web push (VAPID) key'),

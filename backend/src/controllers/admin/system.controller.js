@@ -53,12 +53,12 @@ export async function getAllSettings(req, res) {
   // Integration *status* (keys come from .env or Env management and are never returned)
   out.integrationStatus = {
     payment: { provider: env.payment.provider, configured: env.payment.provider === 'mock' || Boolean(env.payment.razorpayKeyId) },
-    ai: { provider: env.ai.provider, configured: await isAiConfigured() },
+    ai: { configured: await isAiConfigured() },
     sms: { provider: env.otpProvider, configured: env.otpProvider !== 'console' },
     email: { configured: Boolean(env.smtp.host) },
     bus: { provider: busProvider().name, sandbox: busProvider().sandbox },
     flight: { provider: flightProvider().name, sandbox: flightProvider().sandbox },
-    channelManager: { provider: env.channelManagerProvider, sandbox: env.channelManagerProvider === 'mock' },
+    channelManager: { provider: 'mock', sandbox: true }, // no live adapter yet (services/channelManager)
     searchConsole: { configured: gscConfigured() },
     push: { configured: pushConfigured() },
     storage: { configured: cloudinaryConfigured() },

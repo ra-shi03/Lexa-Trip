@@ -8,7 +8,7 @@ export default {
   label: 'Google Gemini',
   keyName: 'GEMINI_API_KEY',
   key: () => env.ai.geminiKey,
-  defaultModel: () => env.ai.geminiModel,
+  defaultModel: () => 'gemini-2.5-flash',
 
   async generate({ key, model, system, messages, json, temperature, maxTokens }) {
     const data = await request(`${BASE}/${encodeURIComponent(model)}:generateContent`, {
