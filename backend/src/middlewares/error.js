@@ -12,7 +12,13 @@ export const errorHandler = (err, req, res, _next) => {
   if (err.name === 'ValidationError') {
     status = 400;
     details = Object.fromEntries(Object.entries(err.errors).map(([k, v]) => [k, v.message]));
-    message = 'Please check the highlighted fields';
+    // name the fields: the forms don't mark them (an empty name also means no slug, which nobody types)
+    const keys = Object.keys(details).filter((k) => !(k === 'slug' && (details.name || details.title)));
+    const label = (k) => k.split('.').pop().replace(/([A-Z])/g, ' $1').toLowerCase();
+    // an unpicked choice arrives as '' and fails as a bad value rather than as 'required'
+    const missing = keys.every((k) => err.errors[k].kind === 'required' || !err.errors[k].value);
+    keys.sort((a, b) => ['name', 'title'].includes(b) - ['name', 'title'].includes(a));
+    message = `${missing ? 'Please fill in' : 'Please check'}: ${[...new Set(keys.map(label))].join(', ')}`;
   } else if (err.name === 'CastError') {
     status = 400;
     message = `Invalid ${err.path}`;

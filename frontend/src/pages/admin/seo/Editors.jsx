@@ -11,11 +11,13 @@ import { useDoc } from '../../../components/editor/useDoc';
 import { ImageUploader, SingleImage } from '../../../components/panel/ImageUploader';
 import { Tabs, Input, Textarea, Select, TagInput, PageLoader, ErrorState, Button, StatusBadge, Alert, Checkbox, Badge } from '../../../components/ui';
 import { useApi } from '../../../hooks/useApi';
+import { useAuth } from '../../../context/AuthContext';
 import { api } from '../../../lib/api';
 import { useLocations } from './SeoHome';
 import { slugify, timeAgo } from '../../../lib/format';
 
-const UPLOAD = '/admin/uploads/images';
+// editor photos are library uploads: listed in Media library, and open to anyone with the SEO or Media right
+const UPLOAD = '/admin/seo/media';
 const idOf = (x) => (x && typeof x === 'object' ? x._id : x);
 
 function EditorHeader({ back, title, subtitle }) {
@@ -49,7 +51,9 @@ export function HotelEditor() {
   const { doc, set, save, saving, dirty, reload, error, isNew } = useDoc('/admin/seo/hotels', id, defaults, { onCreated: (d) => navigate(`/admin/seo/hotels/${d._id}`, { replace: true }) });
   const [tab, setTab] = useState('details');
   const { data: cats } = useApi(() => api.get('/admin/seo/hotel-categories', { city: idOf(doc?.city), limit: 50 }), [idOf(doc?.city)], { enabled: Boolean(idOf(doc?.city)) });
-  const { data: properties } = useApi(() => api.get('/admin/properties', { city: idOf(doc?.city), limit: 100, status: 'approved' }), [idOf(doc?.city)], { enabled: Boolean(idOf(doc?.city)) });
+  // linking a bookable property needs the right to see properties
+  const mayLink = useAuth().can('properties', 'inventory');
+  const { data: properties } = useApi(() => api.get('/admin/properties', { city: idOf(doc?.city), limit: 100, status: 'approved' }), [idOf(doc?.city)], { enabled: mayLink && Boolean(idOf(doc?.city)) });
   if (error) return <ErrorState error={error} />;
   if (!doc) return <PageLoader />;
   const setIn = (k, patch) => set({ [k]: { ...(doc[k] || {}), ...patch } });
@@ -71,7 +75,7 @@ export function HotelEditor() {
             <Select label="Star rating" value={doc.starRating ?? ''} onChange={(e) => set({ starRating: e.target.value ? Number(e.target.value) : undefined })} placeholder="Not rated" options={[5, 4, 3, 2, 1].map((n) => ({ value: n, label: `${n} star` }))} />
             {doc.starRating ? <div className="sm:col-span-2"><Checkbox label="Star rating checked against a reliable record" checked={doc.starVerified !== false} onChange={(v) => set({ starVerified: v })} />{doc.starVerified === false && <p className="mt-1 text-xs text-muted">The rating is not shown on the public page until this is ticked.</p>}</div> : null}
             <div className="sm:col-span-2"><p className="field-label">Hotel categories (city listing pages)</p><div className="flex flex-wrap gap-3">{(cats || []).map((c) => <Checkbox key={c._id} label={c.name} checked={catIds.includes(c._id)} onChange={(on) => set({ categories: on ? [...catIds, c._id] : catIds.filter((x) => x !== c._id) })} />)}{!cats?.length && <p className="text-xs text-muted">Select a city with categories (Explorer → city → Categories → Generate).</p>}</div></div>
-            <Select label="Linked bookable property (optional)" className="sm:col-span-2" placeholder="Not linked — 'Book now' opens city search" value={idOf(doc.property) || ''} onChange={(e) => set({ property: e.target.value || null })} options={(properties || []).map((p) => ({ value: p._id, label: p.name }))} hint="Shows live price & a direct booking button on the SEO page" />
+            {mayLink && <Select label="Linked bookable property (optional)" className="sm:col-span-2" placeholder="Not linked — 'Book now' opens city search" value={idOf(doc.property) || ''} onChange={(e) => set({ property: e.target.value || null })} options={(properties || []).map((p) => ({ value: p._id, label: p.name }))} hint="Shows live price & a direct booking button on the SEO page" />}
             <Textarea label="Short description" rows={2} className="sm:col-span-2" maxLength={400} value={doc.shortDescription} onChange={(e) => set({ shortDescription: e.target.value })} />
           </section>
           <section className="card card-pad grid gap-4 sm:grid-cols-2">
@@ -107,7 +111,7 @@ export function HotelEditor() {
               <Input label="View" value={r.view || ''} onChange={(e) => u({ view: e.target.value })} />
               <Textarea label="Description" rows={2} className="sm:col-span-3" value={r.description || ''} onChange={(e) => u({ description: e.target.value })} />
               <TagInput label="Room amenities" className="sm:col-span-3" value={r.amenities || []} onChange={(v) => u({ amenities: v })} />
-              <div className="sm:col-span-3"><ImageUploader value={r.images || []} onChange={(v) => u({ images: v })} uploadUrl={UPLOAD} max={8} /></div>
+              <div className="sm:col-span-3"><ImageUploader value={r.images || []} onChange={(v) => u({ images: v })} uploadUrl={UPLOAD} field="files" max={8} /></div>
             </div>
           )} />
         </div>
@@ -122,8 +126,8 @@ export function HotelEditor() {
 
       {tab === 'gallery' && (
         <div className="space-y-6">
-          <section className="card card-pad"><SingleImage label="Hero image (shown first & used for social sharing)" value={doc.heroImage} onChange={(v) => set({ heroImage: v })} uploadUrl={UPLOAD} /></section>
-          <section className="card card-pad"><p className="field-label">Gallery</p><p className="mb-3 text-sm text-muted">Every image needs descriptive alt text (e.g. “Infinity pool at sunset, Bamboo Saa Resort Udaipur”).</p><ImageUploader value={doc.gallery || []} onChange={(v) => set({ gallery: v })} uploadUrl={UPLOAD} /></section>
+          <section className="card card-pad"><SingleImage label="Hero image (shown first & used for social sharing)" value={doc.heroImage} onChange={(v) => set({ heroImage: v })} uploadUrl={UPLOAD} field="files" /></section>
+          <section className="card card-pad"><p className="field-label">Gallery</p><p className="mb-3 text-sm text-muted">Every image needs descriptive alt text (e.g. “Infinity pool at sunset, Bamboo Saa Resort Udaipur”).</p><ImageUploader value={doc.gallery || []} onChange={(v) => set({ gallery: v })} uploadUrl={UPLOAD} field="files" /></section>
         </div>
       )}
 
@@ -151,7 +155,7 @@ export function ItineraryEditor() {
   const { id } = useParams();
   const [sp] = useSearchParams();
   const navigate = useNavigate();
-  const { doc, set, save, saving, dirty, reload, error, isNew } = useDoc('/admin/seo/itineraries', id, { ...IT_DEFAULTS, hotel: sp.get('hotel') || '' }, { onCreated: (d) => navigate(`/admin/seo/itineraries/${d._id}`, { replace: true }) });
+  const { doc, set, save, saving, dirty, reload, error, isNew } = useDoc('/admin/seo/itineraries', id, { ...IT_DEFAULTS, hotel: sp.get('hotel') || '', city: sp.get('city') || '' }, { onCreated: (d) => navigate(`/admin/seo/itineraries/${d._id}`, { replace: true }) });
   const [tab, setTab] = useState('overview');
   const { data: hotels } = useApi(() => api.get('/admin/seo/hotels', { limit: 200 }), [], { enabled: isNew });
   const { data: places } = useApi(() => api.get('/admin/seo/cities', { limit: 200, sort: 'name' }), []);
@@ -161,7 +165,7 @@ export function ItineraryEditor() {
   const g = doc.guestInfo || {};
   return (
     <div>
-      <EditorHeader back={hotelId ? `/admin/seo/hotels/${hotelId}` : '/admin/seo/explorer'} title={isNew ? 'New itinerary' : doc.title} subtitle={[doc.hotel?.name ? `Itinerary for ${doc.hotel.name}` : 'Destination itinerary', doc.publicUrl].filter(Boolean).join(' · ')} />
+      <EditorHeader back={hotelId ? `/admin/seo/hotels/${hotelId}` : `/admin/seo/explorer${idOf(doc.city) ? `?state=${idOf(doc.state)}&city=${idOf(doc.city)}` : ''}`} title={isNew ? 'New itinerary' : doc.title} subtitle={[doc.hotel?.name ? `Itinerary for ${doc.hotel.name}` : 'Destination itinerary', doc.publicUrl].filter(Boolean).join(' · ')} />
       <WorkflowBar doc={doc} endpoint="/admin/seo/itineraries" type="Itinerary" onSave={save} saving={saving} dirty={dirty} onReload={reload} />
       <Tabs className="mb-6" value={tab} onChange={setTab} tabs={[{ value: 'overview', label: 'Overview' }, { value: 'days', label: `Day-wise (${doc.days?.length || 0})` }, { value: 'experiences', label: 'Experiences & dining' }, { value: 'attractions', label: 'Nearby attractions' }, { value: 'guest', label: 'Guest info' }, { value: 'content', label: 'Content' }, { value: 'faqs', label: 'FAQs' }, { value: 'seo', label: 'SEO' }, { value: 'links', label: 'Links' }]} />
 
@@ -175,7 +179,7 @@ export function ItineraryEditor() {
           <Select label="Ideal for" placeholder="Anyone" value={doc.travellerType} onChange={(e) => set({ travellerType: e.target.value })} options={['Couples', 'Families', 'Friends', 'Solo travellers', 'Business', 'Seniors']} />
           <Input label="Price from (₹, optional)" type="number" value={doc.priceFrom ?? ''} onChange={(e) => set({ priceFrom: e.target.value ? Number(e.target.value) : undefined })} />
           <Textarea label="Summary" rows={3} className="sm:col-span-2" value={doc.summary} onChange={(e) => set({ summary: e.target.value })} />
-          <div className="sm:col-span-2"><SingleImage label="Hero image" value={doc.heroImage} onChange={(v) => set({ heroImage: v })} uploadUrl={UPLOAD} /></div>
+          <div className="sm:col-span-2"><SingleImage label="Hero image" value={doc.heroImage} onChange={(v) => set({ heroImage: v })} uploadUrl={UPLOAD} field="files" /></div>
           <div className="sm:col-span-2"><p className="field-label">Facilities & amenities used</p><StringList value={doc.facilities} onChange={(v) => set({ facilities: v })} addLabel="Add facility" /></div>
         </div>
       )}
@@ -238,7 +242,7 @@ export function ArticleEditor() {
           <Input label="Author" value={doc.authorName} onChange={(e) => set({ authorName: e.target.value })} />
           <TagInput label="Tags" value={doc.tags || []} onChange={(v) => set({ tags: v })} />
           <div className="sm:col-span-2"><p className="field-label">Hotels featured in this article</p><div className="flex flex-wrap gap-3">{(hotels || []).map((h) => <Checkbox key={h._id} label={`${h.name} (${h.city?.name})`} checked={hotelIds.includes(h._id)} onChange={(on) => set({ hotels: on ? [...hotelIds, h._id] : hotelIds.filter((x) => x !== h._id) })} />)}</div></div>
-          <div className="sm:col-span-2"><SingleImage label="Cover image" value={doc.coverImage} onChange={(v) => set({ coverImage: v })} uploadUrl={UPLOAD} /></div>
+          <div className="sm:col-span-2"><SingleImage label="Cover image" value={doc.coverImage} onChange={(v) => set({ coverImage: v })} uploadUrl={UPLOAD} field="files" /></div>
         </div>
       )}
       {tab === 'content' && <div className="card card-pad"><ContentEditor value={doc.content} onChange={(v) => set({ content: v })} h1Placeholder={doc.title} /><p className="field-label mt-6">Videos</p><VideoList value={doc.videos} onChange={(v) => set({ videos: v })} /></div>}
@@ -274,7 +278,7 @@ export function NodeEditor() {
   return (
     <div>
       <EditorHeader back="/admin/seo/explorer" title={isNew ? `New ${cfg.label.toLowerCase()}` : doc.name} subtitle={doc.publicUrl} />
-      {workflow ? <WorkflowBar doc={doc} endpoint={cfg.endpoint} type={type} onSave={save} saving={saving} dirty={dirty} onReload={reload} /> : <div className="mb-6 flex items-center gap-3"><Button loading={saving} onClick={() => save()}>{isNew ? 'Create' : 'Save'}</Button>{dirty && <Badge tone="warning">Unsaved changes</Badge>}{doc.absoluteUrl && <a href={doc.publicUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-sm font-semibold text-primary"><ExternalLink size={14} />View public hub</a>}</div>}
+      {workflow ? <WorkflowBar doc={doc} endpoint={cfg.endpoint} type={type} onSave={save} saving={saving} dirty={dirty} onReload={reload} /> : <div className="mb-6 flex items-center gap-3"><Button loading={saving} onClick={() => save().catch(() => {})}>{isNew ? 'Create' : 'Save'}</Button>{dirty && <Badge tone="warning">Unsaved changes</Badge>}{doc.absoluteUrl && <a href={doc.publicUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-sm font-semibold text-primary"><ExternalLink size={14} />View public hub</a>}</div>}
       <Tabs className="mb-6" value={tab} onChange={setTab} tabs={[{ value: 'details', label: 'Details' }, { value: 'content', label: 'Landing content' }, ...(type === 'HotelCategory' ? [{ value: 'faqs', label: 'FAQs' }] : []), { value: 'seo', label: 'SEO' }]} />
       {tab === 'details' && (
         <div className="card card-pad grid gap-4 sm:grid-cols-2">
@@ -287,7 +291,7 @@ export function NodeEditor() {
           {type === 'City' && <TagInput label="Aliases (search & AI)" value={doc.aliases || []} onChange={(v) => set({ aliases: v })} hint="e.g. Lake City" />}
           {type === 'City' && <Input label="Short description" value={doc.description || ''} onChange={(e) => set({ description: e.target.value })} />}
           {type === 'HotelCategory' && <Select label="Star rating (optional rule)" placeholder="None" value={doc.starRating ?? ''} onChange={(e) => set({ starRating: e.target.value ? Number(e.target.value) : undefined })} options={[5, 4, 3, 2].map((n) => ({ value: n, label: `${n} star` }))} />}
-          {type !== 'HotelCategory' && <div className="sm:col-span-2"><SingleImage {...DESTINATION_PHOTO[type.toLowerCase()]} value={doc.image ? { url: doc.image } : null} onChange={(v) => set({ image: v?.url || '' })} uploadUrl={UPLOAD} /></div>}
+          {type !== 'HotelCategory' && <div className="sm:col-span-2"><SingleImage {...DESTINATION_PHOTO[type.toLowerCase()]} value={doc.image ? { url: doc.image } : null} onChange={(v) => set({ image: v?.url || '' })} uploadUrl={UPLOAD} field="files" /></div>}
           {type === 'City' && <div className="flex flex-col gap-3 sm:col-span-2"><Checkbox label="Active" checked={doc.isActive} onChange={(v) => set({ isActive: v })} /></div>}
         </div>
       )}
@@ -339,8 +343,8 @@ export function AttractionEditor() {
       )}
       {tab === 'gallery' && (
         <div className="space-y-6">
-          <section className="card card-pad"><SingleImage label="Main photo" value={doc.heroImage} onChange={(v) => set({ heroImage: v })} uploadUrl={UPLOAD} /></section>
-          <section className="card card-pad"><p className="field-label">Gallery (add alt text to every photo)</p><ImageUploader value={doc.gallery || []} onChange={(v) => set({ gallery: v })} uploadUrl={UPLOAD} /></section>
+          <section className="card card-pad"><SingleImage label="Main photo" value={doc.heroImage} onChange={(v) => set({ heroImage: v })} uploadUrl={UPLOAD} field="files" /></section>
+          <section className="card card-pad"><p className="field-label">Gallery (add alt text to every photo)</p><ImageUploader value={doc.gallery || []} onChange={(v) => set({ gallery: v })} uploadUrl={UPLOAD} field="files" /></section>
         </div>
       )}
       {tab === 'content' && <div className="card card-pad"><ContentEditor value={doc.content} onChange={(v) => set({ content: v })} h1Placeholder={doc.name} /><p className="field-label mt-6">Videos</p><VideoList value={doc.videos} onChange={(v) => set({ videos: v })} /></div>}

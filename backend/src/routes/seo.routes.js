@@ -1,6 +1,6 @@
 import { countryAdmin } from '../services/country.service.js';
 import { Router } from 'express';
-import { validateObjectIdParams } from '../middlewares/security.js';
+import { validateObjectIdParams, uploadLimiter } from '../middlewares/security.js';
 import { can, masterOnly } from '../middlewares/permission.js';
 import { imageUpload, sheetUpload } from '../middlewares/upload.js';
 import * as seo from '../controllers/seo/seo.controller.js';
@@ -52,7 +52,7 @@ r.put('/redirects/:id', SEO, seo.saveRedirect);
 r.delete('/redirects/:id', SEO, seo.deleteRedirect);
 
 r.get('/media', can('seo', 'media'), seo.media);
-r.post('/media', can('seo', 'media'), imageUpload.array('files', 30), seo.uploadMedia);
+r.post('/media', can('seo', 'media'), uploadLimiter, imageUpload.array('files', 30), seo.uploadMedia);
 r.put('/media/:id', can('seo', 'media'), seo.updateMedia);
 r.delete('/media/:id', can('seo', 'media'), seo.deleteMedia);
 

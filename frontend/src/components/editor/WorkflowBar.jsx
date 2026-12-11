@@ -43,7 +43,7 @@ export function WorkflowBar({ doc, endpoint, type, onSave, saving, dirty, onRelo
           {doc.scheduledAt && doc.status !== 'published' && <Badge tone="primary"><CalendarClock size={12} />Publishes {dateTime(doc.scheduledAt)}</Badge>}
           {dirty && <Badge tone="warning">Unsaved changes</Badge>}
         </div>
-        <Button size="sm" icon={Save} loading={saving} onClick={() => onSave()}>{isNew ? 'Create draft' : 'Save'}</Button>
+        <Button size="sm" icon={Save} loading={saving} onClick={() => onSave().catch(() => {})}>{isNew ? 'Create draft' : 'Save'}</Button>
         {!isNew && (
           <>
             <Button size="sm" variant="outline" icon={Eye} onClick={preview}>Preview</Button>

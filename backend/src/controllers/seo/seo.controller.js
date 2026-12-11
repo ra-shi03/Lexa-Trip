@@ -33,7 +33,7 @@ import { slugify, escapeRegex } from '../../utils/helpers.js';
  * Hotels themselves are loaded lazily per city (scales to thousands).
  */
 export async function tree(_req, res) {
-  const [states, cities, catCounts, hotelCounts, articleCounts, cats, attractionCounts] = await Promise.all([
+  const [states, cities, catCounts, hotelCounts, articleCounts, cats, attractionCounts, itineraryCounts] = await Promise.all([
     State.find().sort({ sortOrder: 1, name: 1 }).select('name slug status isActive country').lean(),
     City.find().sort({ sortOrder: 1, name: 1 }).select('name slug state status isActive').lean(),
     HotelCategory.aggregate([{ $group: { _id: '$city', n: { $sum: 1 } } }]),
@@ -41,11 +41,14 @@ export async function tree(_req, res) {
     SeoArticle.aggregate([{ $group: { _id: { state: '$state', city: '$city' }, n: { $sum: 1 } } }]),
     HotelCategory.find().select('name slug city status').sort({ sortOrder: 1 }).lean(),
     SeoAttraction.aggregate([{ $group: { _id: '$city', n: { $sum: 1 } } }]),
+    // older itineraries of a hotel carry no city of their own: take the hotel's
+    Itinerary.aggregate([{ $lookup: { from: SeoHotel.collection.name, localField: 'hotel', foreignField: '_id', as: 'of' } }, { $group: { _id: { $ifNull: ['$city', { $first: '$of.city' }] }, n: { $sum: 1 } } }]),
   ]);
   const m = (arr) => Object.fromEntries(arr.map((x) => [String(x._id), x]));
   const cc = m(catCounts);
   const hc = m(hotelCounts);
   const ac = m(attractionCounts);
+  const ic = m(itineraryCounts);
   ok(res, {
     states: states.map((s) => ({
       ...s,
@@ -57,6 +60,7 @@ export async function tree(_req, res) {
           ...c,
           categories: cats.filter((k) => String(k.city) === String(c._id)),
           attractionCount: ac[String(c._id)]?.n || 0,
+          itineraryCount: ic[String(c._id)]?.n || 0,
           categoryCount: cc[String(c._id)]?.n || 0,
           hotelCount: hc[String(c._id)]?.n || 0,
           publishedHotels: hc[String(c._id)]?.published || 0,
@@ -91,6 +95,11 @@ export function entity(type) {
     async list(req, res) {
       const { filter, skip, limit, page, sort } = buildListQuery(req.query, { searchFields, filterFields });
       if (type === 'SeoHotel') await ensureEditorialIds();
+      if (type === 'Itinerary' && filter.city) {
+        const hotels = await SeoHotel.find({ city: filter.city }).distinct('_id');
+        filter.$and = [...(filter.$and || []), { $or: [{ city: filter.city }, { hotel: { $in: hotels } }] }];
+        delete filter.city;
+      }
       const q = Model.find(filter).sort(sort).skip(skip).limit(limit).populate(listPopulate);
       if (listSelect) q.select(listSelect);
       const [items, total] = await Promise.all([q.lean(), Model.countDocuments(filter)]);
