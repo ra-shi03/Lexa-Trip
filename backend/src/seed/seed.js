@@ -365,7 +365,7 @@ async function run() {
       robots: { index: false, follow: true },
       sitemap: { include: true, priority: 0.8, changefreq: 'weekly' },
     },
-    internalLinks: [{ label: 'Rajasthan travel guide', url: '/blog/rajasthan/' }],
+    internalLinks: [{ label: 'Rajasthan travel guide', url: '/blog/state/rajasthan/' }],
     status: 'published',
     publishedAt: new Date(),
     reviewNotes: PILOT_NOTE,
@@ -454,7 +454,7 @@ async function run() {
       secondaryKeywords: ['best area to stay in udaipur', 'udaipur resorts vs hotels'],
       robots: { index: true, follow: true },
     },
-    internalLinks: [{ label: 'Hotels in Udaipur', url: '/hotels/rajasthan/udaipur/' }],
+    internalLinks: [{ label: 'Hotels in Udaipur', url: '/blog/udaipur/' }],
     status: 'published',
     publishedAt: new Date(),
     createdBy: master._id,
@@ -469,9 +469,9 @@ async function run() {
   console.log('  Sub-admin      : subadmin@lexatrip.com / Subadmin@123  (no revenue access)');
   console.log('  Vendor         : vendor@lexatrip.com / Vendor@123');
   console.log('  Guest login    : any 10-digit mobile (e.g. 9876543210) + OTP', env.devOtp);
-  console.log('  SEO pilot      : /hotels/rajasthan/udaipur/bamboo-saa-resort-spa/');
-  console.log('                   /hotels/rajasthan/udaipur/bamboo-saa-resort-spa/itinerary/3-day-udaipur-escape/');
-  console.log('                   /blog/rajasthan/udaipur/where-to-stay-in-udaipur/');
+  console.log('  SEO pilot      : /blog/udaipur/bamboo-saa-resort-spa/');
+  console.log('                   /blog/udaipur/itineraries/3-day-udaipur-escape/');
+  console.log('                   /blog/udaipur/guides/where-to-stay-in-udaipur/');
   console.log(`  Coupons        : LEXA10, FIRSTTRIP, BUS100   (date ref ${addDays(new Date(), 0).toISOString().slice(0, 10)})\n`);
   await mongoose.disconnect();
 }

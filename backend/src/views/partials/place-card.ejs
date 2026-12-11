@@ -1,0 +1,11 @@
+<article class="card hotel-card">
+  <a href="<%= url %>" class="card-media">
+    <% if (x.heroImage && x.heroImage.url) { %>
+      <img src="<%= x.heroImage.url %>"<% if (x.heroImage.srcset) { %> srcset="<%= x.heroImage.srcset %>" sizes="(max-width: 700px) 100vw, 360px"<% } %> alt="<%= x.heroImage.alt || x.name %>" loading="lazy" width="400" height="260" />
+    <% } else { %><div class="img-placeholder"></div><% } %>
+  </a>
+  <div class="card-body">
+    <h3><a href="<%= url %>"><%= x.name %></a></h3>
+    <% if (x.shortDescription) { %><p class="muted clamp-2"><%= x.shortDescription %></p><% } %>
+  </div>
+</article>

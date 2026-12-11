@@ -131,10 +131,10 @@ export async function summarizeReviews(propertyId) {
 
 /** Admin SEO writer — suggestions only; the editor decides what to apply. */
 export async function seoAssist({ entityType = 'hotel', name, city, state, keyword, context = '' }) {
-  if (!(await isAiConfigured())) return { ...seoMetaFallback({ name, city, state, type: entityType === 'itinerary' ? 'itinerary' : 'hotel', keyword }), engine: 'rules' };
+  if (!(await isAiConfigured())) return { ...seoMetaFallback({ name, city, state, entityType, keyword }), engine: 'rules' };
   try {
     const out = await generate({
-      system: `You are a senior travel SEO editor for LexaTrip (India). Write accurate, non-spammy SEO suggestions. Never invent facts (prices, awards, distances) that are not in the context. Return ONLY JSON:
+      system: `You are a senior travel SEO editor for LexaTrip (India). Write accurate, non-spammy SEO suggestions. Never invent facts (prices, awards, distances) that are not in the context. These are editorial information pages, not booking pages: never promise prices, deals or booking. Return ONLY JSON:
 {"title": string (50-60 chars, include primary keyword), "metaDescription": string (140-158 chars, include a call to action), "h1": string, "primaryKeyword": string, "secondaryKeywords": string[5], "longTailKeywords": string[6], "outline": string[] (H2 headings), "faqs": [{"question": string, "answer": string}] (4, answers grounded in context or generic guidance), "imageAltSuggestions": string[4]}`,
       messages: [{ role: 'user', content: `Entity: ${entityType}\nName: ${name}\nLocation: ${city}, ${state}\nTarget keyword: ${keyword || '(suggest one)'}\nContext:\n${String(context).slice(0, 6000)}` }],
       json: true,
@@ -143,6 +143,6 @@ export async function seoAssist({ entityType = 'hotel', name, city, state, keywo
     });
     return { ...out, engine: 'ai' };
   } catch (e) {
-    return { ...seoMetaFallback({ name, city, state, keyword }), engine: 'rules', warning: e.message };
+    return { ...seoMetaFallback({ name, city, state, entityType, keyword }), engine: 'rules', warning: e.message };
   }
 }

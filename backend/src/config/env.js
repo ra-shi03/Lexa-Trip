@@ -72,6 +72,13 @@ function build(source) {
     message: source.SMS_INDIA_HUB_OTP_MESSAGE || '',
   },
 
+  /** Telegram-to-publish (services/telegram). TELEGRAM_RECEIVE=false: this server never reads the bot's messages */
+  telegram: {
+    token: source.TELEGRAM_BOT_TOKEN || '',
+    apiBase: (source.TELEGRAM_API_BASE || 'https://api.telegram.org').replace(/\/$/, ''),
+    receive: source.TELEGRAM_RECEIVE !== 'false',
+  },
+
   smtp: {
     host: source.SMTP_HOST,
     port: Number(source.SMTP_PORT || 587),

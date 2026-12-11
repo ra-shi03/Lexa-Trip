@@ -69,6 +69,9 @@ export const ENV_GROUPS = [
     text('SMS_INDIA_HUB_OTP_MESSAGE', 'OTP message', { check: match(/##var##|\{#var#\}/, 'Paste the approved text, with ##var## where the code goes'), hint: 'Exactly as approved on DLT. The last ##var## is the code; any before it is the app name' }),
     secret('DEV_OTP', 'Default OTP', { check: match(/^\d{6}$/, 'Enter 6 digits'), hint: 'Used only while no SMS is sent' }),
   ] },
+  { title: 'Telegram publishing', fields: [
+    secret('TELEGRAM_BOT_TOKEN', 'Bot token', { check: match(/^\d{6,12}:[\w-]{30,}$/, 'Paste the token exactly as @BotFather gave it'), hint: 'Create the bot with @BotFather. Channels are chosen under SEO CMS → Telegram publishing' }),
+  ] },
   { title: 'Push notifications (Firebase)', fields: [
     secret('FIREBASE_SERVICE_ACCOUNT', 'Service account key (JSON)', { type: 'textarea', check: keyFile }),
     text('FIREBASE_WEB_API_KEY', 'Web API key'),

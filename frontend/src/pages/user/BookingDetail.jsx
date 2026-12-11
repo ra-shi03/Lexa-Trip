@@ -64,7 +64,7 @@ export default function BookingDetail() {
         <div className="animate-fade-up mb-6 flex flex-col items-center rounded-[22px] bg-success/10 p-8 text-center">
           <CheckCircle2 size={52} className="text-success" />
           <h1 className="mt-3 text-2xl font-extrabold">{b.status === 'pending_approval' ? 'Booking request received!' : 'Booking confirmed!'}</h1>
-          <p className="mt-1 text-sm text-muted">{b.status === 'pending_approval' ? 'The property will confirm shortly. You’ll be notified.' : `Your voucher has been sent to ${b.primaryGuest?.email}.`}</p>
+          <p className="mt-1 text-sm text-muted">{b.status === 'pending_approval' ? 'The property will confirm shortly. You’ll be notified.' : b.primaryGuest?.email ? `Your voucher has been sent to ${b.primaryGuest.email}.` : 'Your booking is confirmed.'}</p>
         </div>
       )}
 
@@ -116,7 +116,7 @@ export default function BookingDetail() {
                 <div><p className="mb-2 text-sm font-bold">Passengers</p><ul className="divide-y divide-line rounded-brand border border-line text-sm">{b.passengers?.map((p, i) => <li key={i} className="flex justify-between px-3 py-2"><span>{p.fullName} {p.age ? `· ${p.age}y` : ''} {p.gender ? `· ${p.gender}` : ''}</span>{p.seatNo && <Badge tone="primary">Seat {p.seatNo}</Badge>}</li>)}</ul></div>
               </>
             )}
-            <div className="text-sm"><p className="font-bold">Primary guest</p><p>{b.primaryGuest?.name}</p><p className="flex items-center gap-1.5 text-muted"><Mail size={13} />{b.primaryGuest?.email} · <Phone size={13} />{b.primaryGuest?.phone}</p></div>
+            <div className="text-sm"><p className="font-bold">Primary guest</p><p>{b.primaryGuest?.name}</p><p className="flex items-center gap-1.5 text-muted">{b.primaryGuest?.email && <><Mail size={13} />{b.primaryGuest.email} · </>}<Phone size={13} />{b.primaryGuest?.phone}</p></div>
             {b.property?.contact?.phone && <p className="text-sm text-muted">Property contact: {b.property.contact.phone}</p>}
           </div>
           <div className="rounded-brand border border-line p-4">

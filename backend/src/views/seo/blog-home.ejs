@@ -1,0 +1,33 @@
+<%- include('../partials/head') %>
+<div class="container">
+  <header class="page-head">
+    <h1>LexaTrip travel blog</h1>
+    <p class="muted">Destinations, hotels, places to see and day-wise plans</p>
+  </header>
+  <section class="block">
+    <h2>Destinations</h2>
+    <div class="grid cards-4">
+      <% cities.forEach(function (c) { %>
+        <a class="card" href="<%= paths.cityHotels(null, c) %>">
+          <% if (c.image) { %><img src="<%= c.image %>" alt="<%= c.name %>" loading="lazy" width="400" height="240" /><% } %>
+          <div class="card-body"><h3><%= c.name %></h3><p class="muted small"><%= c.state && c.state.name %></p></div>
+        </a>
+      <% }) %>
+    </div>
+    <% if (!cities.length) { %><p class="muted">Destinations are being added.</p><% } %>
+  </section>
+  <% if (latest.length) { %>
+  <section class="block">
+    <h2>Latest guides</h2>
+    <div class="grid cards-3">
+      <% latest.forEach(function (a) { %>
+        <a class="card" href="<%= paths.article(a.state, a.city, a) %>">
+          <% if (a.coverImage && a.coverImage.url) { %><img src="<%= a.coverImage.url %>" alt="<%= a.coverImage.alt || a.title %>" loading="lazy" width="400" height="240" /><% } %>
+          <div class="card-body"><h3><%= a.title %></h3><% if (a.excerpt) { %><p class="muted clamp-2"><%= a.excerpt %></p><% } %></div>
+        </a>
+      <% }) %>
+    </div>
+  </section>
+  <% } %>
+</div>
+<%- include('../partials/footer') %>

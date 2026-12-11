@@ -76,6 +76,8 @@ export async function updateSettings(req, res) {
   const perm = SECTION_PERMISSION[section];
   if (req.admin.role !== 'master' && !req.admin.permissions.includes(perm)) throw ApiError.forbidden();
   if (req.admin.role !== 'master' && ['finance', 'commission'].includes(perm)) throw ApiError.forbidden('Restricted to the master admin');
+  // who may publish is the master admin's choice: a sub-admin's save keeps it as it is
+  if (section === 'seo' && req.admin.role !== 'master') req.body = { ...req.body, publishing: (await getSettings()).seo.publishing };
   // Platform timezone changes what "today" means for every booking and deal → master admin only, valid IANA zone only
   if (section === 'regional') {
     if (req.admin.role !== 'master') throw ApiError.forbidden('Only the master admin can change the platform timezone');

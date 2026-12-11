@@ -121,19 +121,73 @@ export function planTripFallback({ destination, days = 3, interests = [] }) {
   };
 }
 
-export function seoMetaFallback({ name, city, state, type = 'hotel', keyword }) {
-  const kw = keyword || `${name} ${city}`;
+/** Cuts at a word boundary so a suggestion never ends in half a word */
+const fit = (text, max) => (text.length <= max ? text : text.slice(0, max + 1).replace(/\s+\S*$/, '').replace(/[\s,:;.&—-]+$/, ''));
+
+/** Wording per kind of page. These are editorial pages: no prices, offers, booking promises or facts we don't have. */
+const SEO_RULES = {
+  hotel: {
+    suffix: 'Overview & Guide',
+    description: (n, at) => `${n}${at}: overview, facilities, photos and helpful information for planning your visit.`,
+    secondary: (c) => [`hotels in ${c}`, `where to stay in ${c}`, `${c} hotels`],
+    longTail: (n) => [`${n} photos`, `${n} facilities`, `${n} location`],
+    outline: ['Overview', 'Rooms', 'Dining', 'Facilities & amenities', 'Nearby attractions', 'How to reach'],
+  },
+  attraction: {
+    suffix: 'Visitor Guide',
+    description: (n, at) => `Plan your visit to ${n}${at}: what to see and useful visitor information.`,
+    secondary: (c) => [`places to visit in ${c}`, `${c} sightseeing`, `${c} tourist attractions`],
+    longTail: (n) => [`${n} timings`, `${n} entry fee`, `how to reach ${n}`],
+    outline: ['About', 'What to see', 'Timings and entry', 'How to reach', 'Best time to visit'],
+  },
+  itinerary: {
+    suffix: 'Travel Plan',
+    description: (n, at, c) => `${n}: a day-wise plan with places to see and helpful tips for your trip${c ? ` to ${c}` : ''}.`,
+    secondary: (c) => [`${c} itinerary`, `${c} trip plan`, `places to visit in ${c}`],
+    longTail: (n, c) => [`${c} day wise plan`, `things to do in ${c}`],
+    outline: ['Trip overview', 'Day-wise plan', 'Where to eat', 'Getting around', 'Travel tips'],
+  },
+  article: {
+    suffix: 'Travel Guide',
+    description: (n, at, c) => `${n}. Read this travel guide before you plan your trip${c ? ` to ${c}` : ''}.`,
+    secondary: (c) => [`${c} travel guide`, `places to visit in ${c}`, `${c} travel tips`],
+    longTail: (n, c) => [`things to do in ${c}`, `how to plan a ${c} trip`],
+    outline: ['Introduction', 'What to know', 'Places to see', 'Travel tips'],
+  },
+  category: {
+    suffix: 'Where to Stay',
+    description: (n, at) => `${n}${at}: details and photos to help you choose where to stay.`,
+    secondary: (c) => [`hotels in ${c}`, `where to stay in ${c}`],
+    longTail: (n, c) => [`${n} in ${c} with photos`, `places to stay in ${c}`],
+    outline: ['Overview', 'Places to stay', 'Areas to consider', 'How to choose'],
+  },
+  guide: {
+    suffix: 'Travel Guide',
+    description: (n) => `A travel guide to ${n}: places to see, where to stay and tips for planning your trip.`,
+    secondary: (c) => [`places to visit in ${c}`, `where to stay in ${c}`, `${c} travel tips`],
+    longTail: (n, c) => [`things to do in ${c}`, `how to plan a ${c} trip`],
+    outline: ['Overview', 'Places to see', 'Where to stay', 'Best time to visit', 'How to reach'],
+  },
+};
+
+export function seoMetaFallback({ name, city, state, entityType = 'hotel', keyword }) {
+  const kind = ['category', 'attraction', 'itinerary', 'article', 'guide'].find((k) => entityType.includes(k.slice(0, 7))) || 'hotel';
+  const rule = SEO_RULES[kind];
+  const subject = (name || city || state || '').trim();
+  const has = (word) => !word || subject.toLowerCase().includes(word.toLowerCase());
+  // Don't repeat the city when the name already says it
+  const place = has(city) ? subject : `${subject}${kind === 'category' ? ' in' : ','} ${city}`;
+  const at = has(city) ? '' : ` in ${[city, state !== city && state].filter(Boolean).join(', ')}`;
+  const near = (city || state || '').trim();
+  const full = has(rule.suffix) ? place : `${place} — ${rule.suffix}`;
   return {
-    title: `${name}, ${city} — Rooms, Photos & Best Price`.slice(0, 60),
-    metaDescription: `Explore ${name} in ${city}, ${state}: room types, amenities, photos, itineraries and guest info. Book your stay with LexaTrip at the best price.`.slice(0, 158),
-    primaryKeyword: kw.toLowerCase(),
-    secondaryKeywords: [`${type} in ${city}`, `${city} ${type} booking`, `best ${type}s in ${city}`].map((s) => s.toLowerCase()),
-    longTailKeywords: [`${name} ${city} room price`, `${name} ${city} reviews and photos`, `luxury stay near ${city} lake`].map((s) => s.toLowerCase()),
-    h1: `${name}, ${city}`,
-    outline: ['Overview', 'Rooms & suites', 'Dining', 'Facilities & amenities', 'Nearby attractions', 'How to reach', 'FAQs'],
-    faqs: [
-      { question: `What is the check-in time at ${name}?`, answer: 'Please refer to the hotel policies section above.' },
-      { question: `How far is ${name} from ${city} city centre?`, answer: 'See the location section for distance and directions.' },
-    ],
+    title: full.length <= 60 ? full : fit(place, 60),
+    metaDescription: fit(rule.description(subject, at, near), 158),
+    primaryKeyword: (keyword || subject).toLowerCase(),
+    secondaryKeywords: near ? rule.secondary(near).map((s) => s.toLowerCase()) : [],
+    longTailKeywords: near ? rule.longTail(subject, near).map((s) => s.toLowerCase()) : [],
+    h1: kind === 'guide' ? full.replace(' — ', ' ') : place,
+    outline: rule.outline,
+    faqs: [], // an answer would be an invented fact
   };
 }

@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { seoMetaSchema, contentSchema, faqSchema, imageSchema, internalLinkSchema, workflowFields } from '../SeoMeta.js';
+import { seoMetaSchema, contentSchema, faqSchema, imageSchema, videoSchema, internalLinkSchema, workflowFields } from '../SeoMeta.js';
 
 /**
  * SEO article / guide attached to a State or City (and optionally a hotel).
@@ -19,6 +19,7 @@ const seoArticleSchema = new mongoose.Schema(
     tags: [String],
     readingMinutes: Number,
     content: { type: contentSchema, default: () => ({}) },
+    videos: [videoSchema],
     faqs: [faqSchema],
     seo: { type: seoMetaSchema, default: () => ({}) },
     internalLinks: [internalLinkSchema],

@@ -5,7 +5,7 @@
     <h1><%= (a.content && a.content.h1) || a.title %></h1>
     <p class="muted small">By <%= a.authorName %><% if (a.publishedAt) { %> · <time datetime="<%= new Date(a.publishedAt).toISOString() %>"><%= formatDateTime(a.publishedAt, { day: 'numeric', month: 'long', year: 'numeric' }) %></time><% } %></p>
   </header>
-  <% if (a.coverImage && a.coverImage.url) { %><img class="hero-main narrow" src="<%= a.coverImage.url %>" alt="<%= a.coverImage.alt || a.title %>" width="1000" height="560" fetchpriority="high" /><% } %>
+  <% if (a.coverImage && a.coverImage.url) { %><img class="hero-main narrow" src="<%= a.coverImage.url %>"<% if (a.coverImage.srcset) { %> srcset="<%= a.coverImage.srcset %>" sizes="(max-width: 900px) 100vw, 800px"<% } %> alt="<%= a.coverImage.alt || a.title %>" width="1000" height="560" fetchpriority="high" /><% } %>
 
   <div class="narrow">
     <% if (a.excerpt) { %><p class="lead"><%= a.excerpt %></p><% } %>
@@ -20,6 +20,8 @@
     </section>
     <% } %>
 
+    <%- include('../partials/videos', { videos: a.videos }) %>
+    <%- include('../partials/ad', { slot: 'contentSlot' }) %>
     <%- include('../partials/faqs', { faqs: a.faqs }) %>
     <%- include('../partials/links', {
       heading: 'Keep reading',

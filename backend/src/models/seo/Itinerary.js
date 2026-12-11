@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { seoMetaSchema, contentSchema, faqSchema, imageSchema, internalLinkSchema, workflowFields } from '../SeoMeta.js';
+import { seoMetaSchema, contentSchema, faqSchema, imageSchema, videoSchema, internalLinkSchema, workflowFields } from '../SeoMeta.js';
 
 const daySchema = new mongoose.Schema(
   {
@@ -20,7 +20,9 @@ const daySchema = new mongoose.Schema(
  */
 const itinerarySchema = new mongoose.Schema(
   {
-    hotel: { type: mongoose.Schema.Types.ObjectId, ref: 'SeoHotel', required: true, index: true },
+    hotel: { type: mongoose.Schema.Types.ObjectId, ref: 'SeoHotel', index: true }, // empty = a destination itinerary
+    state: { type: mongoose.Schema.Types.ObjectId, ref: 'State' },
+    city: { type: mongoose.Schema.Types.ObjectId, ref: 'City' }, // taken from the hotel when there is one
     title: { type: String, required: true, trim: true },
     slug: { type: String, required: true, lowercase: true },
     durationDays: { type: Number, default: 1 },
@@ -45,6 +47,7 @@ const itinerarySchema = new mongoose.Schema(
     },
 
     content: { type: contentSchema, default: () => ({}) },
+    videos: [videoSchema],
     faqs: [faqSchema],
     seo: { type: seoMetaSchema, default: () => ({}) },
     internalLinks: [internalLinkSchema],
@@ -56,6 +59,7 @@ const itinerarySchema = new mongoose.Schema(
 itinerarySchema.index({ hotel: 1, slug: 1 }, { unique: true });
 
 itinerarySchema.index({ hotel: 1, status: 1 });
+itinerarySchema.index({ city: 1, status: 1 });
 itinerarySchema.index({ status: 1, updatedAt: -1 });
 itinerarySchema.index({ scheduledAt: 1 }, { partialFilterExpression: { scheduledAt: { $type: 'date' } } });
 

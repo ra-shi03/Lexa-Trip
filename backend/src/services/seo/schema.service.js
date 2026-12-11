@@ -32,7 +32,7 @@ export function hotelSchema(h, url, siteUrl) {
     url,
     description: h.shortDescription || stripHtml(h.description).slice(0, 300),
     image: images.slice(0, 10),
-    ...(h.starRating ? { starRating: { '@type': 'Rating', ratingValue: h.starRating } } : {}),
+    ...(h.starRating && h.starVerified !== false ? { starRating: { '@type': 'Rating', ratingValue: h.starRating } } : {}),
     address: {
       '@type': 'PostalAddress',
       streetAddress: [h.address?.line1, h.address?.area].filter(Boolean).join(', ') || undefined,
@@ -109,4 +109,30 @@ export function finalSchemas(auto, seo) {
     }
   }
   return out;
+}
+
+export function attractionSchema(a, url, siteUrl) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'TouristAttraction',
+    name: a.name,
+    url,
+    description: a.shortDescription || stripHtml(a.description).slice(0, 300) || undefined,
+    image: a.heroImage?.url ? [absolute(a.heroImage.url, siteUrl)] : undefined,
+    address: { '@type': 'PostalAddress', streetAddress: a.address || undefined, addressLocality: a.city?.name, addressRegion: a.state?.name },
+    ...(a.geo?.lat ? { geo: { '@type': 'GeoCoordinates', latitude: a.geo.lat, longitude: a.geo.lng } } : {}),
+  };
+}
+
+/** Google asks for a name, a thumbnail and a date: a video without a poster is shown on the page but not described */
+export function videoSchemas(doc, siteUrl) {
+  return (doc.videos || []).filter((v) => v.url && v.poster).map((v) => ({
+    '@context': 'https://schema.org',
+    '@type': 'VideoObject',
+    name: v.title || doc.name || doc.title,
+    description: v.caption || v.title || doc.name || doc.title,
+    contentUrl: absolute(v.url, siteUrl),
+    thumbnailUrl: absolute(v.poster, siteUrl),
+    uploadDate: new Date(doc.publishedAt || doc.createdAt || Date.now()).toISOString(),
+  }));
 }

@@ -49,6 +49,8 @@ export const schemas = {
     passengers: z.array(z.object({
       fullName: z.string().min(2),
       gender: z.string(),
+      // with gender 'other': which of the two the airline ticket shows
+      ticketGender: z.enum(['male', 'female']).optional(),
       age: z.coerce.number().int().min(0).max(120).optional(),
       type: z.enum(['adult', 'child', 'infant']).default('adult'),
       idType: z.string().optional(),
@@ -57,8 +59,9 @@ export const schemas = {
       passportNumber: z.string().trim().max(20).optional(),
       passportExpiry: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       nationality: z.string().trim().max(40).optional(),
-    })).min(1).max(9),
-    primaryGuest: guest,
+    }).refine((p) => p.gender !== 'other' || p.ticketGender, { message: 'Choose Male or Female for the ticket', path: ['ticketGender'] })).min(1).max(9),
+    // a flight needs no email: an empty box counts as not given
+    primaryGuest: guest.extend({ email: z.preprocess((v) => String(v ?? '').trim() || undefined, z.string().email('Enter a valid email, or leave it empty').optional()) }),
     couponCode: z.string().optional(),
     gst: z.object({
       number: z.string().trim().regex(/^[0-9A-Z]{15}$/, 'Enter a valid 15-character GSTIN'),

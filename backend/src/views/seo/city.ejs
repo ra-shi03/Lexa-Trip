@@ -2,8 +2,8 @@
 <div class="container">
   <header class="page-head">
     <p class="eyebrow"><%= state.name %> · <%= state.country || 'India' %></p>
-    <h1><%= (city.content && city.content.h1) || ('Hotels in ' + city.name + ', ' + state.name) %></h1>
-    <p class="muted"><%= hotels.length %> stays · handpicked hotels, resorts and villas</p>
+    <h1><%= (city.content && city.content.h1) || (city.name + ' travel guide') %></h1>
+    <p class="muted">Where to stay, what to see and how to plan your days in <%= city.name %></p>
   </header>
 
   <% if (categories.length) { %>
@@ -14,16 +14,36 @@
 
   <%- include('../partials/content', { content: city.content }) %>
 
+  <% if (hotels.length) { %>
   <section class="block">
-    <h2>All hotels in <%= city.name %></h2>
+    <h2>Hotels in <%= city.name %></h2>
     <div class="grid cards-3">
       <% hotels.forEach(function (h) { %><%- include('../partials/hotel-card', { h: h, url: paths.hotel(state, city, h) }) %><% }) %>
     </div>
   </section>
+  <% } %>
+
+  <% if (attractions.length) { %>
+  <section class="block">
+    <h2><a href="<%= paths.attractions(city) %>">Places to visit in <%= city.name %></a></h2>
+    <div class="grid cards-4">
+      <% attractions.forEach(function (x) { %><%- include('../partials/place-card', { x: x, url: paths.attraction(city, x) }) %><% }) %>
+    </div>
+  </section>
+  <% } %>
+
+  <% if (itineraries.length) { %>
+  <section class="block">
+    <h2><%= city.name %> itineraries</h2>
+    <ul class="link-list">
+      <% itineraries.forEach(function (it) { %><li><a href="<%= paths.itinerary(state, city, null, it) %>"><%= it.title %></a></li><% }) %>
+    </ul>
+  </section>
+  <% } %>
 
   <% if (articles.length) { %>
   <section class="block">
-    <h2><%= city.name %> travel guides</h2>
+    <h2><a href="<%= paths.cityBlog(state, city) %>"><%= city.name %> travel guides</a></h2>
     <ul class="link-list">
       <% articles.forEach(function (a) { %><li><a href="<%= paths.article(state, city, a) %>"><%= a.title %></a></li><% }) %>
     </ul>

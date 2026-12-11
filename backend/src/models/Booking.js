@@ -7,6 +7,7 @@ const passengerSchema = new mongoose.Schema(
     fullName: String,
     age: Number,
     gender: String,
+    ticketGender: String, // flights, when gender is 'other': what the airline ticket shows
     seatNo: String,
     idType: String,
     idNumber: String,

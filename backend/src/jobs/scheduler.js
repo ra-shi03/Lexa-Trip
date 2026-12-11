@@ -6,6 +6,7 @@ import { expireHolds, settleSupplierCharges } from '../services/booking.service.
 import { reconcile } from '../services/reconciliation.service.js';
 import { syncNewCities } from '../services/supplierHotels.service.js';
 import { publishScheduled } from '../services/seo/content.service.js';
+import { startTelegram, processTelegram } from '../services/telegram/bot.js';
 import Booking from '../models/Booking.js';
 import { toDay } from '../utils/helpers.js';
 
@@ -21,6 +22,7 @@ const jobs = [
   { name: 'checkin-reminders', everyMs: 15 * 60_000, run: sendCheckinReminders },
   { name: 'abandoned-visits', everyMs: 5 * 60_000, run: sendAbandonedReminders },
   { name: 'publish-scheduled-seo', everyMs: 60_000, run: publishScheduled },
+  { name: 'telegram-publish', everyMs: 3_000, run: processTelegram },
   { name: 'api-hotels-new-cities', everyMs: 60_000, run: syncNewCities },
   { name: 'flight-cancellation-charges', everyMs: 30 * 60_000, run: settleSupplierCharges }, // money-free: only records the refund amount
   // payment reconciliation: these jobs never move money (see services/reconciliation.service.js)
@@ -47,6 +49,7 @@ const jobs = [
 ];
 
 export function startScheduler() {
+  startTelegram();
   for (const job of jobs) {
     const tick = async () => {
       try {

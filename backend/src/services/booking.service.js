@@ -282,7 +282,7 @@ export async function createFlightBooking({ user, input, source = 'web' }) {
     infants: input.passengers.filter((p) => p.type === 'infant').length,
   };
   if (!pax.adults) throw ApiError.badRequest('At least one adult passenger is required');
-  const { company } = await getSettings();
+  const { company, brand } = await getSettings();
   const agencyMobile = String(company?.phone || '').replace(/\D/g, '').slice(-10);
   let priced;
   try {
@@ -298,7 +298,9 @@ export async function createFlightBooking({ user, input, source = 'web' }) {
   if (provider.hold) {
     try {
       ({ refNo: providerRef } = await provider.hold({
-        quote: quoted, reference: bookingCode, passengers: input.passengers, contact: input.primaryGuest, gst: input.gst,
+        quote: quoted, reference: bookingCode, passengers: input.passengers, gst: input.gst,
+        // the supplier asks for an email; when the guest gives none, its copy comes to the company
+        contact: { ...input.primaryGuest, email: input.primaryGuest.email || company?.email || brand?.supportEmail || '' },
         agencyMobile,
       }));
     } catch (e) {

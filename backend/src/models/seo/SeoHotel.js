@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { seoMetaSchema, contentSchema, faqSchema, imageSchema, internalLinkSchema, workflowFields } from '../SeoMeta.js';
+import { seoMetaSchema, contentSchema, faqSchema, imageSchema, videoSchema, internalLinkSchema, workflowFields } from '../SeoMeta.js';
 
 const roomSchema = new mongoose.Schema(
   {
@@ -31,6 +31,8 @@ const seoHotelSchema = new mongoose.Schema(
     property: { type: mongoose.Schema.Types.ObjectId, ref: 'Property' }, // link to bookable listing
     propertyType: { type: String, default: 'Hotel' }, // Hotel | Resort | Villa … (schema.org @type hint)
     starRating: { type: Number, min: 0, max: 5 },
+    starVerified: { type: Boolean, default: false }, // an unchecked rating is never shown to the public
+    editorialId: { type: String }, // LEXA-UDR-H0001, see services/seo/editorialId.service.js
 
     // Details
     shortDescription: { type: String, maxlength: 400 },
@@ -57,6 +59,7 @@ const seoHotelSchema = new mongoose.Schema(
 
     // Content + SEO
     content: { type: contentSchema, default: () => ({}) },
+    videos: [videoSchema],
     faqs: [faqSchema],
     seo: { type: seoMetaSchema, default: () => ({}) },
     internalLinks: [internalLinkSchema],
@@ -75,6 +78,7 @@ seoHotelSchema.index({ city: 1, status: 1, starRating: -1, name: 1 }); // public
 seoHotelSchema.index({ categories: 1, status: 1 }); // category pages
 seoHotelSchema.index({ status: 1, updatedAt: -1 }); // admin lists / sitemap
 seoHotelSchema.index({ scheduledAt: 1 }, { partialFilterExpression: { scheduledAt: { $type: 'date' } } }); // scheduler
+seoHotelSchema.index({ editorialId: 1 }, { unique: true, partialFilterExpression: { editorialId: { $type: 'string' } } });
 seoHotelSchema.index({ property: 1 }, { sparse: true });
 
 export default mongoose.model('SeoHotel', seoHotelSchema);

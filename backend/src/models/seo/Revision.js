@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 /** Full snapshot taken on every save of an SEO entity → history + one-click restore */
 const revisionSchema = new mongoose.Schema(
   {
-    entityType: { type: String, required: true, enum: ['SeoHotel', 'Itinerary', 'SeoArticle', 'HotelCategory', 'City', 'State'] },
+    entityType: { type: String, required: true, enum: ['SeoHotel', 'Itinerary', 'SeoArticle', 'SeoAttraction', 'HotelCategory', 'City', 'State'] },
     entityId: { type: mongoose.Schema.Types.ObjectId, required: true },
     version: Number,
     status: String,

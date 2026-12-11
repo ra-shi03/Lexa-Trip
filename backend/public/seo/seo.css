@@ -92,6 +92,9 @@ a.card:hover, .hotel-card:hover { box-shadow: 0 12px 30px rgba(20,33,61,.08); te
 .prose h2 { margin-top: 1.4em; }
 .prose ul, .prose ol { padding-left: 1.2em; }
 .prose img { margin: 1em 0; }
+.video { margin: 0; }
+.video video { width: 100%; max-height: 520px; background: #000; border-radius: 12px; }
+.day-photo { width: 100%; max-width: 420px; height: auto; border-radius: 12px; margin: 8px 0; }
 .prose blockquote { margin: 1em 0; padding: 12px 16px; border-left: 4px solid var(--primary); background: var(--surface); border-radius: 0 var(--radius) var(--radius) 0; }
 .amenity-list { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
 .amenity-list li { padding: 10px 14px; background: var(--surface); border-radius: var(--radius); font-weight: 500; }
@@ -136,3 +139,7 @@ a.card:hover, .hotel-card:hover { box-shadow: 0 12px 30px rgba(20,33,61,.08); te
 @media (max-width: 760px) { .footer-grid { grid-template-columns: 1fr 1fr; } }
 
 .error-page { padding: 120px 16px; text-align: center; }
+
+/* ad slots: nothing is reserved when Google returns no ad */
+.ad-slot { margin: 24px 0; overflow: hidden; max-width: 100%; }
+.ad-slot ins[data-ad-status='unfilled'] { display: none !important; }

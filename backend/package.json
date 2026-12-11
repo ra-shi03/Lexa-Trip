@@ -10,6 +10,7 @@
     "seed": "node src/seed/seed.js",
     "seed:env": "node src/seed/seedEnv.js",
     "seed:pages": "node src/seed/sitePages.js",
+    "seed:attractions": "node src/seed/attractions.js",
     "start:cluster": "CLUSTER_WORKERS=-1 NODE_ENV=production node server.js",
     "indexes": "node src/seed/syncIndexes.js",
     "fix:offers": "node src/scripts/enforceSingleOfferBookings.js"

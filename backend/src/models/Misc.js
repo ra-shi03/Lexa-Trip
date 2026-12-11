@@ -79,6 +79,8 @@ const mediaSchema = new mongoose.Schema(
     title: String,
     folder: { type: String, default: 'general' }, // e.g. rajasthan/udaipur/bamboo-saa-resort-spa
     uploadedBy: { type: ObjectId, ref: 'Admin' },
+    originalKey: { type: String, select: false }, // the untouched original, in private storage
+    variants: [String], // other public files that belong to it (smaller sizes, a video's poster)
   },
   { timestamps: true },
 );

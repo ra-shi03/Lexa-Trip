@@ -2,7 +2,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router';
 import {
   LayoutDashboard, Users, Store, Building2, CalendarDays, CalendarCheck, Receipt, RotateCcw, Wallet, Percent, BarChart3, Layers, MapPin, Tag, Image, FileText,
   HelpCircle, Star, LifeBuoy, Palette, ToggleLeft, Plug, UserCog, ScrollText, Globe, FolderOpen, FileSpreadsheet, Network, ArrowLeftRight, Images, Bot, Settings, Smartphone, LogIn, Globe2,
-  TrendingUp, MessagesSquare, HardDriveUpload, ThumbsUp, Sparkles, BedDouble, ClipboardList, TicketPercent, HandCoins, LayoutTemplate, Monitor, Info, Lock, ReceiptText, CircleX, Mail, ListChecks, Megaphone, Briefcase, Cable, Database, BrainCircuit } from 'lucide-react';
+  TrendingUp, MessagesSquare, HardDriveUpload, ThumbsUp, Sparkles, BedDouble, ClipboardList, TicketPercent, HandCoins, LayoutTemplate, Monitor, Info, Lock, ReceiptText, CircleX, Mail, ListChecks, Megaphone, Briefcase, Cable, Database, BrainCircuit , Landmark, ClipboardCheck, Send } from 'lucide-react';
 import { PanelLayout } from '../../components/layout/PanelLayout';
 import { PanelLogin } from '../../components/panel/PanelLogin';
 import { PageLoader } from '../../components/ui';
@@ -84,6 +84,9 @@ export function AdminShell() {
     { section: 'SEO CMS', items: [
       { to: '/admin/seo', label: 'SEO overview', icon: Globe, perm: 'seo', end: true },
       { to: '/admin/seo/explorer', label: 'Content explorer', icon: FolderOpen, perm: 'seo' },
+      { to: '/admin/seo/attractions', label: 'Tourist attractions', icon: Landmark, perm: 'seo' },
+      { to: '/admin/seo/telegram', label: 'Telegram publishing', icon: Send, perm: 'seo' },
+      { to: '/admin/seo/reports', label: 'Reports & checks', icon: ClipboardCheck, perm: 'seo' },
       { to: '/admin/seo/media', label: 'Media library', icon: Images, perm: 'media' },
       { to: '/admin/seo/import', label: 'Bulk import', icon: FileSpreadsheet, perm: 'seo' },
       { to: '/admin/seo/sitemap', label: 'Sitemap & Search Console', icon: Network, perm: 'seo' },

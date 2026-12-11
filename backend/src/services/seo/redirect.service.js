@@ -2,6 +2,7 @@ import { Redirect } from '../../models/seo/Revision.js';
 import SeoHotel from '../../models/seo/SeoHotel.js';
 import Itinerary from '../../models/seo/Itinerary.js';
 import SeoArticle from '../../models/seo/SeoArticle.js';
+import SeoAttraction from '../../models/seo/SeoAttraction.js';
 import HotelCategory from '../../models/seo/HotelCategory.js';
 import { City, State } from '../../models/Location.js';
 import { paths } from './url.service.js';
@@ -12,24 +13,22 @@ import { ApiError } from '../../utils/ApiError.js';
 
 const published = { status: 'published' };
 
-async function hotelTree(filter, state, city, add) {
-  const hotels = await SeoHotel.find({ ...filter, ...published }).select('slug').lean();
-  for (const h of hotels) add(`hotel:${h._id}`, paths.hotel(state, city, h));
-  const its = await Itinerary.find({ hotel: { $in: hotels.map((h) => h._id) }, ...published }).select('slug hotel').lean();
-  const slugOf = new Map(hotels.map((h) => [String(h._id), h.slug]));
-  for (const i of its) add(`itinerary:${i._id}`, paths.itinerary(state, city, slugOf.get(String(i.hotel)), i));
-}
-
 async function cityTree(state, city, add) {
   add(`cityHotels:${city._id}`, paths.cityHotels(state, city));
   add(`cityBlog:${city._id}`, paths.cityBlog(state, city));
-  const [cats, articles] = await Promise.all([
+  add(`attractions:${city._id}`, paths.attractions(city));
+  const hotels = await SeoHotel.find({ city: city._id }).select('slug status').lean();
+  const [cats, articles, attractions, itineraries] = await Promise.all([
     HotelCategory.find({ city: city._id, ...published }).select('slug').lean(),
     SeoArticle.find({ city: city._id, ...published }).select('slug').lean(),
+    SeoAttraction.find({ city: city._id, ...published }).select('slug').lean(),
+    Itinerary.find({ $or: [{ city: city._id }, { hotel: { $in: hotels.map((h) => h._id) } }], ...published }).select('slug').lean(),
   ]);
   for (const c of cats) add(`category:${c._id}`, paths.category(state, city, c));
   for (const a of articles) add(`article:${a._id}`, paths.article(state, city, a));
-  await hotelTree({ city: city._id }, state, city, add);
+  for (const a of attractions) add(`attraction:${a._id}`, paths.attraction(city, a));
+  for (const i of itineraries) add(`itinerary:${i._id}`, paths.itinerary(state, city, null, i));
+  for (const h of hotels) if (h.status === 'published') add(`hotel:${h._id}`, paths.hotel(state, city, h));
 }
 
 /**
@@ -39,13 +38,7 @@ async function cityTree(state, city, add) {
 export async function descendantPaths(type, id) {
   const map = new Map();
   const add = (key, path) => map.set(key, path);
-  if (type === 'SeoHotel') {
-    const hotel = await SeoHotel.findById(id).populate('state', 'slug').populate('city', 'slug').lean();
-    if (hotel?.state && hotel.city) {
-      const its = await Itinerary.find({ hotel: id, ...published }).select('slug').lean();
-      for (const i of its) add(`itinerary:${i._id}`, paths.itinerary(hotel.state, hotel.city, hotel, i));
-    }
-  } else if (type === 'City') {
+  if (type === 'City') {
     const city = await City.findById(id).populate('state', 'slug').lean();
     if (city?.state) await cityTree(city.state, city, add);
   } else if (type === 'State') {
@@ -69,33 +62,39 @@ export async function addRedirects(moves) {
 }
 
 const has = {
-  cityHotels: (city) => SeoHotel.exists({ city: city._id, ...published }),
+  cityHotels: async (city) => (await SeoHotel.exists({ city: city._id, ...published })) || (await SeoAttraction.exists({ city: city._id, ...published }))
+    || (await SeoArticle.exists({ city: city._id, ...published })) || Itinerary.exists({ city: city._id, ...published }),
   cityBlog: (city) => SeoArticle.exists({ city: city._id, ...published }),
+  attractions: (city) => SeoAttraction.exists({ city: city._id, ...published }),
   stateBlog: async (state) => (await SeoArticle.exists({ state: state._id, ...published })) || SeoHotel.exists({ state: state._id, ...published }),
 };
 
+/** The state and city of a page; an itinerary saved before it had its own takes its hotel's */
+const placeOf = (d) => (d.city ? d : d.hotel || {});
+
 /**
- * The closest page that will still open after `d` is gone (call after deleting it). City and state hubs answer
- * "not found" once empty, so each is checked before visitors are sent there; the home page is the last resort.
+ * The closest page that will still open after `d` is gone (call after deleting it). Hubs answer
+ * "not found" once empty, so each is checked before visitors are sent there; the blog home is the last resort.
  */
 export async function liveParent(type, d) {
-  if (type === 'Itinerary' && d.hotel?.status !== 'draft' && await SeoHotel.exists({ _id: d.hotel._id, ...published })) return paths.hotel(d.hotel.state, d.hotel.city, d.hotel);
-  const { state, city } = type === 'Itinerary' ? d.hotel : d;
-  const hotels = city && await has.cityHotels(city);
-  const guides = city && await has.cityBlog(city);
-  const order = type === 'SeoArticle' ? [guides && paths.cityBlog(state, city), hotels && paths.cityHotels(state, city)] : [hotels && paths.cityHotels(state, city), guides && paths.cityBlog(state, city)];
-  const found = order.find(Boolean);
-  if (found) return found;
-  return state && await has.stateBlog(state) ? paths.stateBlog(state) : '/';
+  const { state, city } = placeOf(d);
+  if (type === 'Itinerary' && d.hotel && await SeoHotel.exists({ _id: d.hotel._id, ...published })) return paths.hotel(state, city, d.hotel);
+  if (city) {
+    if (type === 'SeoArticle' && await has.cityBlog(city)) return paths.cityBlog(state, city);
+    if (type === 'SeoAttraction' && await has.attractions(city)) return paths.attractions(city);
+    if (await has.cityHotels(city)) return paths.cityHotels(state, city);
+  }
+  return state && await has.stateBlog(state) ? paths.stateBlog(state) : paths.blogHome();
 }
 
 /** A deletion can empty a hub that older redirects point at — move those on to `parent` (which still opens). */
 export async function retireEmptyHubs(type, d, parent) {
-  const { state, city } = type === 'Itinerary' ? d.hotel : d;
+  const { state, city } = placeOf(d);
   if (!state) return;
   const hubs = [
     city && !(await has.cityHotels(city)) && paths.cityHotels(state, city),
     city && !(await has.cityBlog(city)) && paths.cityBlog(state, city),
+    city && !(await has.attractions(city)) && paths.attractions(city),
     !(await has.stateBlog(state)) && paths.stateBlog(state),
   ].filter(Boolean);
   if (!hubs.length) return;

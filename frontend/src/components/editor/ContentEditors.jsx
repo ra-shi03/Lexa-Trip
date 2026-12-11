@@ -57,7 +57,7 @@ export function LinksEditor({ value = [], onChange }) {
       render={(l, update) => (
         <div className="grid gap-2 sm:grid-cols-2">
           <input className="input input-sm" placeholder="Anchor text" value={l.label} onChange={(e) => update({ label: e.target.value })} />
-          <input className="input input-sm" placeholder="/hotels/rajasthan/udaipur/..." value={l.url} onChange={(e) => update({ url: e.target.value })} />
+          <input className="input input-sm" placeholder="/blog/udaipur/..." value={l.url} onChange={(e) => update({ url: e.target.value })} />
         </div>
       )}
     />
@@ -68,5 +68,28 @@ export function LinksEditor({ value = [], onChange }) {
 export function StringList({ value = [], onChange, placeholder, addLabel = 'Add' }) {
   return (
     <Repeater compact items={value.map((v) => ({ v }))} onChange={(arr) => onChange(arr.map((x) => x.v))} newItem={() => ({ v: '' })} addLabel={addLabel} render={(x, update) => <input className="input input-sm" placeholder={placeholder} value={x.v} onChange={(e) => update({ v: e.target.value })} />} />
+  );
+}
+
+/** Videos shown on the page. A poster (preview picture) is needed for Google to list a video. */
+export function VideoList({ value = [], onChange }) {
+  return (
+    <Repeater
+      items={value}
+      onChange={onChange}
+      newItem={() => ({ url: '', title: '', caption: '', poster: '' })}
+      addLabel="Add video"
+      render={(v, update) => (
+        <div className="grid gap-3 sm:grid-cols-[200px_1fr]">
+          {v.url ? <video src={v.url} poster={v.poster || undefined} controls preload="metadata" className="w-full rounded-brand bg-black" /> : <div className="grid aspect-video place-items-center rounded-brand bg-surface text-xs text-muted">No video yet</div>}
+          <div className="space-y-2">
+            <Input label="Video address (MP4)" value={v.url} onChange={(e) => update({ url: e.target.value.trim() })} />
+            <Input label="Title" value={v.title || ''} onChange={(e) => update({ title: e.target.value })} />
+            <Input label="Caption" value={v.caption || ''} onChange={(e) => update({ caption: e.target.value })} />
+            <Input label="Preview picture address" value={v.poster || ''} onChange={(e) => update({ poster: e.target.value.trim() })} />
+          </div>
+        </div>
+      )}
+    />
   );
 }

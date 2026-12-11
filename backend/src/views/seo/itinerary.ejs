@@ -1,13 +1,13 @@
 <%- include('../partials/head') %>
 <article class="container itinerary-page">
   <header class="page-head">
-    <p class="eyebrow"><%= it.durationDays %>-day itinerary<%= it.travellerType ? ' · ' + it.travellerType : '' %> · <a href="<%= paths.hotel(state, city, hotel) %>"><%= hotel.name %></a></p>
+    <p class="eyebrow"><%= it.durationDays %>-day itinerary<%= it.travellerType ? ' · ' + it.travellerType : '' %><% if (hotel) { %> · <a href="<%= paths.hotel(state, city, hotel) %>"><%= hotel.name %></a><% } else { %> · <%= city.name %><% } %></p>
     <h1><%= (it.content && it.content.h1) || it.title %></h1>
     <% if (it.summary) { %><p class="lead"><%= it.summary %></p><% } %>
   </header>
 
-  <% var hero = it.heroImage && it.heroImage.url ? it.heroImage : hotel.heroImage; if (hero && hero.url) { %>
-    <img class="hero-main" src="<%= hero.url %>" alt="<%= hero.alt || it.title %>" width="1200" height="600" fetchpriority="high" />
+  <% var hero = it.heroImage && it.heroImage.url ? it.heroImage : (hotel && hotel.heroImage); if (hero && hero.url) { %>
+    <img class="hero-main" src="<%= hero.url %>"<% if (hero.srcset) { %> srcset="<%= hero.srcset %>" sizes="(max-width: 900px) 100vw, 800px"<% } %> alt="<%= hero.alt || it.title %>" width="1200" height="600" fetchpriority="high" />
   <% } %>
 
   <div class="layout-2col">
@@ -23,6 +23,7 @@
               <div class="day-badge">Day <%= d.day %></div>
               <div>
                 <h3><%= d.title %></h3>
+                <% if (d.image && d.image.url) { %><img class="day-photo" src="<%= d.image.url %>"<% if (d.image.srcset) { %> srcset="<%= d.image.srcset %>" sizes="(max-width: 700px) 100vw, 360px"<% } %> alt="<%= d.image.alt || d.title %>" loading="lazy" width="400" height="260" /><% } %>
                 <% if (d.description) { %><div class="prose"><%- d.description %></div><% } %>
                 <% if (d.activities && d.activities.length) { %>
                   <ul class="activities">
@@ -82,22 +83,25 @@
       </section>
       <% } %>
 
+      <%- include('../partials/videos', { videos: it.videos }) %>
+      <%- include('../partials/ad', { slot: 'contentSlot' }) %>
       <%- include('../partials/faqs', { faqs: it.faqs }) %>
     </div>
     <aside class="side-col">
       <div class="card sticky book-box"><div class="card-body">
-        <p class="muted small">Stay at</p>
-        <p class="h3"><%= hotel.name %></p>
+        <p class="muted small">Stay <%= hotel ? 'at' : 'in' %></p>
+        <p class="h3"><%= hotel ? hotel.name : city.name %></p>
         <% if (it.priceFrom) { %><p class="big-price"><%= fmt(it.priceFrom) %> <span class="muted small">onwards</span></p><% } %>
-        <a class="btn btn-primary btn-block" href="<%= bookUrl %>">Book this stay</a>
-        <a class="btn btn-ghost btn-block" href="<%= paths.hotel(state, city, hotel) %>">View hotel details</a>
+        <a class="btn btn-primary btn-block" href="<%= bookUrl %>"><%= hotel ? 'Book this stay' : 'Find stays' %></a>
+        <a class="btn btn-ghost btn-block" href="<%= hotel ? paths.hotel(state, city, hotel) : paths.cityHotels(state, city) %>"><%= hotel ? 'View hotel details' : city.name + ' guide' %></a>
       </div></div>
+      <%- include('../partials/ad', { slot: 'sidebarSlot' }) %>
     </aside>
   </div>
 
   <%- include('../partials/links', {
     heading: 'More itineraries & links',
-    links: others.map(function (o) { return { label: o.title, url: paths.itinerary(state, city, hotel, o) }; }).concat(it.internalLinks || []).concat([{ label: 'Hotels in ' + city.name, url: paths.cityHotels(state, city) }])
+    links: others.map(function (o) { return { label: o.title, url: paths.itinerary(state, city, hotel, o) }; }).concat(it.internalLinks || []).concat([{ label: city.name + ' travel guide', url: paths.cityHotels(state, city) }])
   }) %>
 </article>
 <%- include('../partials/footer') %>

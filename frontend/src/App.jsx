@@ -57,6 +57,8 @@ const imageSettings = () => import('./pages/admin/settings/ImageSettings');
 const seoHome = () => import('./pages/admin/seo/SeoHome');
 const seoEd = () => import('./pages/admin/seo/Editors');
 const seoTools = () => import('./pages/admin/seo/SeoTools');
+const seoReports = () => import('./pages/admin/seo/SeoReports');
+const seoTelegram = () => import('./pages/admin/seo/SeoTelegram');
 const popularDest = () => import('./pages/admin/PopularDestinations');
 const propertyOptions = () => import('./pages/admin/PropertyOptions');
 const sitePage = () => import('./pages/admin/SitePages');
@@ -73,7 +75,7 @@ const A = {
   Transactions: mod(ops, 'TransactionsPage'), Refunds: mod(ops, 'RefundsPage'), Payouts: mod(ops, 'PayoutsPage'), Reports: mod(ops, 'AdminReports'),
   Categories: mod(res, 'Categories'), SitePage: mod(sitePage, 'SitePageEditor'), Reconciliation: mod(reconciliation, 'PaymentReconciliation'), Broadcast: mod(broadcast, 'BroadcastNotification'), Amenities: mod(propertyOptions, 'Amenities'), RoomFeatures: mod(propertyOptions, 'RoomFeatures'), HouseRules: mod(propertyOptions, 'HouseRules'), SearchTags: mod(propertyOptions, 'SearchTags'), Coupons: mod(res, 'Coupons'), Banners: mod(res, 'Banners'), Faqs: mod(res, 'Faqs'), Commission: mod(res, 'CommissionRules'),
   Appearance: mod(settings, 'AppearanceSettings'), HomeContent: mod(settings, 'HomeContentSettings'), WebsiteContent: mod(settings, 'WebsiteContentSettings'), MobileApp: mod(settings, 'MobileAppSettings'), Region: mod(settings, 'RegionSettings'), ImageStorage: mod(imageSettings, 'ImageSettings'), Messaging: mod(messagingPage, 'MessagingSettings'), ApiMarkup: mod(apiMarkupPage, 'ApiMarkupSettings'), Env: mod(() => import('./pages/admin/settings/EnvSettings'), 'EnvSettings'), Ai: mod(() => import('./pages/admin/settings/AiSettings'), 'AiSettings'), LoginPage: mod(settings, 'LoginPageSettings'), Toggles: mod(toggles, 'ToggleManagement'), Integrations: mod(settings, 'IntegrationSettings'), Business: mod(settings, 'BusinessSettings'), Company: mod(() => import('./pages/admin/settings/BusinessSetup'), 'BusinessSetup'),
-  SeoOverview: mod(seoHome, 'SeoOverview'), SeoExplorer: mod(seoHome, 'SeoExplorer'),
+  SeoOverview: mod(seoHome, 'SeoOverview'), SeoExplorer: mod(seoHome, 'SeoExplorer'), AttractionList: mod(seoHome, 'AttractionList'), AttractionEditor: mod(seoEd, 'AttractionEditor'), SeoReports: mod(seoReports, 'SeoReports'), SeoTelegram: mod(seoTelegram, 'SeoTelegram'),
   HotelEditor: mod(seoEd, 'HotelEditor'), ItineraryEditor: mod(seoEd, 'ItineraryEditor'), ArticleEditor: mod(seoEd, 'ArticleEditor'), NodeEditor: mod(seoEd, 'NodeEditor'),
   Media: mod(seoTools, 'MediaLibrary'), Import: mod(seoTools, 'BulkImport'), Sitemap: mod(seoTools, 'SitemapPage'), Redirects: mod(seoTools, 'RedirectsPage'), Destinations: mod(seoTools, 'DestinationsPage'), PopularDestinations: mod(popularDest, 'PopularDestinations'), HandpickedStays: mod(handpicked, 'HandpickedStays'),
 };
@@ -201,6 +203,10 @@ const router = createBrowserRouter([
       { path: 'audit', element: P(null, <A.Audit />, true) },
       { path: 'seo', element: P('seo', <A.SeoOverview />) },
       { path: 'seo/explorer', element: P('seo', <A.SeoExplorer />) },
+      { path: 'seo/attractions', element: P('seo', <A.AttractionList />) },
+      { path: 'seo/attractions/:id', element: P('seo', <A.AttractionEditor />) },
+      { path: 'seo/reports', element: P('seo', <A.SeoReports />) },
+      { path: 'seo/telegram', element: P('seo', <A.SeoTelegram />) },
       { path: 'seo/hotels/:id', element: P('seo', <A.HotelEditor />) },
       { path: 'seo/itineraries/:id', element: P('seo', <A.ItineraryEditor />) },
       { path: 'seo/articles/:id', element: P('seo', <A.ArticleEditor />) },

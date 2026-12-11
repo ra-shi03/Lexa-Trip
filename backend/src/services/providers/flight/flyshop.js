@@ -263,7 +263,7 @@ export function paxDetails(passengers, required, travelDay, lastDay = travelDay)
     seen[type] += 1;
     const label = `${type} ${seen[type]}`;
     const need = required[type] || {};
-    const female = /^f/i.test(p.gender);
+    const female = /^f/i.test(p.gender === 'other' ? p.ticketGender : p.gender); // airlines know only the two
     if (need.dob && !p.dob) throw ApiError.badRequest(`Enter the date of birth of ${label}`);
     if (need.passport && !p.passportNumber) throw ApiError.badRequest(`Enter the passport number of ${label}`);
     if (need.passportExpiry && !p.passportExpiry) throw ApiError.badRequest(`Enter the passport expiry date of ${label}`);

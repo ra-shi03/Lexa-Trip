@@ -1,9 +1,10 @@
 import { countryAdmin } from '../services/country.service.js';
 import { Router } from 'express';
 import { validateObjectIdParams } from '../middlewares/security.js';
-import { can } from '../middlewares/permission.js';
+import { can, masterOnly } from '../middlewares/permission.js';
 import { imageUpload, sheetUpload } from '../middlewares/upload.js';
 import * as seo from '../controllers/seo/seo.controller.js';
+import * as telegram from '../controllers/seo/telegram.controller.js';
 
 /** Mounted at /api/v1/admin/seo (requireAdmin already applied) */
 const r = Router();
@@ -37,6 +38,8 @@ mountEntity('/hotel-categories', 'HotelCategory');
 mountEntity('/hotels', 'SeoHotel');
 mountEntity('/itineraries', 'Itinerary');
 mountEntity('/articles', 'SeoArticle');
+mountEntity('/attractions', 'SeoAttraction');
+r.get('/report', SEO, seo.report);
 r.post('/cities/:cityId/generate-categories', SEO, seo.generateCategories);
 
 r.get('/revisions/:id', SEO, seo.revision);
@@ -62,5 +65,17 @@ r.post('/sitemap/submit', SEO, seo.submitToGoogle);
 r.get('/search-console/sitemaps', SEO, seo.gscSitemaps);
 
 r.post('/ai/assist', SEO, seo.aiAssist);
+
+// Telegram-to-publish: who may post, and what they may publish unchecked, is the master admin's choice
+r.get('/telegram', SEO, telegram.status);
+r.get('/telegram/intakes', SEO, telegram.intakes);
+r.post('/telegram/intakes/:id/retry', SEO, telegram.retry);
+r.delete('/telegram/intakes/:id', SEO, telegram.removeIntake);
+r.put('/telegram/options', SEO, masterOnly, telegram.saveOptions);
+r.post('/telegram/test-alert', SEO, masterOnly, telegram.testAlert);
+r.put('/telegram/chats/:id', SEO, masterOnly, telegram.saveChat);
+r.delete('/telegram/chats/:id', SEO, masterOnly, telegram.removeChat);
+r.post('/telegram/chats/:id/send', SEO, masterOnly, telegram.send);
+r.get('/telegram/draft/:type/:id', SEO, masterOnly, telegram.draft);
 
 export default r;

@@ -166,7 +166,7 @@ function BookingDrawer({ booking: b, onClose, apiBase, admin, onChanged, showRev
             {showRevenue && <HotelVoucher apiBase={apiBase} booking={b} />}
           </div>
         )}
-        <div><p className="mb-1 font-bold">Guest</p><p>{b.primaryGuest?.name}</p><p className="text-muted">{b.primaryGuest?.email} · {b.primaryGuest?.phone}</p>{b.specialRequests && <p className="mt-2 rounded-lg bg-warning/10 p-2 text-xs">Request: {b.specialRequests}</p>}</div>
+        <div><p className="mb-1 font-bold">Guest</p><p>{b.primaryGuest?.name}</p><p className="text-muted">{[b.primaryGuest?.email, b.primaryGuest?.phone].filter(Boolean).join(' · ')}</p>{b.specialRequests && <p className="mt-2 rounded-lg bg-warning/10 p-2 text-xs">Request: {b.specialRequests}</p>}</div>
         <div className="rounded-brand border border-line p-4"><PriceBreakdown pricing={b.pricing} nights={b.nights} rooms={b.rooms} /></div>
         {showRevenue && (b.commission || b.pricing) && (() => {
           const comm = Number(b.commission?.amount || 0);

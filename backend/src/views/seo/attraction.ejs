@@ -1,0 +1,51 @@
+<%- include('../partials/head') %>
+<article class="container hotel-page">
+  <header class="page-head">
+    <p class="eyebrow"><%= a.kind || 'Tourist attraction' %> · <%= city.name %>, <%= state.name %></p>
+    <h1><%= (a.content && a.content.h1) || a.name %></h1>
+    <% if (a.address) { %><p class="muted"><%= a.address %></p><% } %>
+  </header>
+  <div class="hero-gallery">
+    <% if (a.heroImage && a.heroImage.url) { %><img class="hero-main" src="<%= a.heroImage.url %>"<% if (a.heroImage.srcset) { %> srcset="<%= a.heroImage.srcset %>" sizes="(max-width: 900px) 100vw, 800px"<% } %> alt="<%= a.heroImage.alt || a.name %>" width="1200" height="700" fetchpriority="high" /><% } %>
+    <div class="hero-thumbs">
+      <% (a.gallery || []).slice(0, 4).forEach(function (g) { %><img src="<%= g.url %>"<% if (g.srcset) { %> srcset="<%= g.srcset %>" sizes="(max-width: 700px) 100vw, 360px"<% } %> alt="<%= g.alt || a.name %>" loading="lazy" width="400" height="260" /><% }) %>
+    </div>
+  </div>
+  <div class="layout-2col">
+    <div class="main-col">
+      <% if (a.shortDescription) { %><p class="lead"><%= a.shortDescription %></p><% } %>
+      <% if (a.description) { %><section class="prose"><%- a.description %></section><% } %>
+      <%- include('../partials/content', { content: a.content }) %>
+      <% var facts = [['Timings', a.timings], ['Entry fee', a.entryFee], ['Best time to visit', a.bestTime], ['How to reach', a.howToReach]].filter(function (f) { return f[1]; }); if (facts.length) { %>
+      <section class="block">
+        <h2>Visitor information</h2>
+        <dl class="policies"><% facts.forEach(function (f) { %><dt><%= f[0] %></dt><dd><%= f[1] %></dd><% }) %></dl>
+      </section>
+      <% } %>
+      <%- include('../partials/videos', { videos: a.videos }) %>
+      <%- include('../partials/ad', { slot: 'contentSlot' }) %>
+      <%- include('../partials/faqs', { faqs: a.faqs }) %>
+    </div>
+    <aside class="side-col">
+      <div class="card sticky book-box"><div class="card-body">
+        <p class="muted small">Visiting <%= city.name %>?</p>
+        <a class="btn btn-primary btn-block" href="/search?city=<%= encodeURIComponent(city.name) %>">Find stays</a>
+        <a class="btn btn-ghost btn-block" href="<%= paths.cityHotels(state, city) %>"><%= city.name %> guide</a>
+      </div></div>
+      <%- include('../partials/ad', { slot: 'sidebarSlot' }) %>
+    </aside>
+  </div>
+  <% if (hotels.length) { %>
+  <section class="block">
+    <h2>Hotels in <%= city.name %></h2>
+    <div class="grid cards-4">
+      <% hotels.forEach(function (h) { %><%- include('../partials/hotel-card', { h: h, url: paths.hotel(state, city, h) }) %><% }) %>
+    </div>
+  </section>
+  <% } %>
+  <%- include('../partials/links', {
+    heading: 'More to see',
+    links: (a.internalLinks || []).concat(others.map(function (o) { return { label: o.name, url: paths.attraction(city, o) }; })).concat([{ label: 'All places to visit in ' + city.name, url: paths.attractions(city) }])
+  }) %>
+</article>
+<%- include('../partials/footer') %>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { Globe, Hotel, Route, FileText, FolderOpen, Folder, ChevronRight, ChevronDown, Plus, MapPin, Layers, Sparkles, AlertTriangle, ExternalLink, Search, Wand2 } from 'lucide-react';
+import { Globe, Hotel, Route, FileText, FolderOpen, Folder, ChevronRight, ChevronDown, Plus, MapPin, Layers, Sparkles, AlertTriangle, ExternalLink, Search, Wand2, Landmark } from 'lucide-react';
 import { PageHeader, StatCard, Button, DataTable, StatusBadge, Tabs, EmptyState, PageLoader, Badge, Alert, Select } from '../../../components/ui';
 import { useApi, useDebounce } from '../../../hooks/useApi';
 import { api } from '../../../lib/api';
@@ -20,6 +20,7 @@ export function SeoOverview() {
         <StatCard label="Itineraries" value={sum(data.itineraries)} icon={Route} tone="navy" sub={`${data.itineraries.published || 0} published`} />
         <StatCard label="Articles" value={sum(data.articles)} icon={FileText} tone="success" sub={`${data.articles.published || 0} published`} />
         <StatCard label="Category pages" value={sum(data.categories)} icon={Layers} tone="warning" />
+        <StatCard label="Tourist attractions" value={sum(data.attractions)} icon={Landmark} sub={`${data.attractions?.published || 0} published`} />
       </div>
       <div className="grid gap-6 xl:grid-cols-2">
         <div className="card card-pad">
@@ -41,7 +42,7 @@ export function SeoOverview() {
         </div>
       </div>
       <div className="mt-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {[['/admin/seo/media', 'Media library', 'Images with alt text, per-folder'], ['/admin/seo/import', 'Bulk import', 'CSV / Excel with dry-run validation'], ['/admin/seo/sitemap', 'Sitemap & Search Console', 'XML sitemaps, GSC submit, verification'], ['/admin/seo/redirects', 'Redirects', 'Automatic 301s on slug changes']].map(([to, t, d]) => <Link key={to} to={to} className="card card-pad transition hover:shadow-card"><p className="font-bold">{t}</p><p className="text-sm text-muted">{d}</p></Link>)}
+        {[['/admin/seo/reports', 'Reports & checks', 'Totals per destination and SEO problems'], ['/admin/seo/media', 'Media library', 'Images with alt text, per-folder'], ['/admin/seo/import', 'Bulk import', 'CSV / Excel with dry-run validation'], ['/admin/seo/sitemap', 'Sitemap & Search Console', 'XML sitemaps, GSC submit, verification'], ['/admin/seo/redirects', 'Redirects', 'Automatic 301s on slug changes']].map(([to, t, d]) => <Link key={to} to={to} className="card card-pad transition hover:shadow-card"><p className="font-bold">{t}</p><p className="text-sm text-muted">{d}</p></Link>)}
       </div>
     </div>
   );
@@ -127,6 +128,22 @@ const articleCols = [
   { key: 'url', label: '', render: (a) => a.status === 'published' && <a href={a.publicUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="text-primary"><ExternalLink size={15} /></a> },
 ];
 
+const attractionCols = [
+  { key: 'name', label: 'Attraction', render: (a) => <div><p className="font-semibold">{a.name}</p><p className="text-xs text-muted">{[a.city?.name, a.kind].filter(Boolean).join(' · ')}</p></div> },
+  { key: 'status', label: 'Status', render: (a) => <StatusBadge status={a.status} /> },
+  { key: 'updatedAt', label: 'Updated', render: (a) => timeAgo(a.updatedAt) },
+  { key: 'url', label: '', render: (a) => a.status === 'published' && <a href={a.publicUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="text-primary"><ExternalLink size={15} /></a> },
+];
+
+export function AttractionList() {
+  return (
+    <div>
+      <PageHeader title="Tourist attractions" subtitle="Places to see in each destination" actions={<Button icon={Plus} to="/admin/seo/attractions/new">New attraction</Button>} />
+      <div className="card card-pad"><ContentList endpoint="/admin/seo/attractions" params={{}} columns={attractionCols} editPath="/admin/seo/attractions" empty={<EmptyState icon={Landmark} title="No attractions yet" />} /></div>
+    </div>
+  );
+}
+
 function AllContent() {
   const [tab, setTab] = useState('hotels');
   return (
@@ -142,7 +159,7 @@ function StatePanel({ state }) {
   return (
     <div className="space-y-6">
       <div className="card card-pad flex flex-wrap items-center justify-between gap-3">
-        <div><p className="text-xs font-bold uppercase tracking-wide text-muted">State</p><h2 className="text-xl font-extrabold">{state.name}</h2><p className="text-sm text-muted">{state.cities.length} cities · public hub: <a className="text-primary" href={`/blog/${state.slug}/`} target="_blank" rel="noreferrer">/blog/{state.slug}/</a></p></div>
+        <div><p className="text-xs font-bold uppercase tracking-wide text-muted">State</p><h2 className="text-xl font-extrabold">{state.name}</h2><p className="text-sm text-muted">{state.cities.length} cities · public hub: <a className="text-primary" href={`/blog/state/${state.slug}/`} target="_blank" rel="noreferrer">/blog/state/{state.slug}/</a></p></div>
         <div className="flex gap-2"><Button size="sm" variant="outline" to={`/admin/seo/locations/State/${state._id}`}>Edit state SEO</Button><Button size="sm" icon={Plus} to={`/admin/seo/articles/new?state=${state._id}`}>State article</Button></div>
       </div>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{state.cities.map((c) => <Link key={c._id} to={`?state=${state._id}&city=${c._id}`} className="card card-pad transition hover:shadow-card"><p className="font-bold">{c.name}</p><p className="text-sm text-muted">{c.hotelCount} hotels · {c.categoryCount} categories · {c.articleCount} articles</p></Link>)}</div>
@@ -159,14 +176,14 @@ function CityPanel({ state, city, categoryId, onChanged }) {
   return (
     <div className="space-y-4">
       <div className="card card-pad flex flex-wrap items-center justify-between gap-3">
-        <div><p className="text-xs font-bold uppercase tracking-wide text-muted">{state.name} › {category ? `${city.name} › Category` : 'City'}</p><h2 className="text-xl font-extrabold">{category ? category.name : city.name}</h2><p className="text-sm text-muted">Public: <a className="text-primary" target="_blank" rel="noreferrer" href={category ? `/hotels/${state.slug}/${city.slug}/${category.slug}/` : `/hotels/${state.slug}/${city.slug}/`}>{category ? `/hotels/${state.slug}/${city.slug}/${category.slug}/` : `/hotels/${state.slug}/${city.slug}/`}</a></p></div>
+        <div><p className="text-xs font-bold uppercase tracking-wide text-muted">{state.name} › {category ? `${city.name} › Category` : 'City'}</p><h2 className="text-xl font-extrabold">{category ? category.name : city.name}</h2><p className="text-sm text-muted">Public: <a className="text-primary" target="_blank" rel="noreferrer" href={`/blog/${city.slug}/${category ? `${category.slug}/` : ''}`}>{`/blog/${city.slug}/${category ? `${category.slug}/` : ''}`}</a></p></div>
         <div className="flex flex-wrap gap-2">
           {category ? <Button size="sm" variant="outline" to={`/admin/seo/locations/HotelCategory/${category._id}`}>Edit category page</Button> : <Button size="sm" variant="outline" to={`/admin/seo/locations/City/${city._id}`}>Edit city SEO</Button>}
           <Button size="sm" icon={Plus} to={`/admin/seo/hotels/new?state=${state._id}&city=${city._id}${category ? `&category=${category._id}` : ''}`}>Add hotel</Button>
         </div>
       </div>
       {!category && (
-        <Tabs value={tab} onChange={setTab} tabs={[{ value: 'hotels', label: `Hotels (${city.hotelCount})` }, { value: 'categories', label: `Categories (${city.categoryCount})` }, { value: 'articles', label: `Articles (${city.articleCount})` }]} />
+        <Tabs value={tab} onChange={setTab} tabs={[{ value: 'hotels', label: `Hotels (${city.hotelCount})` }, { value: 'categories', label: `Categories (${city.categoryCount})` }, { value: 'articles', label: `Articles (${city.articleCount})` }, { value: 'attractions', label: `Attractions (${city.attractionCount})` }]} />
       )}
       <div className="card card-pad">
         {(category || tab === 'hotels') && <ContentList endpoint="/admin/seo/hotels" params={{ city: city._id, ...(category ? { categories: category._id } : {}) }} columns={hotelCols} editPath="/admin/seo/hotels" empty={<EmptyState icon={Hotel} title="No hotels yet" action={<Button to={`/admin/seo/hotels/new?state=${state._id}&city=${city._id}`} icon={Plus}>Add hotel</Button>} />} />}
@@ -176,6 +193,7 @@ function CityPanel({ state, city, categoryId, onChanged }) {
             <div className="divide-y divide-line rounded-brand border border-line">{city.categories.map((k) => <Link key={k._id} to={`/admin/seo/locations/HotelCategory/${k._id}`} className="flex items-center justify-between px-4 py-3 text-sm hover:bg-surface"><span className="font-semibold">{k.name}</span><StatusBadge status={k.status} /></Link>)}{!city.categories.length && <p className="p-4 text-sm text-muted">No categories — generate 5-Star / 4-Star / 3-Star / Luxury Resorts with one click.</p>}</div>
           </div>
         )}
+        {!category && tab === 'attractions' && <><div className="mb-3 flex justify-end"><Button size="sm" icon={Plus} to={`/admin/seo/attractions/new?state=${state._id}&city=${city._id}`}>New attraction</Button></div><ContentList endpoint="/admin/seo/attractions" params={{ city: city._id }} columns={attractionCols} editPath="/admin/seo/attractions" /></>}
         {!category && tab === 'articles' && <><div className="mb-3 flex justify-end"><Button size="sm" icon={Plus} to={`/admin/seo/articles/new?state=${state._id}&city=${city._id}`}>New article</Button></div><ContentList endpoint="/admin/seo/articles" params={{ city: city._id }} columns={articleCols} editPath="/admin/seo/articles" /></>}
       </div>
     </div>

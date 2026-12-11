@@ -13,7 +13,7 @@ function toPayload(doc) {
   const out = { ...doc };
   for (const k of ID_FIELDS) if (out[k] && typeof out[k] === 'object') out[k] = out[k]._id;
   for (const k of ID_ARRAYS) if (Array.isArray(out[k])) out[k] = out[k].map((x) => (typeof x === 'object' ? x._id : x));
-  for (const k of ['publicUrl', 'absoluteUrl', 'itineraries', 'linkedProperty', '__v']) delete out[k];
+  for (const k of ['publicUrl', 'absoluteUrl', 'itineraries', 'linkedProperty', 'editorialId', '__v']) delete out[k];
   return out;
 }
 

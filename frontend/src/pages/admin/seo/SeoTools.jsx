@@ -9,6 +9,7 @@ import { useApi, useDebounce } from '../../../hooks/useApi';
 import { api } from '../../../lib/api';
 import { useToast } from '../../../context/ToastContext';
 import { useSettings } from '../../../context/SettingsContext';
+import { useAuth } from '../../../context/AuthContext';
 import { dateTime, num, timeAgo, cx } from '../../../lib/format';
 
 // ───────────── Media library ─────────────
@@ -44,20 +45,20 @@ export function MediaLibrary() {
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
         {data?.map((m) => (
           <div key={m._id} className="card overflow-hidden">
-            <Img src={m.url} alt={m.alt} className="aspect-[4/3] w-full" />
+            {m.mimeType?.startsWith('video/') ? <video src={m.url} controls preload="metadata" className="aspect-[4/3] w-full bg-black" /> : <Img src={m.url} alt={m.alt} className="aspect-[4/3] w-full" />}
             <div className="space-y-1 p-2.5 text-xs">
               <p className="truncate font-semibold">{m.filename}</p>
               <p className={cx('truncate', m.alt ? 'text-muted' : 'font-semibold text-warning')}>{m.alt || 'Missing alt text'}</p>
               <p className="truncate text-muted">{m.folder}</p>
-              <div className="flex gap-1 pt-1"><Button size="xs" variant="ghost" icon={Copy} onClick={() => { navigator.clipboard?.writeText(m.url); toast.success('URL copied'); }} /><Button size="xs" variant="ghost" icon={Pencil} onClick={() => setEdit(m)} /><Button size="xs" variant="ghost" icon={Trash2} className="text-danger" aria-label="Delete image" onClick={() => setDel(m)} /></div>
+              <div className="flex gap-1 pt-1"><Button size="xs" variant="ghost" icon={Copy} onClick={() => { navigator.clipboard?.writeText(m.url); toast.success('URL copied'); }} /><Button size="xs" variant="ghost" icon={Pencil} onClick={() => setEdit(m)} /><Button size="xs" variant="ghost" icon={Trash2} className="text-danger" aria-label="Delete file" onClick={() => setDel(m)} /></div>
             </div>
           </div>
         ))}
       </div>
       {meta?.pages > 1 && <div className="mt-4 flex justify-center gap-2"><Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>Prev</Button><Button size="sm" variant="outline" disabled={page >= meta.pages} onClick={() => setPage(page + 1)}>Next</Button></div>}
-      <ConfirmDialog open={Boolean(del)} onClose={() => setDel(null)} title="Delete this image?" message="The file is removed permanently. Images still shown on a page can’t be deleted." confirmLabel="Delete" onConfirm={async () => { try { const { message } = await api.del(`/admin/seo/media/${del._id}`); toast.success(message); reload(); } catch (e) { toast.error(e); } setDel(null); }} />
-      <Modal open={Boolean(edit)} onClose={() => setEdit(null)} title="Edit image" size="sm" footer={<Button onClick={async () => { await api.put(`/admin/seo/media/${edit._id}`, edit); setEdit(null); reload(); }}>Save</Button>}>
-        {edit && <div className="space-y-3"><Img src={edit.url} className="aspect-video w-full rounded-brand" /><Input label="Alt text" value={edit.alt} onChange={(e) => setEdit({ ...edit, alt: e.target.value })} /><Input label="Title" value={edit.title || ''} onChange={(e) => setEdit({ ...edit, title: e.target.value })} /><Input label="Folder" value={edit.folder} onChange={(e) => setEdit({ ...edit, folder: e.target.value })} /></div>}
+      <ConfirmDialog open={Boolean(del)} onClose={() => setDel(null)} title="Delete this file?" message="The file is removed permanently. Files still shown on a page can’t be deleted." confirmLabel="Delete" onConfirm={async () => { try { const { message } = await api.del(`/admin/seo/media/${del._id}`); toast.success(message); reload(); } catch (e) { toast.error(e); } setDel(null); }} />
+      <Modal open={Boolean(edit)} onClose={() => setEdit(null)} title="Edit file" size="sm" footer={<Button onClick={async () => { await api.put(`/admin/seo/media/${edit._id}`, edit); setEdit(null); reload(); }}>Save</Button>}>
+        {edit && <div className="space-y-3">{edit.mimeType?.startsWith('video/') ? <video src={edit.url} controls className="aspect-video w-full rounded-brand bg-black" /> : <Img src={edit.url} className="aspect-video w-full rounded-brand" />}<Input label="Alt text" value={edit.alt} onChange={(e) => setEdit({ ...edit, alt: e.target.value })} /><Input label="Title" value={edit.title || ''} onChange={(e) => setEdit({ ...edit, title: e.target.value })} /><Input label="Folder" value={edit.folder} onChange={(e) => setEdit({ ...edit, folder: e.target.value })} /></div>}
       </Modal>
     </div>
   );
@@ -117,6 +118,7 @@ export function SitemapPage() {
   const [list, setList] = useState('hotels');
   const toast = useToast();
   const { reload: reloadPublic } = useSettings();
+  const { isMaster } = useAuth();
   const s = seo || settings?.seo;
   if (loading || !s) return <PageLoader />;
   const submit = async () => { const { data: r } = await api.post('/admin/seo/sitemap/submit'); toast[r.ok ? 'success' : 'error'](r.message); reload(); };
@@ -167,6 +169,19 @@ export function SitemapPage() {
             <p className="field-label">Default hotel categories for new cities</p>
             <Repeater compact items={s.hotelCategoryTemplates || []} onChange={(v) => setSeo({ ...s, hotelCategoryTemplates: v })} newItem={() => ({ name: '', slug: '' })} addLabel="Add template" render={(t, u) => <div className="grid gap-2 sm:grid-cols-3"><input className="input input-sm" placeholder="Name" value={t.name} onChange={(e) => u({ name: e.target.value })} /><input className="input input-sm" placeholder="slug" value={t.slug} onChange={(e) => u({ slug: e.target.value })} /><input className="input input-sm" type="number" placeholder="Star rating (opt.)" value={t.starRating ?? ''} onChange={(e) => u({ starRating: e.target.value ? Number(e.target.value) : undefined })} /></div>} />
           </div>
+          {isMaster && (
+            <div className="sm:col-span-2">
+              <p className="field-label">Approval required</p>
+              <p className="mb-2 text-xs text-muted">Ticked types are published or scheduled by you only. Sub-admins send them for review.</p>
+              <div className="flex flex-wrap gap-4">{[['SeoHotel', 'Hotels'], ['SeoAttraction', 'Tourist attractions'], ['Itinerary', 'Itineraries'], ['SeoArticle', 'Articles'], ['HotelCategory', 'Category pages']].map(([k, l]) => <Toggle key={k} label={l} checked={Boolean(s.publishing?.approval?.[k])} onChange={(v) => setSeo({ ...s, publishing: { ...s.publishing, approval: { ...s.publishing?.approval, [k]: v } } })} />)}</div>
+            </div>
+          )}
+          <div className="grid gap-3 sm:col-span-2 sm:grid-cols-3">
+            <div className="sm:col-span-3"><Toggle label="Show ads on blog pages (Google AdSense)" checked={Boolean(s.ads?.enabled)} onChange={(v) => setSeo({ ...s, ads: { ...s.ads, enabled: v } })} /></div>
+            <Input label="Publisher ID" placeholder="ca-pub-0000000000000000" value={s.ads?.client || ''} onChange={(e) => setSeo({ ...s, ads: { ...s.ads, client: e.target.value.trim() } })} />
+            <Input label="Slot ID inside the page" value={s.ads?.contentSlot || ''} onChange={(e) => setSeo({ ...s, ads: { ...s.ads, contentSlot: e.target.value.trim() } })} />
+            <Input label="Slot ID in the side column" value={s.ads?.sidebarSlot || ''} onChange={(e) => setSeo({ ...s, ads: { ...s.ads, sidebarSlot: e.target.value.trim() } })} />
+          </div>
           <div className="sm:col-span-2"><Button icon={Save} onClick={saveSeo}>Save SEO settings</Button></div>
         </div>
       )}
@@ -189,7 +204,7 @@ export function RedirectsPage() {
       <div className="relative mb-4 max-w-sm"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted" /><input className="input pl-9" placeholder="Search URL" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       <DataTable rows={data} columns={[{ key: 'from', label: 'From', render: (r) => <code className="text-xs">{r.from}</code> }, { key: 'to', label: 'To', render: (r) => <code className="text-xs">{r.to}</code> }, { key: 'code', label: 'Type', render: (r) => <Badge>{r.code}</Badge> }, { key: 'hits', label: 'Hits' }, { key: 'isActive', label: 'Status', render: (r) => <StatusBadge status={r.isActive ? 'active' : 'closed'} /> }, { key: 'a', label: '', align: 'right', render: (r) => <div className="flex justify-end gap-1"><Button size="xs" variant="ghost" icon={Pencil} onClick={() => setEdit(r)} /><Button size="xs" variant="ghost" icon={Trash2} className="text-danger" onClick={() => setDel(r)} /></div> }]} />
       <Modal open={Boolean(edit)} onClose={() => setEdit(null)} title="Redirect" size="sm" footer={<Button onClick={save}>Save</Button>}>
-        {edit && <div className="space-y-3"><Input label="From path" placeholder="/hotels/rajasthan/udaipur/old-slug/" value={edit.from} onChange={(e) => setEdit({ ...edit, from: e.target.value })} /><Input label="To path or URL" value={edit.to} onChange={(e) => setEdit({ ...edit, to: e.target.value })} /><Select label="Type" value={edit.code} onChange={(e) => setEdit({ ...edit, code: Number(e.target.value) })} options={[{ value: 301, label: '301 permanent' }, { value: 302, label: '302 temporary' }]} /><Toggle label="Active" checked={edit.isActive} onChange={(v) => setEdit({ ...edit, isActive: v })} /></div>}
+        {edit && <div className="space-y-3"><Input label="From path" placeholder="/blog/udaipur/old-slug/" value={edit.from} onChange={(e) => setEdit({ ...edit, from: e.target.value })} /><Input label="To path or URL" value={edit.to} onChange={(e) => setEdit({ ...edit, to: e.target.value })} /><Select label="Type" value={edit.code} onChange={(e) => setEdit({ ...edit, code: Number(e.target.value) })} options={[{ value: 301, label: '301 permanent' }, { value: 302, label: '302 temporary' }]} /><Toggle label="Active" checked={edit.isActive} onChange={(v) => setEdit({ ...edit, isActive: v })} /></div>}
       </Modal>
       <ConfirmDialog open={Boolean(del)} onClose={() => setDel(null)} title="Delete redirect?" onConfirm={async () => { await api.del(`/admin/seo/redirects/${del._id}`); setDel(null); reload(); }} />
     </div>

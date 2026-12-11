@@ -54,7 +54,13 @@ export const contentSchema = new mongoose.Schema(
 export const faqSchema = new mongoose.Schema({ question: String, answer: String }, { _id: true });
 
 export const imageSchema = new mongoose.Schema(
-  { url: { type: String, required: true }, alt: { type: String, default: '' }, caption: String },
+  // srcset: smaller sizes of the same picture, when they were made (Telegram uploads)
+  { url: { type: String, required: true }, srcset: String, alt: { type: String, default: '' }, caption: String },
+  { _id: true },
+);
+
+export const videoSchema = new mongoose.Schema(
+  { url: { type: String, required: true }, title: String, caption: String, poster: String },
   { _id: true },
 );
 

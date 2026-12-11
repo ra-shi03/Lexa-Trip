@@ -43,6 +43,7 @@ const citySchema = new mongoose.Schema(
     isPopular: { type: Boolean, default: false },
     isActive: { type: Boolean, default: true },
     sortOrder: { type: Number, default: 0 },
+    editorialCode: { type: String, uppercase: true, trim: true, maxlength: 4 }, // used in editorial hotel IDs, e.g. UDR
     aliases: [String], // e.g. "Lake City" → Udaipur (used by search + AI parser)
     apiHotelsKey: { type: String, select: false }, // which hotel API has already been asked for this city
     // SEO landing at /hotels/<state>/<city>/ and /blog/<state>/<city>/

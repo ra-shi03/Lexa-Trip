@@ -4,7 +4,8 @@ import { Plane, Luggage, Check, ArrowRight, Info, Repeat } from 'lucide-react';
 import { Container } from '../../components/layout/UserLayout';
 import { FlightSearchForm } from '../../components/search/SearchForms';
 import { PaymentStep } from '../../components/travel/PaymentStep';
-import { Button, Skeleton, EmptyState, ErrorState, Badge, Input, Select, Stepper, Alert, Tabs } from '../../components/ui';
+import { GenderPicker } from '../../components/travel/GenderPicker';
+import { Button, Skeleton, EmptyState, ErrorState, Badge, Input, Stepper, Alert, Tabs } from '../../components/ui';
 import { useApi } from '../../hooks/useApi';
 import { api } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
@@ -205,8 +206,8 @@ export function FlightBookPage() {
 
   const book = async () => {
     if (!user) return navigate(`/login?next=${encodeURIComponent(`/flights/book?${sp}`)}`);
-    if (pax.some((p) => p.fullName.trim().split(/\s+/).length < 2 || !p.gender)) return toast.error('Enter first and last name and gender for every passenger (as on ID)');
-    if (pax.some((p) => (need[p.type]?.dob && !p.dob) || (need[p.type]?.passport && !p.passportNumber) || (need[p.type]?.passportExpiry && !p.passportExpiry))) return toast.error('Fill the date of birth and passport details asked for each passenger');
+    if (pax.some((p) => p.fullName.trim().split(/\s+/).length < 2 || !p.gender || (p.gender === 'other' && !p.ticketGender))) return toast.error('Enter first and last name and gender for every passenger (as on ID)');
+    if (pax.some((p) => !p.dob || (need[p.type]?.passport && !p.passportNumber) || (need[p.type]?.passportExpiry && !p.passportExpiry))) return toast.error('Fill the date of birth and passport details asked for each passenger');
     if ((useGst || gstRule.mandatory) && !/^[0-9A-Z]{15}$/.test(gst.number)) return toast.error('Enter a valid 15-character GSTIN');
     setBusy(true);
     try {
@@ -239,8 +240,8 @@ export function FlightBookPage() {
               <p className="mb-3 font-bold">{titleCase(p.type)} {pax.slice(0, i + 1).filter((x) => x.type === p.type).length}{p.type === 'child' ? ' (2–11 years)' : p.type === 'infant' ? ' (under 2)' : ''}</p>
               <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
                 <Input label="First and last name (as on ID)" value={p.fullName} onChange={(e) => set(i, { fullName: e.target.value })} />
-                <Select label="Gender" placeholder="Select" value={p.gender} onChange={(e) => set(i, { gender: e.target.value })} options={['male', 'female']} />
-                {(need[p.type]?.dob || p.type !== 'adult') && <Input label="Date of birth" type="date" max={today()} value={p.dob} onChange={(e) => set(i, { dob: e.target.value })} />}
+                <GenderPicker gender={p.gender} ticketGender={p.ticketGender} onChange={(patch) => set(i, patch)} />
+                <Input label="Date of birth" type="date" max={today()} value={p.dob} onChange={(e) => set(i, { dob: e.target.value })} />
                 {need[p.type]?.passport && (
                   <>
                     <Input label="Passport number" value={p.passportNumber} onChange={(e) => set(i, { passportNumber: e.target.value.toUpperCase() })} />
@@ -253,7 +254,7 @@ export function FlightBookPage() {
           ))}
           <div className="card card-pad grid gap-3 sm:grid-cols-3">
             <Input label="Contact name" value={contact.name} onChange={(e) => setContact({ ...contact, name: e.target.value })} />
-            <Input label="Email" value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} />
+            <Input label="Email (optional)" type="email" value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} />
             <Input label="Mobile" maxLength={10} value={contact.phone} onChange={(e) => setContact({ ...contact, phone: e.target.value.replace(/\D/g, '') })} />
           </div>
           {(gstRule.allowed || gstRule.mandatory) && (

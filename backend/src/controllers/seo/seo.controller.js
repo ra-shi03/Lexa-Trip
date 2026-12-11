@@ -6,6 +6,10 @@ import HotelCategory from '../../models/seo/HotelCategory.js';
 import SeoHotel from '../../models/seo/SeoHotel.js';
 import Itinerary from '../../models/seo/Itinerary.js';
 import SeoArticle from '../../models/seo/SeoArticle.js';
+import SeoAttraction from '../../models/seo/SeoAttraction.js';
+import { seoReport } from '../../services/seo/report.service.js';
+import { ensureEditorialIds } from '../../services/seo/editorialId.service.js';
+import { PUBLISHABLE } from '../../services/seo/publishing.service.js';
 import { Revision, Redirect, SitemapLog } from '../../models/seo/Revision.js';
 import { Media } from '../../models/Misc.js';
 import Property from '../../models/Property.js';
@@ -29,17 +33,19 @@ import { slugify, escapeRegex } from '../../utils/helpers.js';
  * Hotels themselves are loaded lazily per city (scales to thousands).
  */
 export async function tree(_req, res) {
-  const [states, cities, catCounts, hotelCounts, articleCounts, cats] = await Promise.all([
+  const [states, cities, catCounts, hotelCounts, articleCounts, cats, attractionCounts] = await Promise.all([
     State.find().sort({ sortOrder: 1, name: 1 }).select('name slug status isActive country').lean(),
     City.find().sort({ sortOrder: 1, name: 1 }).select('name slug state status isActive').lean(),
     HotelCategory.aggregate([{ $group: { _id: '$city', n: { $sum: 1 } } }]),
     SeoHotel.aggregate([{ $group: { _id: '$city', n: { $sum: 1 }, published: { $sum: { $cond: [{ $eq: ['$status', 'published'] }, 1, 0] } } } }]),
     SeoArticle.aggregate([{ $group: { _id: { state: '$state', city: '$city' }, n: { $sum: 1 } } }]),
     HotelCategory.find().select('name slug city status').sort({ sortOrder: 1 }).lean(),
+    SeoAttraction.aggregate([{ $group: { _id: '$city', n: { $sum: 1 } } }]),
   ]);
   const m = (arr) => Object.fromEntries(arr.map((x) => [String(x._id), x]));
   const cc = m(catCounts);
   const hc = m(hotelCounts);
+  const ac = m(attractionCounts);
   ok(res, {
     states: states.map((s) => ({
       ...s,
@@ -50,6 +56,7 @@ export async function tree(_req, res) {
         .map((c) => ({
           ...c,
           categories: cats.filter((k) => String(k.city) === String(c._id)),
+          attractionCount: ac[String(c._id)]?.n || 0,
           categoryCount: cc[String(c._id)]?.n || 0,
           hotelCount: hc[String(c._id)]?.n || 0,
           publishedHotels: hc[String(c._id)]?.published || 0,
@@ -62,25 +69,28 @@ export async function tree(_req, res) {
 /** Generic entity handlers for SeoHotel / Itinerary / SeoArticle / HotelCategory / City / State */
 export function entity(type) {
   const Model = SEO_MODELS[type];
-  const searchFields = { SeoHotel: ['name', 'slug', 'seo.primaryKeyword'], Itinerary: ['title', 'slug'], SeoArticle: ['title', 'slug'], HotelCategory: ['name', 'slug'], City: ['name', 'slug'], State: ['name', 'slug'] }[type];
-  const filterFields = { SeoHotel: ['state', 'city', 'status', 'categories'], Itinerary: ['hotel', 'status'], SeoArticle: ['state', 'city', 'status'], HotelCategory: ['city', 'state', 'status'], City: ['state', 'status', 'isActive'], State: ['status', 'isActive'] }[type];
+  const searchFields = { SeoHotel: ['name', 'slug', 'editorialId', 'seo.primaryKeyword'], SeoAttraction: ['name', 'slug', 'kind'], Itinerary: ['title', 'slug'], SeoArticle: ['title', 'slug'], HotelCategory: ['name', 'slug'], City: ['name', 'slug'], State: ['name', 'slug'] }[type];
+  const filterFields = { SeoHotel: ['state', 'city', 'status', 'categories'], Itinerary: ['hotel', 'city', 'status'], SeoAttraction: ['state', 'city', 'status'], SeoArticle: ['state', 'city', 'status'], HotelCategory: ['city', 'state', 'status'], City: ['state', 'status', 'isActive'], State: ['status', 'isActive'] }[type];
   const listPopulate = {
     SeoHotel: [{ path: 'state', select: 'name slug' }, { path: 'city', select: 'name slug' }, { path: 'categories', select: 'name slug' }],
-    Itinerary: [{ path: 'hotel', select: 'name slug state city', populate: [{ path: 'state', select: 'slug' }, { path: 'city', select: 'slug' }] }],
+    SeoAttraction: [{ path: 'state', select: 'name slug' }, { path: 'city', select: 'name slug' }],
+    Itinerary: [{ path: 'city', select: 'name slug' }, { path: 'hotel', select: 'name slug state city', populate: [{ path: 'state', select: 'slug' }, { path: 'city', select: 'slug' }] }],
     SeoArticle: [{ path: 'state', select: 'name slug' }, { path: 'city', select: 'name slug' }],
     HotelCategory: [{ path: 'state', select: 'name slug' }, { path: 'city', select: 'name slug' }],
     City: [{ path: 'state', select: 'name slug country' }],
     State: [],
   }[type];
   const listSelect = {
-    SeoHotel: 'name slug state city categories status starRating seo.title seo.primaryKeyword seo.robots heroImage updatedAt publishedAt scheduledAt version propertyType',
-    Itinerary: 'title slug hotel status durationDays durationNights travellerType seo.title updatedAt publishedAt scheduledAt version',
+    SeoAttraction: 'name slug state city kind status seo.title updatedAt publishedAt scheduledAt version',
+    SeoHotel: 'editorialId name slug state city categories status starRating seo.title seo.primaryKeyword seo.robots heroImage updatedAt publishedAt scheduledAt version propertyType',
+    Itinerary: 'title slug hotel city status durationDays durationNights travellerType seo.title updatedAt publishedAt scheduledAt version',
     SeoArticle: 'title slug state city status seo.title updatedAt publishedAt scheduledAt version',
   }[type];
 
   return {
     async list(req, res) {
       const { filter, skip, limit, page, sort } = buildListQuery(req.query, { searchFields, filterFields });
+      if (type === 'SeoHotel') await ensureEditorialIds();
       const q = Model.find(filter).sort(sort).skip(skip).limit(limit).populate(listPopulate);
       if (listSelect) q.select(listSelect);
       const [items, total] = await Promise.all([q.lean(), Model.countDocuments(filter)]);
@@ -119,8 +129,8 @@ export function entity(type) {
       const d = await loadPopulated(type, req.params.id);
       if (!d) throw ApiError.notFound();
       if (type === 'State' && (await City.exists({ state: d._id }))) throw ApiError.conflict('Delete or move the cities in this state first');
-      if (type === 'City' && ((await SeoHotel.exists({ city: d._id })) || (await Property.exists({ 'address.city': d._id })))) throw ApiError.conflict('This city has hotels/properties. Remove them first.');
-      const wasLive = d.status === 'published' && ['SeoHotel', 'Itinerary', 'SeoArticle', 'HotelCategory'].includes(type);
+      if (type === 'City' && ((await SeoHotel.exists({ city: d._id })) || (await SeoAttraction.exists({ city: d._id })) || (await Itinerary.exists({ city: d._id })) || (await Property.exists({ 'address.city': d._id })))) throw ApiError.conflict('This city has hotels/properties. Remove them first.');
+      const wasLive = d.status === 'published' && PUBLISHABLE.includes(type);
       const gone = wasLive ? [pathFor(type, d), ...(await descendantPaths(type, d._id)).values()] : [];
       if (type === 'SeoHotel') await Itinerary.deleteMany({ hotel: d._id });
       if (type === 'City') await HotelCategory.deleteMany({ city: d._id });
@@ -150,7 +160,7 @@ export function entity(type) {
       delete copy._id;
       const base = d.slug;
       let i = 2;
-      while (await Model.exists({ ...(d.city ? { city: d.city } : {}), ...(d.hotel ? { hotel: d.hotel } : {}), slug: `${base}-${i}` })) i++;
+      while (await Model.exists({ ...(d.city ? { city: d.city } : { hotel: d.hotel }), slug: `${base}-${i}` })) i++;
       copy.slug = `${base}-${i}`;
       if (copy.name) copy.name = `${copy.name} (copy)`;
       if (copy.title) copy.title = `${copy.title} (copy)`;
@@ -226,9 +236,9 @@ export async function updateMedia(req, res) {
 }
 export async function deleteMedia(req, res) {
   const { missing, usedBy } = await deleteLibraryImage(req.params.id);
-  if (missing) throw ApiError.notFound('Image not found');
-  if (usedBy) throw ApiError.conflict(`This image is still used by ${usedBy.join(', ')}. Replace it there first.`);
-  ok(res, null, undefined, 'Image deleted');
+  if (missing) throw ApiError.notFound('File not found');
+  if (usedBy) throw ApiError.conflict(`This file is still used by ${usedBy.join(', ')}. Replace it there first.`);
+  ok(res, null, undefined, 'File deleted');
 }
 
 // ─── Bulk import ───
@@ -267,12 +277,17 @@ export async function aiAssist(req, res) {
 /** Overview numbers for the SEO dashboard */
 export async function overview(_req, res) {
   const count = (M, extra = {}) => M.aggregate([{ $match: extra }, { $group: { _id: '$status', n: { $sum: 1 } } }]);
-  const [hotels, itineraries, articles, categories, noindex, missingMeta, scheduled] = await Promise.all([
+  const [hotels, itineraries, articles, categories, noindex, missingMeta, scheduled, attractions] = await Promise.all([
     count(SeoHotel), count(Itinerary), count(SeoArticle), count(HotelCategory),
     SeoHotel.countDocuments({ status: 'published', 'seo.robots.index': false }),
     SeoHotel.countDocuments({ $or: [{ 'seo.title': { $in: [null, ''] } }, { 'seo.metaDescription': { $in: [null, ''] } }] }),
     SeoHotel.countDocuments({ scheduledAt: { $ne: null }, status: { $ne: 'published' } }),
+    count(SeoAttraction),
   ]);
   const toObj = (a) => Object.fromEntries(a.map((x) => [x._id, x.n]));
-  ok(res, { hotels: toObj(hotels), itineraries: toObj(itineraries), articles: toObj(articles), categories: toObj(categories), issues: { noindex, missingMeta, scheduled } });
+  ok(res, { hotels: toObj(hotels), itineraries: toObj(itineraries), articles: toObj(articles), categories: toObj(categories), attractions: toObj(attractions), issues: { noindex, missingMeta, scheduled } });
+}
+
+export async function report(_req, res) {
+  ok(res, await seoReport());
 }

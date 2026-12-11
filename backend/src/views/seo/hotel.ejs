@@ -4,7 +4,7 @@
     <p class="eyebrow"><%= hotel.propertyType || 'Hotel' %> · <%= city.name %>, <%= state.name %></p>
     <h1><%= (hotel.content && hotel.content.h1) || hotel.name %></h1>
     <div class="head-meta">
-      <% if (hotel.starRating) { %><span class="stars" aria-label="<%= hotel.starRating %> star"><%- include('../partials/stars', { count: hotel.starRating }) %></span><% } %>
+      <% if (hotel.starRating && hotel.starVerified !== false) { %><span class="stars" aria-label="<%= hotel.starRating %> star"><%- include('../partials/stars', { count: hotel.starRating }) %></span><% } %>
       <% if (hotel.address && (hotel.address.area || hotel.address.line1)) { %><span class="muted"><%= [hotel.address.line1, hotel.address.area].filter(Boolean).join(', ') %></span><% } %>
       <% (hotel.categories || []).filter(function (c) { return c.status === 'published'; }).forEach(function (c) { %>
         <a class="chip chip-sm" href="<%= paths.category(state, city, c) %>"><%= c.name %></a>
@@ -14,11 +14,11 @@
 
   <div class="hero-gallery">
     <% if (hotel.heroImage && hotel.heroImage.url) { %>
-      <img class="hero-main" src="<%= hotel.heroImage.url %>" alt="<%= hotel.heroImage.alt || hotel.name %>" width="1200" height="700" fetchpriority="high" />
+      <img class="hero-main" src="<%= hotel.heroImage.url %>"<% if (hotel.heroImage.srcset) { %> srcset="<%= hotel.heroImage.srcset %>" sizes="(max-width: 900px) 100vw, 800px"<% } %> alt="<%= hotel.heroImage.alt || hotel.name %>" width="1200" height="700" fetchpriority="high" />
     <% } %>
     <div class="hero-thumbs">
       <% (hotel.gallery || []).slice(0, 4).forEach(function (g) { %>
-        <img src="<%= g.url %>" alt="<%= g.alt || hotel.name %>" loading="lazy" width="400" height="260" />
+        <img src="<%= g.url %>"<% if (g.srcset) { %> srcset="<%= g.srcset %>" sizes="(max-width: 700px) 100vw, 360px"<% } %> alt="<%= g.alt || hotel.name %>" loading="lazy" width="400" height="260" />
       <% }) %>
     </div>
   </div>
@@ -81,6 +81,8 @@
       </section>
       <% } %>
 
+      <%- include('../partials/videos', { videos: hotel.videos }) %>
+      <%- include('../partials/ad', { slot: 'contentSlot' }) %>
       <%- include('../partials/faqs', { faqs: hotel.faqs }) %>
     </div>
 
@@ -97,6 +99,7 @@
           <% if (hotel.address && hotel.address.full) { %><p class="small muted"><%= hotel.address.full %></p><% } %>
         </div>
       </div>
+      <%- include('../partials/ad', { slot: 'sidebarSlot' }) %>
     </aside>
   </div>
 
@@ -111,7 +114,7 @@
 
   <%- include('../partials/links', {
     heading: 'Explore more',
-    links: (hotel.internalLinks || []).concat(articles.map(function (a) { return { label: a.title, url: a.city ? paths.article(state, city, a) : paths.article(state, null, a) }; })).concat([{ label: 'All hotels in ' + city.name, url: paths.cityHotels(state, city) }])
+    links: (hotel.internalLinks || []).concat(attractions.map(function (x) { return { label: x.name, url: paths.attraction(city, x) }; })).concat(articles.map(function (a) { return { label: a.title, url: a.city ? paths.article(state, city, a) : paths.article(state, null, a) }; })).concat([{ label: 'All hotels in ' + city.name, url: paths.cityHotels(state, city) }])
   }) %>
 </article>
 <%- include('../partials/footer') %>

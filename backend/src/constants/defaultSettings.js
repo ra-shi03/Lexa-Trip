@@ -183,11 +183,16 @@ export const DEFAULT_SETTINGS = {
     robotsExtra: '',
     defaultOgImage: '/lexatrip-logo-full.jpg',
     organizationLogo: '/lexatrip-logo-full.jpg',
+    /** true = only the master admin may publish or schedule that content type */
+    publishing: { approval: { SeoHotel: false, Itinerary: false, SeoArticle: false, SeoAttraction: false, HotelCategory: false } },
+    /** Google AdSense: empty client or slot = no ad. Slots: inside the page, and in the side column */
+    ads: { enabled: false, client: '', contentSlot: '', sidebarSlot: '' },
     hotelCategoryTemplates: [
-      { name: '5-Star Hotels', slug: '5-star-hotels', starRating: 5 },
+      { name: '5-Star Hotels', slug: 'five-star-hotels', starRating: 5 },
       { name: '4-Star Hotels', slug: '4-star-hotels', starRating: 4 },
       { name: '3-Star Hotels', slug: '3-star-hotels', starRating: 3 },
       { name: 'Luxury Resorts', slug: 'luxury-resorts' },
+      { name: 'Budget Hotels', slug: 'budget-hotels' },
     ],
   },
   integrations: {

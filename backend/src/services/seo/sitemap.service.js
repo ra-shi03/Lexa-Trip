@@ -1,4 +1,5 @@
 import { State, City } from '../../models/Location.js';
+import SeoAttraction from '../../models/seo/SeoAttraction.js';
 import HotelCategory from '../../models/seo/HotelCategory.js';
 import SeoHotel from '../../models/seo/SeoHotel.js';
 import Itinerary from '../../models/seo/Itinerary.js';
@@ -25,33 +26,42 @@ const entry = (path, doc) => ({
 });
 
 async function build() {
-  const [states, cities, cats, hotels, its, articles] = await Promise.all([
+  const [states, cities, cats, hotels, its, articles, attractions] = await Promise.all([
     State.find({ isActive: true }).lean(),
     City.find({ isActive: true }).populate('state', 'slug').lean(),
     HotelCategory.find(indexable).populate('state', 'slug').populate('city', 'slug').lean(),
     SeoHotel.find(indexable).populate('state', 'slug').populate('city', 'slug').lean(),
-    Itinerary.find(indexable).populate({ path: 'hotel', select: 'slug state city status seo', populate: [{ path: 'state', select: 'slug' }, { path: 'city', select: 'slug' }] }).lean(),
+    Itinerary.find(indexable).populate('city', 'slug').populate({ path: 'hotel', select: 'slug state city status seo', populate: [{ path: 'state', select: 'slug' }, { path: 'city', select: 'slug' }] }).lean(),
     SeoArticle.find(indexable).populate('state', 'slug').populate('city', 'slug').lean(),
+    SeoAttraction.find(indexable).populate('city', 'slug').lean(),
   ]);
 
   const liveHotels = new Set(hotels.map((h) => String(h._id)));
-  const citiesWithHotels = new Set(hotels.map((h) => String(h.city?._id)));
-  const statesWithArticles = new Set([...articles.map((a) => String(a.state?._id)), ...hotels.map((h) => String(h.state?._id))]);
-  const citiesWithArticles = new Set(articles.filter((a) => a.city).map((a) => String(a.city._id)));
+  // an itinerary of a hotel goes live with its hotel; a destination itinerary on its own
+  const liveIts = its.filter((i) => (i.hotel ? liveHotels.has(String(i.hotel._id)) : i.city));
+  const itCity = (i) => i.city || i.hotel?.city;
+  const ids = (list) => new Set(list.map((x) => String(x?._id)));
+  const withArticles = ids(articles.filter((a) => a.city).map((a) => a.city));
+  const withAttractions = ids(attractions.map((a) => a.city));
+  const withContent = [ids(hotels.map((h) => h.city)), withArticles, withAttractions, ids(liveIts.map(itCity))];
+  const destinations = cities.filter((c) => withContent.some((set) => set.has(String(c._id))) && c.seo?.robots?.index !== false);
+  const stateIds = ids([...articles.map((a) => a.state), ...hotels.map((h) => h.state)]);
+  const hub = (path) => entry(path, { seo: { sitemap: { priority: 0.8 } } });
 
   const locations = [
-    ...cities.filter((c) => citiesWithHotels.has(String(c._id)) && c.seo?.robots?.index !== false).map((c) => entry(paths.cityHotels(c.state, c), { ...c, seo: { sitemap: { priority: 0.8 } } })),
-    ...states.filter((s) => statesWithArticles.has(String(s._id))).map((s) => entry(paths.stateBlog(s), s)),
-    ...cities.filter((c) => citiesWithArticles.has(String(c._id))).map((c) => entry(paths.cityBlog(c.state, c), c)),
+    ...(destinations.length ? [hub(paths.blogHome())] : []),
+    ...destinations.map((c) => entry(paths.cityHotels(c.state, c), { ...c, seo: { sitemap: { priority: 0.8 } } })),
+    ...states.filter((s) => stateIds.has(String(s._id))).map((s) => entry(paths.stateBlog(s), s)),
+    ...cities.filter((c) => withArticles.has(String(c._id))).map((c) => entry(paths.cityBlog(c.state, c), c)),
+    ...cities.filter((c) => withAttractions.has(String(c._id))).map((c) => entry(paths.attractions(c), c)),
     ...cats.map((c) => entry(paths.category(c.state, c.city, c), c)),
   ];
 
   return {
     locations,
     hotels: hotels.map((h) => entry(paths.hotel(h.state, h.city, h), h)),
-    itineraries: its
-      .filter((i) => i.hotel && liveHotels.has(String(i.hotel._id)))
-      .map((i) => entry(paths.itinerary(i.hotel.state, i.hotel.city, i.hotel, i), i)),
+    itineraries: liveIts.map((i) => entry(paths.itinerary(null, itCity(i), i.hotel, i), i)),
+    attractions: attractions.filter((a) => a.city).map((a) => entry(paths.attraction(a.city, a), a)),
     articles: articles.map((a) => entry(paths.article(a.state, a.city, a), a)),
   };
 }

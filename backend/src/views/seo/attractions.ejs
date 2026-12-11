@@ -1,0 +1,11 @@
+<%- include('../partials/head') %>
+<div class="container">
+  <header class="page-head">
+    <p class="eyebrow"><%= city.name %>, <%= state.name %></p>
+    <h1>Places to visit in <%= city.name %></h1>
+  </header>
+  <div class="grid cards-3">
+    <% attractions.forEach(function (x) { %><%- include('../partials/place-card', { x: x, url: paths.attraction(city, x) }) %><% }) %>
+  </div>
+</div>
+<%- include('../partials/footer') %>
