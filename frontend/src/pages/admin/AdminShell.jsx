@@ -119,7 +119,7 @@ export function AdminShell() {
     ] },
   ];
   const nav = groups.map((g) => ({ ...g, items: g.items.filter((i) => (i.master ? isMaster : can(i.perm))) })).filter((g) => g.items.length);
-  return <PanelLayout nav={nav} account={admin} roleLabel={isMaster ? 'Admin' : 'Sub-admin'} homeTo="/admin" notificationsTo="/admin/notifications" onLogout={() => { logout('admin'); navigate('/admin/login'); }} />;
+  return <PanelLayout nav={nav} account={admin} roleLabel={isMaster ? 'Admin' : 'Sub-admin'} homeTo="/admin" notificationsTo="/admin/notifications" passwordTo="/admin/account" onLogout={() => { logout('admin'); navigate('/admin/login'); }} />;
 }
 
 /** Route-level permission guard */

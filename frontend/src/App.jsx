@@ -68,8 +68,10 @@ const apiMarkupPage = () => import('./pages/admin/settings/ApiMarkup');
 const messagingPage = () => import('./pages/admin/settings/Messaging');
 const toggles = () => import('./pages/admin/ToggleManagement');
 const handpicked = () => import('./pages/admin/HandpickedStays');
+const myAccount = () => import('./pages/admin/MyAccount');
 
 const A = {
+  MyAccount: mod(myAccount),
   Users: mod(people, 'UsersPage'), Vendors: mod(people, 'VendorsPage'), VendorDetail: mod(people, 'VendorDetailPage'), Properties: mod(people, 'PropertiesPage'), Subadmins: mod(people, 'SubadminsPage'), Audit: mod(people, 'AuditPage'),
   Bookings: mod(ops, 'AdminBookings'), Inventory: mod(ops, 'AdminInventory'), Deals: mod(ops, 'AdminDeals'), PropertyEdit: mod(ops, 'AdminPropertyEdit'), Reviews: mod(ops, 'ReviewsPage'), Support: mod(ops, 'SupportPage'), AiLogs: mod(ops, 'AiConversationsPage'),
   Transactions: mod(ops, 'TransactionsPage'), Refunds: mod(ops, 'RefundsPage'), Payouts: mod(ops, 'PayoutsPage'), Reports: mod(ops, 'AdminReports'),
@@ -162,6 +164,7 @@ const router = createBrowserRouter([
       { path: 'support', element: P('support', <A.Support />) },
       { path: 'ai-conversations', element: P('support', <A.AiLogs />) },
       { path: 'notifications', element: S(<PanelNotifications endpoint="/admin/notifications" />) },
+      { path: 'account', element: S(<A.MyAccount />) },
       { path: 'finance/transactions', element: P('finance', <A.Transactions />) },
       { path: 'finance/refunds', element: P('finance', <A.Refunds />) },
       { path: 'finance/payouts', element: P('payouts', <A.Payouts />) },

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { Menu, X, LogOut, Bell, ExternalLink, ChevronDown, Lock, Search } from 'lucide-react';
+import { Menu, X, LogOut, Bell, ExternalLink, ChevronDown, Lock, Search, KeyRound } from 'lucide-react';
 import { Logo } from './Logo';
 import { Avatar } from '../ui';
 import { cx } from '../../lib/format';
@@ -97,7 +97,7 @@ function SidebarNav({ nav }) {
  * Shared shell for the Vendor panel and the Master/Sub-admin panel.
  * nav: [{ section?, items: [{ to, label, icon, end?, badge?, locked? }] }]
  */
-export function PanelLayout({ nav, account, roleLabel, onLogout, homeTo, notificationsTo }) {
+export function PanelLayout({ nav, account, roleLabel, onLogout, homeTo, notificationsTo, passwordTo }) {
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
   const navigate = useNavigate();
@@ -141,6 +141,7 @@ export function PanelLayout({ nav, account, roleLabel, onLogout, homeTo, notific
               </summary>
               <div className="absolute right-0 mt-2 w-52 rounded-brand border border-line bg-card py-1.5 shadow-pop">
                 <p className="truncate px-4 py-2 text-xs text-muted">{account?.email}</p>
+                {passwordTo && <button onClick={(e) => { e.currentTarget.closest('details')?.removeAttribute('open'); navigate(passwordTo); }} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium hover:bg-surface"><KeyRound size={16} />Change password</button>}
                 <button onClick={onLogout} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-danger hover:bg-surface"><LogOut size={16} />Sign out</button>
               </div>
             </details>
