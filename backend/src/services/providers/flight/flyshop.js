@@ -263,7 +263,8 @@ export function paxDetails(passengers, required, travelDay, lastDay = travelDay)
     seen[type] += 1;
     const label = `${type} ${seen[type]}`;
     const need = required[type] || {};
-    const female = /^f/i.test(p.gender === 'other' ? p.ticketGender : p.gender); // airlines know only the two
+    const picked = { Mr: 'Mr', Mrs: 'Mrs', Miss: 'Miss', Ms: 'Ms', Mstr: 'Mstr' }[p.title]; // the traveller's own choice, when given
+    const female = picked ? /^(Mrs|Miss|Ms)$/.test(picked) : /^f/i.test(p.gender === 'other' ? p.ticketGender : p.gender); // airlines know only the two
     if (need.dob && !p.dob) throw ApiError.badRequest(`Enter the date of birth of ${label}`);
     if (need.passport && !p.passportNumber) throw ApiError.badRequest(`Enter the passport number of ${label}`);
     if (need.passportExpiry && !p.passportExpiry) throw ApiError.badRequest(`Enter the passport expiry date of ${label}`);
@@ -279,7 +280,7 @@ export function paxDetails(passengers, required, travelDay, lastDay = travelDay)
     return {
       Pax_Id: i + 1,
       Pax_type: PAX[type],
-      Title: type === 'adult' ? (female ? 'Ms' : 'Mr') : (female ? 'Miss' : 'Mstr'),
+      Title: picked || (type === 'adult' ? (female ? 'Ms' : 'Mr') : (female ? 'Miss' : 'Mstr')),
       First_Name: first,
       Last_Name: rest.join(' ') || first,
       Gender: female ? 1 : 0,

@@ -48,6 +48,7 @@ export const schemas = {
     returnFareCode: z.string().optional(),
     passengers: z.array(z.object({
       fullName: z.string().min(2),
+      title: z.enum(['Mr', 'Mrs', 'Ms', 'Miss', 'Mstr']).optional(), // flights: shown above the name
       gender: z.string(),
       // with gender 'other': which of the two the airline ticket shows
       ticketGender: z.enum(['male', 'female']).optional(),

@@ -5,6 +5,7 @@ import { publish } from '../services/live.service.js';
 const passengerSchema = new mongoose.Schema(
   {
     fullName: String,
+    title: String, // flights: Mr, Mrs, Miss or Mstr
     age: Number,
     gender: String,
     ticketGender: String, // flights, when gender is 'other': what the airline ticket shows

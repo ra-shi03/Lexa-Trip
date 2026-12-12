@@ -5,6 +5,7 @@ import { Container } from '../../components/layout/UserLayout';
 import { FlightSearchForm } from '../../components/search/SearchForms';
 import { PaymentStep } from '../../components/travel/PaymentStep';
 import { GenderPicker } from '../../components/travel/GenderPicker';
+import { TitlePicker } from '../../components/travel/TitlePicker';
 import { Button, Skeleton, EmptyState, ErrorState, Badge, Input, Stepper, Alert, Tabs } from '../../components/ui';
 import { useApi } from '../../hooks/useApi';
 import { api } from '../../lib/api';
@@ -182,7 +183,7 @@ export function FlightBookPage() {
   const returnFareCode = sp.get('returnFareCode') || undefined;
   const cached = useMemo(() => { try { return JSON.parse(sessionStorage.getItem(`lt_flight_${flightId}`)); } catch { return null; } }, [flightId]);
   const counts = { adult: Number(sp.get('adults') || 1), child: Number(sp.get('children') || 0), infant: Number(sp.get('infants') || 0) };
-  const initialPax = Object.entries(counts).flatMap(([type, n]) => Array.from({ length: n }, () => ({ type, fullName: '', gender: '', dob: '', passportNumber: '', passportExpiry: '', nationality: 'India' })));
+  const initialPax = Object.entries(counts).flatMap(([type, n]) => Array.from({ length: n }, () => ({ type, fullName: '', title: '', gender: '', dob: '', passportNumber: '', passportExpiry: '', nationality: 'India' })));
   const [pax, setPax] = useState(initialPax);
   const [contact, setContact] = useState({ name: user?.name || '', email: user?.email || '', phone: user?.phone || '' });
   const [useGst, setUseGst] = useState(false);
@@ -206,7 +207,7 @@ export function FlightBookPage() {
 
   const book = async () => {
     if (!user) return navigate(`/login?next=${encodeURIComponent(`/flights/book?${sp}`)}`);
-    if (pax.some((p) => p.fullName.trim().split(/\s+/).length < 2 || !p.gender || (p.gender === 'other' && !p.ticketGender))) return toast.error('Enter first and last name and gender for every passenger (as on ID)');
+    if (pax.some((p) => p.fullName.trim().split(/\s+/).length < 2 || !p.title || !p.gender || (p.gender === 'other' && !p.ticketGender))) return toast.error('Choose a title and enter first and last name and gender for every passenger (as on ID)');
     if (pax.some((p) => !p.dob || (need[p.type]?.passport && !p.passportNumber) || (need[p.type]?.passportExpiry && !p.passportExpiry))) return toast.error('Fill the date of birth and passport details asked for each passenger');
     if ((useGst || gstRule.mandatory) && !/^[0-9A-Z]{15}$/.test(gst.number)) return toast.error('Enter a valid 15-character GSTIN');
     setBusy(true);
@@ -239,6 +240,7 @@ export function FlightBookPage() {
             <div key={i} className="card card-pad">
               <p className="mb-3 font-bold">{titleCase(p.type)} {pax.slice(0, i + 1).filter((x) => x.type === p.type).length}{p.type === 'child' ? ' (2–11 years)' : p.type === 'infant' ? ' (under 2)' : ''}</p>
               <div className="grid gap-3 sm:grid-cols-[2fr_1fr]">
+                <div className="sm:col-span-2"><TitlePicker type={p.type} value={p.title} onChange={(patch) => set(i, patch)} /></div>
                 <Input label="First and last name (as on ID)" value={p.fullName} onChange={(e) => set(i, { fullName: e.target.value })} />
                 <GenderPicker gender={p.gender} ticketGender={p.ticketGender} onChange={(patch) => set(i, patch)} />
                 <Input label="Date of birth" type="date" max={today()} value={p.dob} onChange={(e) => set(i, { dob: e.target.value })} />
