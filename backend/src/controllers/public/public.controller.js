@@ -14,6 +14,7 @@ import { getPublicSettings } from '../../services/settings.service.js';
 import { env } from '../../config/env.js';
 import { searchProperties } from '../../services/search.service.js';
 import { quoteHotel } from '../../services/pricing.service.js';
+import { childAgesOf } from '../../utils/childAges.js';
 import { refreshRooms } from '../../services/supplierHotels.service.js';
 import { validateCoupon } from '../../services/pricing.service.js';
 import { AIRPORTS } from '../../services/providers/flight/index.js';
@@ -155,9 +156,10 @@ export async function propertyDetail(req, res) {
  */
 export async function propertyRates(req, res) {
   const { checkIn, checkOut, rooms = 1, adults = 2, children = 0 } = req.query;
+  const childAges = childAgesOf(req.query.childAges);
   const ci = checkIn || daysFromToday(1);
   const co = checkOut || addDays(ci, 1);
-  await refreshRooms(req.params.id, { checkIn: ci, checkOut: co, rooms: +rooms, adults: +adults, children: +children });
+  await refreshRooms(req.params.id, { checkIn: ci, checkOut: co, rooms: +rooms, adults: +adults, children: +children, childAges });
   const roomTypes = await RoomType.find({ property: req.params.id, isActive: true }).lean();
   const out = [];
   for (const rt of roomTypes) {
@@ -165,7 +167,7 @@ export async function propertyRates(req, res) {
     const plans = rt.ratePlans?.length ? rt.ratePlans.filter((p) => p.isActive !== false) : [{ code: 'EP' }];
     for (const plan of plans) {
       try {
-        const q = await quoteHotel({ propertyId: req.params.id, roomTypeId: rt._id, ratePlanCode: plan.code, checkIn: ci, checkOut: co, rooms: +rooms, adults: +adults, children: +children });
+        const q = await quoteHotel({ propertyId: req.params.id, roomTypeId: rt._id, ratePlanCode: plan.code, checkIn: ci, checkOut: co, rooms: +rooms, adults: +adults, children: +children, childAges });
         out.push({ roomTypeId: rt._id, ratePlan: q.ratePlan, available: q.available, reason: q.reason, roomsLeft: q.roomsLeft, nights: q.nights, pricing: q.pricing });
       } catch (e) {
         out.push({ roomTypeId: rt._id, ratePlan: { code: plan.code, name: plan.name }, available: false, reason: e.message });
@@ -176,7 +178,7 @@ export async function propertyRates(req, res) {
 }
 
 export async function quote(req, res) {
-  ok(res, await quoteHotel({ ...req.body, userId: req.user?._id }));
+  ok(res, await quoteHotel({ ...req.body, childAges: childAgesOf(req.body?.childAges), userId: req.user?._id }));
 }
 
 export async function checkCoupon(req, res) {
@@ -213,7 +215,7 @@ export async function propertyReviews(req, res) {
 
 export async function airports(req, res) {
   const q = String(req.query.q || '').toLowerCase();
-  ok(res, q ? AIRPORTS.filter((a) => a.code.toLowerCase().includes(q) || a.city.toLowerCase().includes(q)) : AIRPORTS);
+  ok(res, q ? AIRPORTS.filter((a) => a.code.toLowerCase().includes(q) || a.city.toLowerCase().includes(q) || a.name.toLowerCase().includes(q)) : AIRPORTS);
 }
 
 /** The partner terms PDF uploaded in Admin → Business setup (public: vendors read it before registering). */

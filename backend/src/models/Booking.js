@@ -38,7 +38,7 @@ const bookingSchema = new mongoose.Schema(
     checkOut: Date,
     nights: Number,
     rooms: Number,
-    guests: { adults: Number, children: Number },
+    guests: { adults: Number, children: Number, childAges: [Number] },
     snapshot: { propertyName: String, roomName: String, city: String, address: String, image: String },
 
     // ── Supplier-backed: every bus / flight, and API hotels ──

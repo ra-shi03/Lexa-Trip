@@ -24,6 +24,7 @@ export const schemas = {
     rooms: z.coerce.number().int().min(1),
     adults: z.coerce.number().int().min(1),
     children: z.coerce.number().int().min(0).default(0),
+    childAges: z.array(z.coerce.number().int().min(0).max(17)).max(30).optional(),
     couponCode: z.string().trim().optional(),
     applyDeal: z.boolean().optional(),
     primaryGuest: guest,

@@ -33,7 +33,7 @@ export default function Search() {
 
   const set = (k, v) => setParams((p) => { const n = new URLSearchParams(p); if (v === '' || v === undefined || v === null) n.delete(k); else n.set(k, v); n.delete('page'); return n; }, { replace: true });
   const sort = params.get('sort') || 'recommended';
-  const query = useMemo(() => Object.fromEntries(['checkIn', 'checkOut', 'adults', 'children', 'rooms'].filter((k) => params.get(k)).map((k) => [k, params.get(k)])), [key]);
+  const query = useMemo(() => Object.fromEntries(['checkIn', 'checkOut', 'adults', 'children', 'childAges', 'rooms'].filter((k) => params.get(k)).map((k) => [k, params.get(k)])), [key]);
   const activeFilters = ['category', 'amenities', 'minPrice', 'maxPrice', 'rating', 'stars'].filter((k) => params.get(k));
   const saved = new Set((user?.wishlist || []).map(String));
 

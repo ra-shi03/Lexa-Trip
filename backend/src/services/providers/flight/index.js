@@ -15,6 +15,18 @@ export const AIRPORTS = [
   ['TRV', 'Thiruvananthapuram', 'Trivandrum International'], ['IXC', 'Chandigarh', 'Chandigarh'], ['KUU', 'Kullu–Manali', 'Bhuntar'],
   ['SXR', 'Srinagar', 'Sheikh ul-Alam International'], ['IXB', 'Bagdogra', 'Bagdogra'], ['VNS', 'Varanasi', 'Lal Bahadur Shastri International'],
   ['LKO', 'Lucknow', 'Chaudhary Charan Singh International'], ['IXZ', 'Port Blair', 'Veer Savarkar International'],
+  ['NAG', 'Nagpur', 'Dr. Babasaheb Ambedkar International'], ['IDR', 'Indore', 'Devi Ahilya Bai Holkar'], ['BHO', 'Bhopal', 'Raja Bhoj'],
+  ['PAT', 'Patna', 'Jay Prakash Narayan International'], ['IXR', 'Ranchi', 'Birsa Munda'], ['BBI', 'Bhubaneswar', 'Biju Patnaik International'],
+  ['RPR', 'Raipur', 'Swami Vivekananda'], ['VTZ', 'Visakhapatnam', 'Visakhapatnam'], ['VGA', 'Vijayawada', 'Vijayawada'],
+  ['TIR', 'Tirupati', 'Tirupati'], ['CJB', 'Coimbatore', 'Coimbatore International'], ['IXM', 'Madurai', 'Madurai'],
+  ['IXE', 'Mangaluru', 'Mangalore International'], ['CCJ', 'Kozhikode', 'Calicut International'], ['MYQ', 'Mysuru', 'Mysore'],
+  ['HBX', 'Hubballi', 'Hubli'], ['IXG', 'Belagavi', 'Belgaum'], ['ATQ', 'Amritsar', 'Sri Guru Ram Dass Jee International'],
+  ['DED', 'Dehradun', 'Jolly Grant'], ['IXL', 'Leh', 'Kushok Bakula Rimpochee'], ['IXJ', 'Jammu', 'Jammu'],
+  ['GAU', 'Guwahati', 'Lokpriya Gopinath Bordoloi International'], ['IXA', 'Agartala', 'Maharaja Bir Bikram'], ['IMF', 'Imphal', 'Imphal International'],
+  ['DIB', 'Dibrugarh', 'Dibrugarh'], ['STV', 'Surat', 'Surat'], ['BDQ', 'Vadodara', 'Vadodara'], ['RAJ', 'Rajkot', 'Rajkot'],
+  ['IXU', 'Chhatrapati Sambhajinagar', 'Aurangabad'], ['SAG', 'Shirdi', 'Shirdi'], ['JLR', 'Jabalpur', 'Jabalpur'],
+  ['GOP', 'Gorakhpur', 'Gorakhpur'], ['IXD', 'Prayagraj', 'Prayagraj'], ['AYJ', 'Ayodhya', 'Maryada Purushottam Shri Ram International'],
+  ['GAY', 'Gaya', 'Gaya International'], ['NMI', 'Navi Mumbai', 'Navi Mumbai International'],
 ].map(([code, city, name]) => ({ code, city, name }));
 
 const AIRLINES = [

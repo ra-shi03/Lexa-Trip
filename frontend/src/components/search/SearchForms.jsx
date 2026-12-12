@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { Search, ArrowLeftRight, BedDouble, Bus, Plane } from 'lucide-react';
 import { LocationInput } from './LocationInput';
-import { GuestPicker } from './GuestPicker';
+import { GuestPicker, parseAges, agesParam, withAges } from './GuestPicker';
+import { AirportInput } from './AirportInput';
 import { useSettings } from '../../context/SettingsContext';
 import { useApi } from '../../hooks/useApi';
 import { api } from '../../lib/api';
@@ -13,12 +14,14 @@ import { useToast } from '../../context/ToastContext';
 export function useStayQuery() {
   const [sp] = useSearchParams();
   const ci = sp.get('checkIn') || isoDate(addDays(new Date(), 1));
+  const children = Number(sp.get('children') || 0);
   return {
     city: sp.get('city') || '',
     checkIn: ci,
     checkOut: sp.get('checkOut') || isoDate(addDays(ci, 1)),
     adults: Number(sp.get('adults') || 2),
-    children: Number(sp.get('children') || 0),
+    children,
+    childAges: parseAges(sp.get('childAges'), children), // one entry per child; '' = not chosen
     rooms: Number(sp.get('rooms') || 1),
   };
 }
@@ -29,18 +32,19 @@ export function StaySearchForm({ initial, compact }) {
   const [city, setCity] = useState(start.city);
   const [checkIn, setCheckIn] = useState(start.checkIn);
   const [checkOut, setCheckOut] = useState(start.checkOut);
-  const [guests, setGuests] = useState({ adults: start.adults, children: start.children, rooms: start.rooms });
+  const [guests, setGuests] = useState({ adults: start.adults, children: start.children, childAges: parseAges(agesParam(start.childAges), start.children), rooms: start.rooms });
   const navigate = useNavigate();
   const toast = useToast();
   const submit = (e) => {
     e?.preventDefault();
     if (checkOut <= checkIn) return toast.error('Check-out must be after check-in');
-    const p = new URLSearchParams({ city, checkIn, checkOut, adults: guests.adults, children: guests.children, rooms: guests.rooms });
+    if (guests.children > 0 && !agesParam(guests.childAges)) return toast.error('Choose the age of every child');
+    const p = new URLSearchParams(withAges({ city, checkIn, checkOut, adults: guests.adults, children: guests.children, rooms: guests.rooms }, guests));
     navigate(`/search?${p}`);
   };
   return (
     <form onSubmit={submit} className={cx('search-bar', compact && 'shadow-none')}>
-      <LocationInput value={city} onChange={setCity} onPickProperty={(p) => navigate(`/stay/${p.slug}?checkIn=${checkIn}&checkOut=${checkOut}&adults=${guests.adults}&children=${guests.children}&rooms=${guests.rooms}`)} />
+      <LocationInput value={city} onChange={setCity} onPickProperty={(p) => navigate(`/stay/${p.slug}?${new URLSearchParams(withAges({ checkIn, checkOut, adults: guests.adults, children: guests.children, rooms: guests.rooms }, guests))}`)} />
       <div className="search-cell min-w-[150px]">
         <label htmlFor="ci">Check-in</label>
         <input id="ci" type="date" min={today()} value={checkIn} onChange={(e) => { setCheckIn(e.target.value); if (e.target.value >= checkOut) setCheckOut(isoDate(addDays(e.target.value, 1))); }} />
@@ -99,15 +103,6 @@ export function FlightSearchForm({ initial = {} }) {
     if (trip === 'round') p.set('returnDate', returnDate);
     navigate(`/flights?${p}`);
   };
-  const airportSelect = (id, value, set, label) => (
-    <div className="search-cell">
-      <label htmlFor={id}>{label}</label>
-      <select id={id} value={value} onChange={(e) => set(e.target.value)}>
-        <option value="">Select airport</option>
-        {airports?.map((a) => <option key={a.code} value={a.code}>{a.city} ({a.code})</option>)}
-      </select>
-    </div>
-  );
   return (
     <div>
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -126,9 +121,9 @@ export function FlightSearchForm({ initial = {} }) {
         </select>
       </div>
       <form onSubmit={submit} className="search-bar">
-        {airportSelect('ff', from, setFrom, 'From')}
+        <AirportInput id="ff" label="From" value={from} onChange={setFrom} airports={airports} />
         <button type="button" onClick={() => { setFrom(to); setTo(from); }} className="hidden w-10 flex-none place-items-center rounded-full text-muted hover:text-primary md:grid" aria-label="Swap"><ArrowLeftRight size={18} /></button>
-        {airportSelect('ft', to, setTo, 'To')}
+        <AirportInput id="ft" label="To" value={to} onChange={setTo} airports={airports} />
         <div className="search-cell md:max-w-[180px]"><label htmlFor="fd">Depart</label><input id="fd" type="date" min={today()} value={date} onChange={(e) => setDate(e.target.value)} /></div>
         {trip === 'round' && <div className="search-cell md:max-w-[180px]"><label htmlFor="fr">Return</label><input id="fr" type="date" min={date} value={returnDate} onChange={(e) => setReturnDate(e.target.value)} /></div>}
         <button type="submit" className="search-go" aria-label="Search flights"><Search size={22} strokeWidth={2.5} /></button>

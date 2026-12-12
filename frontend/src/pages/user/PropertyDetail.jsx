@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { MapPin, Clock, Check, X, Users, Maximize, BedDouble, Sparkles, Heart, Share2, ShieldCheck, Coffee, Star } from 'lucide-react';
 import { Container } from '../../components/layout/UserLayout';
+import { agesParam } from '../../components/search/GuestPicker';
 import { StaySearchForm, useStayQuery } from '../../components/search/SearchForms';
 import { DynIcon, PropertyCard } from '../../components/stay/StayComponents';
 import { Img, RatingPill, Badge, Button, PageLoader, ErrorState, Modal, Skeleton, Avatar } from '../../components/ui';
@@ -28,7 +29,7 @@ export default function PropertyDetail() {
   const p = data?.property;
   useVisitReminder(p?._id, 'viewed', q);
   const rateKey = `${p?._id}-${sp.toString()}`;
-  const { data: rates, loading: ratesLoading } = useApi(() => api.get(`/public/properties/${p._id}/rates`, { checkIn: q.checkIn, checkOut: q.checkOut, rooms: q.rooms, adults: q.adults, children: q.children }), [rateKey], { enabled: Boolean(p?._id), live: ['content', 'inventory'] });
+  const { data: rates, loading: ratesLoading } = useApi(() => api.get(`/public/properties/${p._id}/rates`, { checkIn: q.checkIn, checkOut: q.checkOut, rooms: q.rooms, adults: q.adults, children: q.children, childAges: agesParam(q.childAges) || undefined }), [rateKey], { enabled: Boolean(p?._id), live: ['content', 'inventory'] });
   const { data: summary } = useApi(() => api.get(`/public/ai/review-summary/${p._id}`), [p?._id], { enabled: Boolean(p?._id) && feature('aiReviewSummary') && (p?.rating?.count || 0) >= 3 });
 
   if (loading) return <PageLoader />;
@@ -40,7 +41,7 @@ export default function PropertyDetail() {
   const saved = (user?.wishlist || []).map(String).includes(String(p._id));
 
   const book = (roomTypeId, ratePlanCode) => {
-    const params = new URLSearchParams({ propertyId: p._id, roomTypeId, ratePlanCode, checkIn: q.checkIn, checkOut: q.checkOut, rooms: q.rooms, adults: q.adults, children: q.children });
+    const params = new URLSearchParams({ propertyId: p._id, roomTypeId, ratePlanCode, checkIn: q.checkIn, checkOut: q.checkOut, rooms: q.rooms, adults: q.adults, children: q.children, ...(agesParam(q.childAges) ? { childAges: agesParam(q.childAges) } : {}) });
     navigate(user ? `/checkout?${params}` : `/login?next=${encodeURIComponent(`/checkout?${params}`)}`);
   };
   const toggleSave = async () => {

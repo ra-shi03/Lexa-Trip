@@ -22,6 +22,7 @@ import { ReminderConsent } from '@/components/account/ReminderConsent';
 import { useSettings } from '@/context/SettingsContext';
 import { useToast } from '@/context/ToastContext';
 import { CheckoutSkeleton } from '../Skeletons';
+import { agesOf } from '@/components/search/GuestPicker';
 import { dateFull, plural, uid, money, cx } from '@/lib/format';
 
 const REQUEST_CHIPS = ['Early check-in', 'Late check-out', 'High floor', 'Quiet room', 'Extra pillows'];
@@ -36,7 +37,7 @@ export default function Checkout() {
   const navigate = useNavigate();
   const input = useMemo(() => ({
     propertyId: sp.get('propertyId'), roomTypeId: sp.get('roomTypeId'), ratePlanCode: sp.get('ratePlanCode'),
-    checkIn: sp.get('checkIn'), checkOut: sp.get('checkOut'), rooms: Number(sp.get('rooms') || 1), adults: Number(sp.get('adults') || 2), children: Number(sp.get('children') || 0),
+    checkIn: sp.get('checkIn'), checkOut: sp.get('checkOut'), rooms: Number(sp.get('rooms') || 1), adults: Number(sp.get('adults') || 2), children: Number(sp.get('children') || 0), childAges: agesOf(sp),
   }), [sp]);
   useVisitReminder(input.propertyId, 'checkout', input);
 
@@ -153,6 +154,7 @@ export default function Checkout() {
     next.set('rooms', String(rooms));
     next.set('adults', String(adults));
     next.set('children', String(children));
+    if (children !== input.children) next.delete('childAges');
     setSp(next, { replace: true });
   };
 

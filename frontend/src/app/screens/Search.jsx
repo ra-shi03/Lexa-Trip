@@ -71,7 +71,7 @@ export default function Search() {
   const set = (k, v) => setParams((p) => { const n = new URLSearchParams(p); if (v === '' || v === undefined || v === null) n.delete(k); else n.set(k, v); n.delete('page'); return n; }, { replace: true });
   const sort = params.get('sort') || 'recommended';
   const query = useMemo(() => {
-    const q = Object.fromEntries(['checkIn', 'checkOut', 'adults', 'children', 'rooms'].filter((k) => params.get(k)).map((k) => [k, params.get(k)]));
+    const q = Object.fromEntries(['checkIn', 'checkOut', 'adults', 'children', 'childAges', 'rooms'].filter((k) => params.get(k)).map((k) => [k, params.get(k)]));
     // Deals default to tonight on the server — carry those dates to the stay page so the deal price follows the guest
     if (meta?.deals && !q.checkIn) { q.checkIn = String(meta.checkIn).slice(0, 10); q.checkOut = String(meta.checkOut).slice(0, 10); }
     return q;

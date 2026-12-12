@@ -111,7 +111,7 @@ export const commissionAmount = (c, base) => round2(c.type === 'flat' ? c.rate :
  * Full hotel quote — used by the property page, checkout and booking creation.
  * Never trusts client prices: everything is recomputed server-side.
  */
-export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn, checkOut, rooms = 1, adults = 2, children = 0, couponCode, applyDeal = true, userId }, { heldPlan = false } = {}) {
+export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn, checkOut, rooms = 1, adults = 2, children = 0, childAges = [], couponCode, applyDeal = true, userId }, { heldPlan = false } = {}) {
   const settings = await getSettings();
   const nights = nightsBetween(checkIn, checkOut);
   if (!(nights >= 1)) throw ApiError.badRequest('Check-out must be after check-in');
@@ -135,12 +135,12 @@ export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn
   const ratePlan = requested || openPlans[0] || { code: 'EP', name: 'Room only', mealPlan: 'EP', refundable: true, priceAdjustment: 0 };
 
   if (adults > rooms * roomType.maxAdults) throw ApiError.badRequest(`Max ${roomType.maxAdults} adults per room — add more rooms`);
-  if (children > rooms * roomType.maxChildren) throw ApiError.badRequest(`Max ${roomType.maxChildren} children per room — add more rooms`);
+  if (property.source !== 'api' && children > rooms * roomType.maxChildren) throw ApiError.badRequest(`Max ${roomType.maxChildren} children per room — add more rooms`);
   if (adults + children > rooms * roomType.maxOccupancy) throw ApiError.badRequest(`Max ${roomType.maxOccupancy} guests per room`);
 
   // API hotels: price and availability come live from the supplier (markup included); no inventory, rules or deals
   const api = property.source === 'api'
-    ? await liveRate({ property, roomTypeId, planCode: ratePlan.code, checkIn, checkOut, rooms, adults, children })
+    ? await liveRate({ property, roomTypeId, planCode: ratePlan.code, checkIn, checkOut, rooms, adults, children, childAges })
     : null;
   const avail = api
     ? { minAvailable: api.roomsLeft, minStay: 1, nights: [] }
@@ -250,7 +250,7 @@ export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn
     nights,
     rooms,
     maxRooms: settings.booking.maxRoomsPerBooking || 5,
-    guests: { adults, children },
+    guests: { adults, children, ...(children && childAges.length === children ? { childAges } : {}) },
     available,
     reason,
     roomsLeft: avail.minAvailable,

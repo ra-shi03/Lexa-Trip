@@ -98,30 +98,37 @@ async function destination(city) {
   }, 24 * 3600000);
 }
 
-/** Adults spread evenly over the rooms */
-const occupancy = (rooms, adults) => Array.from({ length: rooms }, (_, i) => ({
-  AdultCount: String(Math.floor(adults / rooms) + (i < adults % rooms ? 1 : 0)), ChildCount: '0', Child1Age: '0', Child2Age: '0',
-}));
+/** Adults and children spread evenly over the rooms; FlyShop takes up to two child ages per room */
+export const occupancy = (rooms, adults, childAges = []) => Array.from({ length: rooms }, (_, i) => {
+  const kids = childAges.filter((_, n) => n % rooms === i);
+  return {
+    AdultCount: String(Math.floor(adults / rooms) + (i < adults % rooms ? 1 : 0)),
+    ChildCount: String(kids.length), Child1Age: String(kids[0] ?? 0), Child2Age: String(kids[1] ?? 0),
+  };
+});
 
-/** Why a stay can't be asked from FlyShop (it needs each child's age, which the site doesn't collect) */
-export function unsupported({ rooms, adults, children }) {
-  if (children > 0) return 'This hotel cannot be booked online with children yet';
+/** Why a stay can't be asked from FlyShop */
+export function unsupported({ rooms, adults, children = 0, childAges = [] }) {
   if (adults < rooms) return 'Each room needs at least one adult';
+  if (children > 0) {
+    if (childAges.length !== children) return "Enter the age of every child";
+    if (children > rooms * 2) return 'This hotel takes up to 2 children in a room. Add another room.';
+  }
   return null;
 }
 
 const search = (city, stay) => {
   const day = (d) => toDay(d).toISOString().slice(0, 10);
-  return cached(`search|${city.slug}|${day(stay.checkIn)}|${day(stay.checkOut)}|${stay.rooms}|${stay.adults}`, () => runSearch(city, stay));
+  return cached(`search|${city.slug}|${day(stay.checkIn)}|${day(stay.checkOut)}|${stay.rooms}|${stay.adults}|${(stay.childAges || []).join('-')}`, () => runSearch(city, stay));
 };
 
 /** One new supplier search. With `wanted` (a hotel code) it stops as soon as that hotel is listed. */
-async function runSearch(city, { checkIn, checkOut, rooms, adults }, wanted) {
+export async function runSearch(city, { checkIn, checkOut, rooms, adults, childAges = [] }, wanted) {
   const dest = await destination(city);
   if (!dest) return { searchKey: '', hotels: new Map() };
   let res = await hotelCall('HotelSearch', {
     Origin: dest.Label, Key: dest.Key, CheckInDate: usDate(checkIn), CheckOutDate: usDate(checkOut),
-    HotelRoomDetail: occupancy(rooms, adults), RoomCount: String(rooms), TravelType: dest.CountryCode === 'IN' ? 0 : 1,
+    HotelRoomDetail: occupancy(rooms, adults, childAges), RoomCount: String(rooms), TravelType: dest.CountryCode === 'IN' ? 0 : 1,
   }, { timeout: 60000 });
   const hotels = new Map();
   const add = (list) => (list || []).forEach((h) => { if (!hotels.has(String(h.HotelId))) hotels.set(String(h.HotelId), h); });
@@ -345,12 +352,12 @@ export const flyshop = {
   },
 
   /** Every room and plan of the asked hotel(s) for the stay */
-  async rates({ hotels, checkIn, checkOut, rooms, adults, children }) {
-    if (unsupported({ rooms, adults, children })) return [];
+  async rates({ hotels, checkIn, checkOut, rooms, adults, children, childAges }) {
+    if (unsupported({ rooms, adults, children, childAges })) return [];
     const nights = dayRange(checkIn, checkOut).length;
     const out = [];
     for (const hotel of hotels) {
-      const { searchKey, hotels: results } = await search(hotel.city, { checkIn, checkOut, rooms, adults });
+      const { searchKey, hotels: results } = await search(hotel.city, { checkIn, checkOut, rooms, adults, childAges });
       const found = results.get(hotel.code);
       if (!found) continue;
       const d = await details(searchKey, found.HotelKey);
@@ -378,7 +385,7 @@ export const flyshop = {
     const wanted = decodeId(rateKey);
     if (!wanted?.hotel) throw ApiError.badRequest('This rate is no longer available');
     if (!agency?.address || !agency?.pincode) throw new SupplierError('add the company address and PIN code in Business setup', true);
-    const { searchKey, hotels } = await runSearch(wanted.city, { checkIn, checkOut, rooms, adults: guests?.adults }, wanted.hotel);
+    const { searchKey, hotels } = await runSearch(wanted.city, { checkIn, checkOut, rooms, adults: guests?.adults, childAges: guests?.childAges || [] }, wanted.hotel);
     const found = hotels.get(wanted.hotel);
     const d = found && await hotelCall('HotelDetails', { HotelKey: found.HotelKey, SearchKey: searchKey });
     const offer = d && parseOffers(d, rooms).find((o) => o.roomCode === wanted.room && o.planCode === wanted.plan);

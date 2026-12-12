@@ -11,6 +11,7 @@ import { escapeRegex, addDays, toDay, round2 } from '../utils/helpers.js';
 import { pageMeta } from '../utils/queryBuilder.js';
 
 import { today, daysFromToday } from '../utils/clock.js';
+import { childAgesOf } from '../utils/childAges.js';
 const AVAILABILITY_SCAN = 150;
 const SORTS = {
   recommended: { isFeatured: -1, 'rating.avg': -1, minPrice: 1 },
@@ -34,7 +35,7 @@ export async function resolveCity(text) {
  */
 export async function searchProperties(params) {
   const {
-    city, cityId, q, checkIn, checkOut, adults = 2, children = 0, rooms = 1,
+    city, cityId, q, checkIn, checkOut, adults = 2, children = 0, rooms = 1, childAges: rawAges,
     category, minPrice, maxPrice, amenities, rating, stars, sort = 'recommended',
     page = 1, limit = 12, onlyAvailable = false, featured, deals,
   } = params;
@@ -108,7 +109,7 @@ export async function searchProperties(params) {
   const stock = roomTypes.filter((r) => !isApi(r)); // API stays have no stock of ours
   const [availability, live] = await Promise.all([
     stock.length ? getAvailability(stock, ci, co) : {},
-    liveOffers(apiIds, roomTypes.filter(isApi), { checkIn: ci, checkOut: co, rooms: Number(rooms), adults: Number(adults), children: Number(children) }),
+    liveOffers(apiIds, roomTypes.filter(isApi), { checkIn: ci, checkOut: co, rooms: Number(rooms), adults: Number(adults), children: Number(children), childAges: childAgesOf(rawAges) }),
   ]);
   const results = await Promise.all(
     items.map(async (p) => {

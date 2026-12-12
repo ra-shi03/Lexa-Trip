@@ -234,7 +234,7 @@ const lastPrices = new Map(); // supplier + hotel + stay → { total, until }; t
  */
 async function quickOffers(provider, stay) {
   const day = (d) => new Date(d).toISOString().slice(0, 10);
-  const key = (code) => [provider.name, code, day(stay.checkIn), day(stay.checkOut), stay.rooms, stay.adults, stay.children].join('|');
+  const key = (code) => [provider.name, code, day(stay.checkIn), day(stay.checkOut), stay.rooms, stay.adults, stay.children, (stay.childAges || []).join('-')].join('|');
   const remember = (code, total, ms) => lastPrices.set(key(code), { total, until: Date.now() + ms });
   let answered = false;
   const asked = provider.offers(stay).then((offers) => {
@@ -259,7 +259,7 @@ async function quickOffers(provider, stay) {
  * "From" price for API hotels on a search page: { [propertyId]: { avg, left, roomType, updating, … } }, or
  * { pending: true } while the first answer is still on its way. A supplier outage only makes its own hotels unavailable.
  */
-export async function liveOffers(ids, roomTypes, { checkIn, checkOut, rooms, adults, children }) {
+export async function liveOffers(ids, roomTypes, { checkIn, checkOut, rooms, adults, children, childAges }) {
   const provider = hotelProvider();
   if (!provider || !ids.length) return {};
   const [props, codes, rule] = await Promise.all([
@@ -267,7 +267,7 @@ export async function liveOffers(ids, roomTypes, { checkIn, checkOut, rooms, adu
     RoomType.find({ _id: { $in: roomTypes.map((r) => r._id) } }).select('+supplierCode').lean(),
     markupRule('hotel'),
   ]);
-  const stay = { checkIn, checkOut, rooms, adults, children, hotels: await supplierRefs(props), hotelCodes: props.map((p) => p.supplier.code) };
+  const stay = { checkIn, checkOut, rooms, adults, children, childAges, hotels: await supplierRefs(props), hotelCodes: props.map((p) => p.supplier.code) };
   const out = {};
   if (provider.offers) {
     // one search gives the cheapest price per hotel; rooms and plans are asked on the hotel page
@@ -305,7 +305,7 @@ export async function liveOffers(ids, roomTypes, { checkIn, checkOut, rooms, adu
 }
 
 /** Live price of one room and plan for the stay, with the markup applied. `net` is what the supplier charges. */
-export async function liveRate({ property, roomTypeId, planCode, checkIn, checkOut, rooms, adults, children }) {
+export async function liveRate({ property, roomTypeId, planCode, checkIn, checkOut, rooms, adults, children, childAges }) {
   const provider = hotelProvider();
   if (!provider || !(await apiHotelsOn())) throw ApiError.notFound('Property not available');
   const [p, room, rule] = await Promise.all([
@@ -313,11 +313,11 @@ export async function liveRate({ property, roomTypeId, planCode, checkIn, checkO
     RoomType.findById(roomTypeId).select('+supplierCode').lean(),
     markupRule('hotel'),
   ]);
-  const why = provider.unsupported?.({ rooms, adults, children });
+  const why = provider.unsupported?.({ rooms, adults, children, childAges });
   if (why) throw ApiError.badRequest(why);
   let rates;
   try {
-    rates = await provider.rates({ hotels: await supplierRefs([p]), hotelCodes: [p.supplier.code], checkIn, checkOut, rooms, adults, children });
+    rates = await provider.rates({ hotels: await supplierRefs([p]), hotelCodes: [p.supplier.code], checkIn, checkOut, rooms, adults, children, childAges });
   } catch (e) {
     console.error('[hotel-api] rate', e.message);
     throw new ApiError(502, 'Live prices are not available just now. Please try again.');
