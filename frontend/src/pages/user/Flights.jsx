@@ -207,6 +207,7 @@ export function FlightBookPage() {
 
   const book = async () => {
     if (!user) return navigate(`/login?next=${encodeURIComponent(`/flights/book?${sp}`)}`);
+    if (!/^\S+@\S+\.\S+$/.test(contact.email.trim())) return toast.error('Enter your email address: your e-ticket and invoice are sent there');
     if (pax.some((p) => p.fullName.trim().split(/\s+/).length < 2 || !p.title || !p.gender || (p.gender === 'other' && !p.ticketGender))) return toast.error('Choose a title and enter first and last name and gender for every passenger (as on ID)');
     if (pax.some((p) => !p.dob || (need[p.type]?.passport && !p.passportNumber) || (need[p.type]?.passportExpiry && !p.passportExpiry))) return toast.error('Fill the date of birth and passport details asked for each passenger');
     if ((useGst || gstRule.mandatory) && !/^[0-9A-Z]{15}$/.test(gst.number)) return toast.error('Enter a valid 15-character GSTIN');
@@ -256,7 +257,7 @@ export function FlightBookPage() {
           ))}
           <div className="card card-pad grid gap-3 sm:grid-cols-3">
             <Input label="Contact name" value={contact.name} onChange={(e) => setContact({ ...contact, name: e.target.value })} />
-            <Input label="Email (optional)" type="email" value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} />
+            <Input label="Email (e-ticket and invoice are sent here)" type="email" value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} />
             <Input label="Mobile" maxLength={10} value={contact.phone} onChange={(e) => setContact({ ...contact, phone: e.target.value.replace(/\D/g, '') })} />
           </div>
           {(gstRule.allowed || gstRule.mandatory) && (

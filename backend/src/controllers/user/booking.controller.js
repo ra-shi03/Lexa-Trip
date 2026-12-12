@@ -61,8 +61,8 @@ export const schemas = {
       passportExpiry: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       nationality: z.string().trim().max(40).optional(),
     }).refine((p) => p.gender !== 'other' || p.ticketGender, { message: 'Choose Male or Female for the ticket', path: ['ticketGender'] })).min(1).max(9),
-    // a flight needs no email: an empty box counts as not given
-    primaryGuest: guest.extend({ email: z.preprocess((v) => String(v ?? '').trim() || undefined, z.string().email('Enter a valid email, or leave it empty').optional()) }),
+    // the e-ticket and invoice are emailed, so a flight needs one
+    primaryGuest: guest.extend({ email: z.string().trim().email('Enter your email address: your e-ticket and invoice are sent there') }),
     couponCode: z.string().optional(),
     gst: z.object({
       number: z.string().trim().regex(/^[0-9A-Z]{15}$/, 'Enter a valid 15-character GSTIN'),

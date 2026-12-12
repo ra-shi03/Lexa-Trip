@@ -416,10 +416,12 @@ function tripConfirmedEmail(role, ctx, seller) {
     admin && ['Payment', ctx.paymentType],
   ].filter(Boolean);
   const lead = customer
-    ? `<p style="margin:0 0 6px;font-size:16px">Dear <b>${esc(ctx.guest)}</b>,</p><p style="margin:0 0 16px">Thank you for booking your ${esc(ctx.kind)} with LexaTrip. Your booking is <b style="color:#15803D">confirmed</b>. Your e-ticket is attached.</p>`
+    ? `<p style="margin:0 0 6px;font-size:16px">Dear <b>${esc(ctx.guest)}</b>,</p><p style="margin:0 0 16px">Thank you for booking your ${esc(ctx.kind)} with LexaTrip. Your booking is <b style="color:#15803D">confirmed</b>. Your e-ticket${flight ? ' and invoice are' : ' is'} attached.</p>`
     : `<p style="margin:0 0 16px">A ${esc(ctx.kind)} booking has been confirmed.</p>`;
   return {
     attach: attachmentFor('booking.confirmed', role, ctx),
+    // a flight has no later "completed" step, so the invoice travels with the e-ticket (email only)
+    ...(customer && flight ? { attachMore: ['invoice'] } : {}),
     subject: `${customer ? 'Booking confirmed' : `New confirmed ${ctx.kind} booking`} · ${ctx.code} · ${ctx.property}`,
     html: confirmedCard({
       lead, rows, seller,

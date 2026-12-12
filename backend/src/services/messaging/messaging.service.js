@@ -66,7 +66,17 @@ async function withAttachment(job, live) {
   } catch (e) {
     throw new SendError(`Voucher could not be made: ${e.message}`, e.status && e.status < 500 ? 'permanent' : 'retry');
   }
-  if (channel === 'email') return { ...payload, attachments: [{ filename: file.fileName, content: file.buffer, contentType: 'application/pdf' }] };
+  if (channel === 'email') {
+    const attachments = [{ filename: file.fileName, content: file.buffer, contentType: 'application/pdf' }];
+    // further documents (a flight's invoice); one that can't be made never stops the e-ticket
+    for (const kind of payload.attachMore || []) {
+      try {
+        const more = await currentDocument(job.booking, kind);
+        attachments.push({ filename: more.fileName, content: more.buffer, contentType: 'application/pdf' });
+      } catch (e) { console.error('[messaging] extra attachment', kind, e.message); }
+    }
+    return { ...payload, attachments };
+  }
   if (live && !env.messaging.publicUrl.startsWith('https://')) throw new SendError('WhatsApp needs a public https address for the voucher (PUBLIC_API_URL)', 'permanent');
   return { ...payload, document: signedUrl(file) };
 }
