@@ -102,6 +102,7 @@ export function documentContent(kind, b, { brand, company }) {
   const seller = sellerLine(company) || brand.appName;
   const common = { brandName: brand.appName, logoUrl: brand.logoUrl, cancelled, support, seller };
 
+  if (b.type !== 'hotel') return kind === 'invoice' ? tripInvoice(b, { brand, company, common, cancelledRows }) : tripTicket(b, { brand, common });
   if (kind === 'invoice') return stayInvoice(b, { brand, company, common, cancelledRows });
   if (kind === 'vendor_voucher') {
     return {
@@ -232,5 +233,92 @@ function guestVoucher(b, { brand, common }) {
     ].filter(Boolean),
     policies,
     support: supportBlock(brand),
+  };
+}
+
+// ── buses and flights: the same frame as a stay. Customer documents never read the supplier's cost or the markup. ──
+const tripRoute = (b) => `${b.trip?.from || ''} to ${b.trip?.to || ''}${b.trip?.return ? ' and back' : ''}`;
+const tripCarrier = (b) => [b.trip?.airline || b.trip?.operator, b.trip?.flightNo || b.trip?.busType].filter(Boolean).join(' - ');
+const dateOnly = { day: 'numeric', month: 'short', year: 'numeric' };
+const timeOnly = { hour: 'numeric', minute: '2-digit' };
+const names = (b) => (b.passengers || []).map((p) => p.fullName).filter(Boolean);
+const shortList = (list, max = 6) => (list.length > max ? [...list.slice(0, max), `+ ${list.length - max} more`] : list).join(', ');
+
+/** Departure, arrival, travellers and PNR as the four boxes of the voucher */
+function tripGrid(b) {
+  const t = b.trip || {};
+  const when = (at) => (at ? { value: formatDateTime(at, dateOnly), sub: formatDateTime(at, timeOnly) } : { value: '-', sub: '' });
+  const out = when(t.departure);
+  const arr = when(t.arrival);
+  const count = names(b).length || 1;
+  return [
+    { title: 'DEPARTURE', ...out },
+    { title: 'ARRIVAL', ...arr },
+    { title: 'TRAVELLERS', value: plural(count, 'Traveller'), sub: t.return?.departure ? `Return ${formatDateTime(t.return.departure, dateOnly)}` : '' },
+    { title: b.type === 'flight' ? 'PNR' : 'TICKET', value: b.pnr || b.ticketNo || 'To follow', sub: b.ticketNo && b.pnr ? `Ticket ${b.ticketNo}` : '' },
+  ];
+}
+
+function tripTicket(b, { brand, common }) {
+  const flight = b.type === 'flight';
+  const cancelled = b.status === 'cancelled';
+  const people = names(b);
+  const refundable = b.trip?.fare?.refundable;
+  const total = b.pricing?.totalAmount;
+  return {
+    ...common,
+    layout: 'voucher',
+    title: flight ? 'E-Ticket' : 'Bus Ticket',
+    subtitle: `${flight ? 'FLIGHT' : 'BUS'} RESERVATION \u2022 PASSENGER COPY`,
+    code: b.bookingCode,
+    bookedOn: formatDateTime(b.createdAt, dateOnly),
+    property: tripRoute(b),
+    location: tripCarrier(b) || (flight ? 'Flight' : 'Bus'),
+    status: cancelled ? 'CANCELLED' : 'CONFIRMED',
+    stayGrid: tripGrid(b),
+    labels: { guest: 'BOOKED BY', contact: 'CONTACT', room: 'TRAVELLERS', meal: 'FARE', inclusions: 'GOOD TO KNOW', policyTitle: 'Travel Information', policySubtitle: 'IMPORTANT INFORMATION FOR YOUR JOURNEY' },
+    guest: { name: b.primaryGuest?.name, detail: 'Primary contact', contact: [b.primaryGuest?.phone, b.primaryGuest?.email].filter(Boolean).join(' \u00b7 ') || 'Not provided' },
+    room: { name: shortList(people.length ? people : [b.primaryGuest?.name || 'Traveller'], 3), detail: plural(people.length || 1, 'Traveller'), meal: refundable === false ? 'Non-refundable' : '' },
+    payment: {
+      total: inr(total),
+      totalLabel: 'Total amount',
+      arrangement: paymentText(b).replace(/^./, (c) => c.toUpperCase()),
+      note: 'The fare includes taxes and fees.',
+    },
+    inclusions: [
+      people.length > 3 ? `Travellers: ${people.join(', ')}.` : null,
+      'Carry a valid government photo ID matching the traveller name.',
+      flight ? 'Reach the airport at least 2 hours before departure (3 hours for international flights).' : 'Reach the boarding point 15 minutes before departure and show this ticket.',
+      refundable === false ? 'Non-refundable fare.' : null,
+    ].filter(Boolean),
+    policies: [
+      ['Cancellation policy', refundable === false ? 'This fare is non-refundable.' : `Cancellation charges are set by the ${flight ? 'airline' : 'bus operator'} and are shown before you confirm a cancellation. The refund is the fare less those charges.`],
+      ['Changes to the booking', `Changes to name, date or route depend on the ${flight ? 'airline' : 'operator'} and may cost extra. Contact support as early as possible.`],
+      ['Travel documents', 'All travellers must carry original government-issued photo identification. Children and infants may need proof of age.'],
+      ['Delays and cancellations', `Timings can change. In case of a schedule change or a cancellation by the ${flight ? 'airline' : 'operator'}, contact LexaTrip support and we will help with a refund or a new booking.`],
+    ],
+    support: supportBlock(brand),
+  };
+}
+
+/** The guest's invoice for a bus or flight, in the stay invoice's frame */
+function tripInvoice(b, { brand, company, common, cancelledRows }) {
+  const p = b.pricing || {};
+  const flight = b.type === 'flight';
+  // the frame wants stay dates; they are replaced by the journey below
+  const base = stayInvoice({ ...b, checkIn: b.trip?.departure, checkOut: b.trip?.arrival }, { brand, company, common, cancelledRows });
+  return {
+    ...base,
+    subtitle: `${flight ? 'FLIGHT' : 'BUS'} TICKET \u2022 PASSENGER COPY`,
+    property: tripRoute(b),
+    room: [tripCarrier(b), b.pnr && `PNR ${b.pnr}`].filter(Boolean).join(' - '),
+    stayGrid: tripGrid(b),
+    charges: [
+      ['Fare', money(p.baseAmount ?? 0)],
+      p.discount ? [`Discount${p.couponCode ? ` (${p.couponCode})` : ''}`, money(-p.discount)] : null,
+      ['GST', money(p.taxes || 0)],
+      p.fees ? ['Convenience fee', money(p.fees)] : null,
+      ['Total', money(p.totalAmount), true],
+    ].filter(Boolean),
   };
 }

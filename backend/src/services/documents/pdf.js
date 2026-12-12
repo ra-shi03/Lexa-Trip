@@ -249,16 +249,16 @@ async function renderVoucher(c, image) {
   rule(356, '#D5D8DF', 0.6);
   doc.moveTo(L + W / 2, 356).lineTo(L + W / 2, 460).lineWidth(0.6).strokeColor('#D5D8DF').stroke();
   const mid = L + W / 2 + 16;
-  text('GUEST', L + 14, 372, { font: 'Helvetica-Bold', size: 7, color: FADE });
+  text(c.labels?.guest || 'GUEST', L + 14, 372, { font: 'Helvetica-Bold', size: 7, color: FADE });
   text(c.guest.name, L + 14, 388, { font: 'Helvetica-Bold', size: 11, width: W / 2 - 30 });
   text(c.guest.detail, L + 14, 406, { size: 8.5, color: MUTED });
-  text('GUEST CONTACT', L + 14, 428, { font: 'Helvetica-Bold', size: 7, color: FADE });
+  text(c.labels?.contact || 'GUEST CONTACT', L + 14, 428, { font: 'Helvetica-Bold', size: 7, color: FADE });
   text(c.guest.contact, L + 14, 442, { size: 8.5, color: MUTED, width: W / 2 - 30 });
-  text('ROOM', mid, 372, { font: 'Helvetica-Bold', size: 7, color: FADE });
+  text(c.labels?.room || 'ROOM', mid, 372, { font: 'Helvetica-Bold', size: 7, color: FADE });
   text(c.room.name, mid, 388, { font: 'Helvetica-Bold', size: 11, width: W / 2 - 30 });
   text(c.room.detail, mid, 406, { size: 8.5, color: MUTED });
   if (c.room.meal) {
-    text('MEAL PLAN', mid, 428, { font: 'Helvetica-Bold', size: 7, color: FADE });
+    text(c.labels?.meal || 'MEAL PLAN', mid, 428, { font: 'Helvetica-Bold', size: 7, color: FADE });
     text(c.room.meal, mid, 442, { font: 'Helvetica-Bold', size: 8.5, color: ORANGE, width: W / 2 - 30 });
   }
   rule(460, NAVY, 0.8);
@@ -271,7 +271,7 @@ async function renderVoucher(c, image) {
   text(c.payment.note, L + 14, 534, { size: 7.5, color: FADE });
   rule(556, NAVY, 0.8);
 
-  text('INCLUSIONS', L + 14, 572, { font: 'Helvetica-Bold', size: 7, color: FADE });
+  text(c.labels?.inclusions || 'INCLUSIONS', L + 14, 572, { font: 'Helvetica-Bold', size: 7, color: FADE });
   let y = 592;
   for (const line of c.inclusions) {
     doc.circle(L + 17, y + 4, 2).fillColor(ORANGE).fill();
@@ -282,7 +282,7 @@ async function renderVoucher(c, image) {
 
   // ── page 2 ──
   doc.addPage({ size: 'A4', margin: 0 });
-  header('Guest Policies', 'IMPORTANT INFORMATION FOR YOUR STAY');
+  header(c.labels?.policyTitle || 'Guest Policies', c.labels?.policySubtitle || 'IMPORTANT INFORMATION FOR YOUR STAY');
   y = 134;
   for (const [heading, body] of c.policies) {
     text(heading.toUpperCase(), L + 14, y, { font: 'Helvetica-Bold', size: 8, color: ORANGE });

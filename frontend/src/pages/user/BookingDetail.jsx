@@ -137,7 +137,7 @@ export default function BookingDetail() {
       </article>
 
       <div className="mt-5 flex flex-wrap gap-2 print:hidden">
-        {hasDocuments(b) && <DocumentButton url={`/me/bookings/${b._id}/documents/voucher`} filename={`Voucher-${b.bookingCode}.pdf`}>Download voucher</DocumentButton>}
+        {hasDocuments(b) && <DocumentButton url={`/me/bookings/${b._id}/documents/voucher`} filename={`Voucher-${b.bookingCode}.pdf`}>{b.type === 'hotel' ? 'Download voucher' : 'Download e-ticket'}</DocumentButton>}
         {['confirmed', 'checked_in', 'checked_out', 'completed', 'pending_approval'].includes(b.status) && <Button variant="outline" icon={Printer} onClick={printInvoice}>Download invoice</Button>}
         {feature('supportTickets') && <Button variant="outline" icon={LifeBuoy} to={`/account/support?booking=${b._id}`}>Get help</Button>}
         {canReview && <Button variant="outline" icon={Star} onClick={() => setReview({ rating: 5, title: '', comment: '' })}>Write a review</Button>}

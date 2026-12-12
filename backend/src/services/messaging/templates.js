@@ -39,7 +39,11 @@ const WHATSAPP = {
   'booking.confirmed': {
     customer: {
       // flights and buses: the same facts for the traveller, one total (no supplier or markup figures, ever)
-      trip: { name: 'lt_confirmed_trip_customer', values: (c) => [c.guest, c.kind, c.code, c.property, c.departure, c.pnr || 'Will be shared shortly', c.passengersText, c.total, c.support] },
+      trip: {
+        name: 'lt_confirmed_trip_customer', attach: 'customer_voucher', values: (c) => [c.guest, c.kind, c.code, c.property, c.departure, c.pnr || 'Will be shared shortly', c.passengersText, c.total, c.support],
+        // until WhatsApp has the text above, the approved stay text carries the journey (Property = route, Stay = departure to arrival)
+        legacy: { name: 'lt_confirmed_customer', values: (c) => [c.guest, c.code, c.tripTitle, c.departure, c.arrival || '-', c.tripLine, c.total, c.support] },
+      },
       name: 'lt_confirmed_customer', attach: 'customer_voucher', values: (c) => [c.guest, c.code, c.property, ...stay(c), c.room, c.total, c.support],
       // the fuller text (docs/WHATSAPP-TEMPLATES.md, "v2"); used as soon as WhatsApp has approved it, the older text until then
       upgrade: { name: 'lt_confirmed_customer_v2', values: (c) => [c.guest, c.code, c.propertyTitle, c.checkInFull, c.checkOutFull, c.directions, c.propertyPhone, c.cancelLine, c.support] },
@@ -57,8 +61,14 @@ const WHATSAPP = {
     },
     admin: {
       // the team sees the total and how it splits: supplier (API) amount and LexaTrip's markup
-      trip: { name: 'lt_confirmed_trip_admin', values: (c) => [c.kind, c.code, c.property, c.departure, c.guest, c.total, c.split?.api ?? '-', c.split?.markup ?? '-', c.paymentType] },
-      api: { name: 'lt_confirmed_admin_api', values: (c) => [c.code, c.propertyTitle, c.guest, ...stay(c), c.total, c.split?.api, c.split?.markup, c.paymentType] },
+      trip: {
+        name: 'lt_confirmed_trip_admin', values: (c) => [c.kind, c.code, c.property, c.departure, c.guest, c.total, c.split?.api ?? '-', c.split?.markup ?? '-', c.paymentType],
+        legacy: { name: 'lt_confirmed_admin', values: (c) => [c.code, c.tripTitle, c.guest, c.departure, c.arrival || '-', c.total, c.paymentType] }, // the email carries the split
+      },
+      api: {
+        name: 'lt_confirmed_admin_api', values: (c) => [c.code, c.propertyTitle, c.guest, ...stay(c), c.total, c.split?.api, c.split?.markup, c.paymentType],
+        legacy: { name: 'lt_confirmed_admin', values: (c) => [c.code, c.property, c.guest, ...stay(c), c.total, c.paymentType] }, // until its own text is approved
+      },
       name: 'lt_confirmed_admin', values: (c) => [c.code, c.property, c.guest, ...stay(c), c.total, c.paymentType],
       upgrade: { name: 'lt_confirmed_admin_v2', values: (c) => [c.code, c.propertyTitle, c.guest, c.guestPhone, c.checkInFull, c.checkOutFull, c.roomGuests, c.total, c.paymentType] },
     },
@@ -131,6 +141,7 @@ export function whatsappMessage(event, role, ctx) {
   if (!t || (t.needs && ctx[t.needs] === undefined)) return null;
   const named = (x) => ({ templateName: typeof x.name === 'function' ? x.name(ctx) : x.name, values: x.values(ctx).map(clean) });
   const message = { ...named(t), ...(t.attach ? { attach: t.attach } : {}) };
+  if (t.legacy) return { ...message, legacy: named(t.legacy) }; // flights and buses: the approved stay text stands in until their own is approved
   // the fuller text first; the sender falls back to the older approved one while WhatsApp has not approved it
   return t.upgrade ? { ...named(t.upgrade), legacy: named(t), ...(t.attach ? { attach: t.attach } : {}) } : message;
 }
@@ -182,7 +193,8 @@ const INTRO = {
 };
 
 export const attachmentFor = (event, role, ctx) => {
-  if (!ctx.hotel) return undefined;
+  // a bus or flight confirmation carries the guest's e-ticket; nothing else is attached for them
+  if (!ctx.hotel) return event === 'booking.confirmed' && role === 'customer' ? 'customer_voucher' : undefined;
   if (event === 'booking.confirmed') return { customer: 'customer_voucher', vendor: 'vendor_voucher' }[role];
   return event === 'booking.completed' && role === 'customer' ? 'invoice' : undefined;
 };
@@ -288,6 +300,8 @@ export function bookingContext(b, { guestName, support, checkInTime, property })
     departure: b.trip?.departure ? formatDateTime(b.trip.departure) : '-',
     // flights and buses
     kind: hotel ? 'stay' : b.type,
+    tripTitle: hotel ? '' : `${b.type === 'flight' ? 'Flight' : 'Bus'}: ${b.trip?.from} → ${b.trip?.to}${b.trip?.return ? ' and back' : ''}`,
+    tripLine: hotel ? '' : [b.trip?.airline || b.trip?.operator, b.trip?.flightNo || b.trip?.busType, plural((b.passengers || []).length || 1, 'traveller'), b.pnr && `PNR ${b.pnr}`].filter(Boolean).join(' · '),
     carrier: hotel ? '' : [b.trip?.airline || b.trip?.operator, b.trip?.flightNo].filter(Boolean).join(' · '),
     arrival: b.trip?.arrival ? formatDateTime(b.trip.arrival) : '',
     returnDeparture: b.trip?.return?.departure ? formatDateTime(b.trip.return.departure) : '',
@@ -402,9 +416,10 @@ function tripConfirmedEmail(role, ctx, seller) {
     admin && ['Payment', ctx.paymentType],
   ].filter(Boolean);
   const lead = customer
-    ? `<p style="margin:0 0 6px;font-size:16px">Dear <b>${esc(ctx.guest)}</b>,</p><p style="margin:0 0 16px">Thank you for booking your ${esc(ctx.kind)} with LexaTrip. Your booking is <b style="color:#15803D">confirmed</b>.</p>`
+    ? `<p style="margin:0 0 6px;font-size:16px">Dear <b>${esc(ctx.guest)}</b>,</p><p style="margin:0 0 16px">Thank you for booking your ${esc(ctx.kind)} with LexaTrip. Your booking is <b style="color:#15803D">confirmed</b>. Your e-ticket is attached.</p>`
     : `<p style="margin:0 0 16px">A ${esc(ctx.kind)} booking has been confirmed.</p>`;
   return {
+    attach: attachmentFor('booking.confirmed', role, ctx),
     subject: `${customer ? 'Booking confirmed' : `New confirmed ${ctx.kind} booking`} · ${ctx.code} · ${ctx.property}`,
     html: confirmedCard({
       lead, rows, seller,

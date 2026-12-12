@@ -163,7 +163,7 @@ function BookingDrawer({ booking: b, onClose, apiBase, admin, onChanged, showRev
           <div className="flex flex-wrap items-start gap-2">
             {admin && <DocumentButton size="sm" url={`${apiBase}/bookings/${b._id}/documents/voucher`} filename={`Voucher-${b.bookingCode}.pdf`}>Guest voucher</DocumentButton>}
             {admin && <DocumentButton size="sm" url={`${apiBase}/bookings/${b._id}/documents/invoice`} filename={`Invoice-${b.bookingCode}.pdf`}>Invoice</DocumentButton>}
-            {showRevenue && <HotelVoucher apiBase={apiBase} booking={b} />}
+            {showRevenue && b.type === 'hotel' && <HotelVoucher apiBase={apiBase} booking={b} />}
           </div>
         )}
         <div><p className="mb-1 font-bold">Guest</p><p>{b.primaryGuest?.name}</p><p className="text-muted">{[b.primaryGuest?.email, b.primaryGuest?.phone].filter(Boolean).join(' · ')}</p>{b.specialRequests && <p className="mt-2 rounded-lg bg-warning/10 p-2 text-xs">Request: {b.specialRequests}</p>}</div>

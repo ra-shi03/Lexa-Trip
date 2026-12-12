@@ -5,8 +5,8 @@ import { api } from '../../lib/api';
 import { dateTime } from '../../lib/format';
 import { useToast } from '../../context/ToastContext';
 
-/** Same rule as the server: stays only, once confirmed (also after a later cancellation) */
-export const hasDocuments = (b) => b?.type === 'hotel'
+/** Same rule as the server: stays, buses and flights, once confirmed (also after a later cancellation) */
+export const hasDocuments = (b) => ['hotel', 'bus', 'flight'].includes(b?.type)
   && (['confirmed', 'checked_in', 'checked_out', 'completed'].includes(b.status) || (b.status === 'cancelled' && Boolean(b.statusHistory?.some((h) => h.status === 'confirmed'))));
 
 /** Downloads one server-made PDF (`url` needs the signed-in session) */

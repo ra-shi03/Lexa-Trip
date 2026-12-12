@@ -17,9 +17,9 @@ export const FILE_PREFIX = { customer_voucher: 'Voucher', vendor_voucher: 'Vendo
 const AFTER_CONFIRM = ['confirmed', 'checked_in', 'checked_out', 'completed'];
 const LINK_HOURS = 24;
 
-/** Stays only, once confirmed (and afterwards, including a later cancellation) */
+/** Stays, buses and flights, once confirmed (and afterwards, including a later cancellation) */
 export function hasDocuments(b) {
-  if (b?.type !== 'hotel') return false;
+  if (!['hotel', 'bus', 'flight'].includes(b?.type)) return false;
   return AFTER_CONFIRM.includes(b.status) || (b.status === 'cancelled' && b.statusHistory?.some((h) => h.status === 'confirmed'));
 }
 
@@ -41,9 +41,10 @@ export async function currentDocument(bookingId, kind) {
   if (!FILE_PREFIX[kind]) throw ApiError.notFound('Unknown document');
   let booking = await load(bookingId);
   if (!booking) throw ApiError.notFound('Booking not found');
-  if (!hasDocuments(booking)) throw ApiError.conflict('This document is available once a stay is confirmed');
+  if (!hasDocuments(booking)) throw ApiError.conflict('This document is available once the booking is confirmed');
+  if (booking.type !== 'hotel' && kind === 'vendor_voucher') throw ApiError.notFound('Unknown document'); // buses and flights have no hotel
   // stays confirmed before this record existed: copy it now (not for cancelled ones, whose commission was reduced)
-  if (!booking.financials?.resolvedAt && booking.status !== 'cancelled') {
+  if (booking.type === 'hotel' && !booking.financials?.resolvedAt && booking.status !== 'cancelled') {
     await snapshotFinancials(booking._id);
     booking = await load(bookingId);
   }
