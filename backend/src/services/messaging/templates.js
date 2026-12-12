@@ -38,6 +38,8 @@ const WHATSAPP = {
   },
   'booking.confirmed': {
     customer: {
+      // flights and buses: the same facts for the traveller, one total (no supplier or markup figures, ever)
+      trip: { name: 'lt_confirmed_trip_customer', values: (c) => [c.guest, c.kind, c.code, c.property, c.departure, c.pnr || 'Will be shared shortly', c.passengersText, c.total, c.support] },
       name: 'lt_confirmed_customer', attach: 'customer_voucher', values: (c) => [c.guest, c.code, c.property, ...stay(c), c.room, c.total, c.support],
       // the fuller text (docs/WHATSAPP-TEMPLATES.md, "v2"); used as soon as WhatsApp has approved it, the older text until then
       upgrade: { name: 'lt_confirmed_customer_v2', values: (c) => [c.guest, c.code, c.propertyTitle, c.checkInFull, c.checkOutFull, c.directions, c.propertyPhone, c.cancelLine, c.support] },
@@ -54,6 +56,9 @@ const WHATSAPP = {
       },
     },
     admin: {
+      // the team sees the total and how it splits: supplier (API) amount and LexaTrip's markup
+      trip: { name: 'lt_confirmed_trip_admin', values: (c) => [c.kind, c.code, c.property, c.departure, c.guest, c.total, c.split?.api ?? '-', c.split?.markup ?? '-', c.paymentType] },
+      api: { name: 'lt_confirmed_admin_api', values: (c) => [c.code, c.propertyTitle, c.guest, ...stay(c), c.total, c.split?.api, c.split?.markup, c.paymentType] },
       name: 'lt_confirmed_admin', values: (c) => [c.code, c.property, c.guest, ...stay(c), c.total, c.paymentType],
       upgrade: { name: 'lt_confirmed_admin_v2', values: (c) => [c.code, c.propertyTitle, c.guest, c.guestPhone, c.checkInFull, c.checkOutFull, c.roomGuests, c.total, c.paymentType] },
     },
@@ -120,9 +125,10 @@ const clean = (v) => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 200) |
 
 /** The approved WhatsApp message for a stay, or null when there is none to send */
 export function whatsappMessage(event, role, ctx) {
-  const t = WHATSAPP[event]?.[role];
-  // the booking texts are about stays only
-  if (!t || (!t.anyType && !ctx.hotel) || (t.needs && ctx[t.needs] === undefined)) return null;
+  const base = WHATSAPP[event]?.[role];
+  // stay texts are for stays; a flight or bus uses its own `trip` text. `api` = a stay booked through a supplier, read by the team
+  const t = ctx.hotel ? (ctx.split && base?.api ? base.api : base) : (base?.anyType ? base : base?.trip);
+  if (!t || (t.needs && ctx[t.needs] === undefined)) return null;
   const named = (x) => ({ templateName: typeof x.name === 'function' ? x.name(ctx) : x.name, values: x.values(ctx).map(clean) });
   const message = { ...named(t), ...(t.attach ? { attach: t.attach } : {}) };
   // the fuller text first; the sender falls back to the older approved one while WhatsApp has not approved it
@@ -181,6 +187,9 @@ export const attachmentFor = (event, role, ctx) => {
   return event === 'booking.completed' && role === 'customer' ? 'invoice' : undefined;
 };
 
+/** For the team only: how the guest's total divides between the API supplier and LexaTrip */
+const splitRows = (ctx) => (ctx.split ? [['API amount (supplier)', `Rs ${ctx.split.api}`], ['LexaTrip markup', `Rs ${ctx.split.markup}`], ctx.split.other && ['Taxes and fees', `Rs ${ctx.split.other}`]] : []);
+
 function detailRows(event, role, ctx) {
   if (event === 'payout.processed') return [role === 'admin' && ['Vendor', ctx.vendorName], ['Amount', `Rs ${ctx.amount}`], ['Reference', ctx.reference]];
   if (event === 'channel.sync_failed') return [['Property', ctx.property], ['Date', ctx.date], role === 'admin' && ['Reason', ctx.reason]];
@@ -199,6 +208,7 @@ function detailRows(event, role, ctx) {
     !ctx.hotel && ctx.pnr && ['PNR', ctx.pnr],
     role === 'vendor' && price && event !== 'booking.completed' && ctx.payAtProperty && ['Collect from guest', `Rs ${ctx.total}`],
     role !== 'vendor' && price && [event === 'booking.payment_failed' ? 'Amount' : ctx.payAtProperty ? 'To pay at the property' : 'Total amount', `Rs ${ctx.total}`],
+    ...(role === 'admin' && price ? splitRows(ctx) : []),
     own && ['Guest total', `Rs ${ctx.total}`],
     own && !ctx.payAtProperty && ['Commission', `Rs ${ctx.commission}`],
     own && !ctx.payAtProperty && ['Your share', `Rs ${ctx.share}`],
@@ -223,7 +233,7 @@ ${seller ? `<p style="font-size:12px;color:#5B6478">${esc(seller)}</p>` : ''}</d
 
 export function emailMessage(event, role, ctx, { seller = '' } = {}) {
   if (event === 'visit.abandoned') return reminderEmail(ctx, seller);
-  if (event === 'booking.confirmed' && ctx.hotel && INTRO[role]?.[event]) return confirmedEmail(role, ctx, seller);
+  if (event === 'booking.confirmed' && INTRO[role]?.[event]) return ctx.hotel ? confirmedEmail(role, ctx, seller) : tripConfirmedEmail(role, ctx, seller);
   const intro = INTRO[role]?.[event];
   if (!intro) return null;
   const rows = detailRows(event, role, ctx).filter(Boolean);
@@ -237,6 +247,18 @@ export function emailMessage(event, role, ctx, { seller = '' } = {}) {
 ${attach ? `<p>Your ${attach === 'invoice' ? 'invoice' : 'voucher'} is attached.</p>` : ''}
 ${role === 'customer' ? `<p>For help, contact ${esc(ctx.support)}.</p>` : ''}${seller ? `<p style="font-size:12px;color:#5B6478">${esc(seller)}</p>` : ''}</div>`,
   };
+}
+
+/**
+ * For the LexaTrip team only: how the guest's total divides on a supplier (API) booking. Never add this to a customer's
+ * or hotel's context. `other` = what is left (taxes, fees), shown only when it is more than rounding.
+ */
+export function apiSplit(record, total) {
+  if (record?.supplierCost == null) return {};
+  const api = Number(record.supplierCost) || 0;
+  const markup = Number(record.commission?.amount) || 0;
+  const rest = Math.round((Number(total) - api - markup) * 100) / 100;
+  return { split: { api: money(api), markup: money(markup), other: Math.abs(rest) > 0.5 ? money(rest) : '' } };
 }
 
 /** The hotel's own figures, from the record made at confirmation */
@@ -264,6 +286,13 @@ export function bookingContext(b, { guestName, support, checkInTime, property })
     checkIn: day(b.checkIn),
     checkOut: day(b.checkOut),
     departure: b.trip?.departure ? formatDateTime(b.trip.departure) : '-',
+    // flights and buses
+    kind: hotel ? 'stay' : b.type,
+    carrier: hotel ? '' : [b.trip?.airline || b.trip?.operator, b.trip?.flightNo].filter(Boolean).join(' · '),
+    arrival: b.trip?.arrival ? formatDateTime(b.trip.arrival) : '',
+    returnDeparture: b.trip?.return?.departure ? formatDateTime(b.trip.return.departure) : '',
+    passengersText: hotel ? '' : (b.passengers || []).map((p) => p.fullName).filter(Boolean).join(', ') || b.primaryGuest?.name || guestName || 'Guest',
+    guestPhone: b.primaryGuest?.phone || 'Not given',
     pnr: b.pnr,
     total: money(b.pricing?.totalAmount),
     payAtProperty,
@@ -317,7 +346,8 @@ function confirmedEmail(role, ctx, seller) {
     ['Check-out', ctx.checkOutFull],
     ['Room', ctx.roomGuests],
     customer && ctx.propertyPhone !== 'Not available' && ['Property phone', ctx.propertyPhone],
-    !vendor && [ctx.payAtProperty ? 'To pay at the property' : 'Total amount', `Rs ${ctx.total}`],
+    !vendor && [ctx.payAtProperty ? 'To pay at the property' : role === 'admin' && ctx.split ? 'Guest paid (total)' : 'Total amount', `Rs ${ctx.total}`],
+    ...(role === 'admin' ? splitRows(ctx) : []),
     role === 'admin' && ['Payment', ctx.paymentType],
     vendor && [ctx.payAtProperty ? 'Collect from the guest' : 'Guest total', `Rs ${ctx.total}`],
     own && !ctx.payAtProperty && ['Commission', `Rs ${ctx.commission}`],
@@ -325,21 +355,60 @@ function confirmedEmail(role, ctx, seller) {
     own && ctx.payAtProperty && ['Payable to LexaTrip', `Rs ${ctx.payable}`],
     customer && ['Cancellation policy', ctx.cancelLine],
   ].filter(Boolean);
-  const cell = 'padding:9px 0;border-bottom:1px solid #E6E8EE;vertical-align:top';
   const maps = ctx.directions && ctx.directions !== 'Not available'
     ? `<p style="margin:18px 0 0"><a href="${esc(ctx.directions)}" style="background:#F26B1D;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold">Property directions</a></p>` : '';
   const lead = customer
     ? `<p style="margin:0 0 6px;font-size:16px">Dear <b>${esc(ctx.guest)}</b>,</p><p style="margin:0 0 16px">Thank you for booking your stay with LexaTrip. Your booking is <b style="color:#15803D">confirmed</b>. Your voucher is attached.</p>`
-    : `<p style="margin:0 0 16px">${role === 'vendor' ? 'You have a new confirmed booking.' : 'A booking has been confirmed.'} The voucher is attached.</p>`;
+    : `<p style="margin:0 0 16px">${role === 'vendor' ? 'You have a new confirmed booking.' : 'A booking has been confirmed.'}${attachmentFor('booking.confirmed', role, ctx) ? ' The voucher is attached.' : ''}</p>`;
   return {
     attach: attachmentFor('booking.confirmed', role, ctx),
     subject: `${customer ? 'Booking confirmed' : 'New confirmed booking'} · ${ctx.code} · ${ctx.property}`,
-    html: `<div style="font-family:Arial,sans-serif;color:#14213D;max-width:600px;margin:auto;border:1px solid #E6E8EE;border-radius:10px;overflow:hidden">
+    html: confirmedCard({ lead, rows, extra: maps, tail: customer ? `<p style="margin:18px 0 0;font-size:13px">Manage your booking any time in <b>My Bookings</b> on LexaTrip. For help, contact ${esc(ctx.support)}.</p><p style="margin:14px 0 0">We wish you a comfortable stay.<br><b>Team LexaTrip</b></p>` : '', seller }),
+  };
+}
+
+/** The shared "Booking confirmed" card: dark header, a table of facts, then whatever the caller adds */
+function confirmedCard({ lead, rows, extra = '', tail = '', seller }) {
+  const cell = 'padding:9px 0;border-bottom:1px solid #E6E8EE;vertical-align:top';
+  return `<div style="font-family:Arial,sans-serif;color:#14213D;max-width:600px;margin:auto;border:1px solid #E6E8EE;border-radius:10px;overflow:hidden">
 <div style="background:#14213D;color:#fff;padding:16px 24px;font-size:18px;font-weight:bold">Booking confirmed</div>
 <div style="padding:24px">${lead}
 <table cellpadding="0" cellspacing="0" style="width:100%;font-size:14px">${rows.map(([k, v]) => `<tr><td style="${cell};color:#5B6478;width:38%;padding-right:12px">${k}</td><td style="${cell}"><b>${esc(v)}</b></td></tr>`).join('')}</table>
-${maps}
-${customer ? `<p style="margin:18px 0 0;font-size:13px">Manage your booking any time in <b>My Bookings</b> on LexaTrip. For help, contact ${esc(ctx.support)}.</p><p style="margin:14px 0 0">We wish you a comfortable stay.<br><b>Team LexaTrip</b></p>` : ''}
-${seller ? `<p style="font-size:12px;color:#5B6478;margin-top:20px">${esc(seller)}</p>` : ''}</div></div>`,
+${extra}
+${tail}
+${seller ? `<p style="font-size:12px;color:#5B6478;margin-top:20px">${esc(seller)}</p>` : ''}</div></div>`;
+}
+
+/**
+ * The same card for a flight or bus. The traveller sees one total; the team also sees the API amount and LexaTrip's
+ * markup (ctx.split exists only in the team's copy).
+ */
+function tripConfirmedEmail(role, ctx, seller) {
+  const customer = role === 'customer';
+  const admin = role === 'admin';
+  const flight = ctx.kind === 'flight';
+  const rows = [
+    ['Booking ID', ctx.code],
+    ['Journey', ctx.property],
+    ctx.carrier && [flight ? 'Airline and flight' : 'Operator', ctx.carrier],
+    ['Departure', ctx.departure],
+    ctx.arrival && ['Arrival', ctx.arrival],
+    ctx.returnDeparture && ['Return departure', ctx.returnDeparture],
+    ctx.pnr && ['PNR', ctx.pnr],
+    ['Passengers', ctx.passengersText],
+    !customer && ['Booked by', `${ctx.guest}${ctx.guestPhone && ctx.guestPhone !== 'Not given' ? ` · ${ctx.guestPhone}` : ''}`],
+    [admin && ctx.split ? 'Guest paid (total)' : 'Total amount', `Rs ${ctx.total}`],
+    ...(admin ? splitRows(ctx) : []),
+    admin && ['Payment', ctx.paymentType],
+  ].filter(Boolean);
+  const lead = customer
+    ? `<p style="margin:0 0 6px;font-size:16px">Dear <b>${esc(ctx.guest)}</b>,</p><p style="margin:0 0 16px">Thank you for booking your ${esc(ctx.kind)} with LexaTrip. Your booking is <b style="color:#15803D">confirmed</b>.</p>`
+    : `<p style="margin:0 0 16px">A ${esc(ctx.kind)} booking has been confirmed.</p>`;
+  return {
+    subject: `${customer ? 'Booking confirmed' : `New confirmed ${ctx.kind} booking`} · ${ctx.code} · ${ctx.property}`,
+    html: confirmedCard({
+      lead, rows, seller,
+      tail: customer ? `<p style="margin:18px 0 0;font-size:13px">Please carry a valid government photo ID. Manage your booking any time in <b>My Bookings</b> on LexaTrip. For help, contact ${esc(ctx.support)}.</p><p style="margin:14px 0 0">Have a safe journey.<br><b>Team LexaTrip</b></p>` : '',
+    }),
   };
 }

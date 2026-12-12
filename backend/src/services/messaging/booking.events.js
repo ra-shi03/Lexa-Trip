@@ -9,7 +9,7 @@ import { stopLink } from './reminderLinks.js';
 import { getSettings } from '../settings.service.js';
 import { sellerLine } from '../company.service.js';
 import { enqueue, mode, providers } from './messaging.service.js';
-import { EVENTS, bookingContext, vendorMoney, money, whatsappMessage, emailMessage } from './templates.js';
+import { EVENTS, bookingContext, vendorMoney, apiSplit, money, whatsappMessage, emailMessage } from './templates.js';
 import { formatDay, today } from '../../utils/clock.js';
 
 /**
@@ -58,11 +58,13 @@ async function aboutBooking(event, booking) {
     booking.type === 'hotel' && booking.property ? Property.findById(booking.property).select('checkInTime checkOutTime geo contact cancellationPolicy').lean() : null,
   ]);
   const ctx = bookingContext(booking, { guestName: user?.name, support: await supportContact(), checkInTime: property?.checkInTime, property });
-  const record = vendor ? await Booking.findById(booking._id).select('+financials').lean() : null;
+  // revenue fields are read fresh from the record: the copy that raised the event may not carry them
+  const record = await Booking.findById(booking._id).select('+financials commission supplierCost').lean();
   // only the hotel's copy knows commission, and only for the two messages that state it
   const own = ['booking.confirmed', 'booking.completed'].includes(event) ? vendorMoney(record?.financials, booking.pricing?.totalAmount) : {};
   await fanOut(event, {
-    contextFor: (role) => (role === 'vendor' ? { ...ctx, ...own } : ctx),
+    // only the team's copy knows the supplier amount and the markup; the guest and the hotel never do
+    contextFor: (role) => (role === 'vendor' ? { ...ctx, ...own } : role === 'admin' ? { ...ctx, ...apiSplit(record, booking.pricing?.totalAmount) } : ctx),
     vendor,
     customer: { phone: booking.primaryGuest?.phone || user?.phone, email: booking.primaryGuest?.email || user?.email },
     booking: booking._id,
