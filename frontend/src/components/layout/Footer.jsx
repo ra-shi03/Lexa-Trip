@@ -32,7 +32,7 @@ export function Footer() {
         </FooterCol>
         <FooterCol title="Help">
           <Link to="/p/faq">FAQs</Link>
-          {feature('supportTickets') && <Link to="/account/support">Support</Link>}
+          <Link to="/p/support">Support</Link>
           {pages?.filter((p) => ['contact-us', 'about-us', 'cancellation-policy'].includes(p.slug)).map((p) => <Link key={p.slug} to={`/p/${p.slug}`}>{p.title}</Link>)}
         </FooterCol>
         <FooterCol title="Partners & legal">

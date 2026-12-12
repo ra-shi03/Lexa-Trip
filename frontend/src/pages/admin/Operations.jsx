@@ -64,7 +64,7 @@ export function SupportPage() {
   useSocket('admin', {
     'support:ticket': (t) => {
       if (openRef.current?._id === t._id) setOpen(t);
-      else if (t.messages.at(-1)?.from === 'user') toast.info(`${t.user?.name || 'A guest'}: ${t.subject}`);
+      else if (t.messages.at(-1)?.from === 'user') toast.info(`${t.user?.name || t.contact?.name || 'A guest'}: ${t.subject}`);
       setData((rows) => {
         const rest = (rows || []).filter((r) => r._id !== t._id);
         return !status || t.status === status ? [t, ...rest] : rest;
@@ -77,13 +77,21 @@ export function SupportPage() {
     <div>
       <PageHeader title="Support tickets" subtitle="Booking-related help requests from guests" />
       <Tabs pill className="mb-4 w-fit" value={status} onChange={setStatus} tabs={[{ value: 'open', label: 'Open' }, { value: 'in_progress', label: 'In progress' }, { value: 'resolved', label: 'Resolved' }, { value: '', label: 'All' }]} />
-      <DataTable rows={data} loading={loading} onRowClick={setOpen} columns={[{ key: 'subject', label: 'Subject', render: (t) => <p className="font-semibold">{t.subject}</p> }, { key: 'u', label: 'Guest', render: (t) => `${t.user?.name || ''} · ${t.user?.phone || ''}` }, { key: 'b', label: 'Booking', render: (t) => t.booking?.bookingCode || '—' }, { key: 'updatedAt', label: 'Updated', render: (t) => timeAgo(t.updatedAt) }, { key: 'status', label: 'Status', render: (t) => <StatusBadge status={t.status} /> }]} />
+      <DataTable rows={data} loading={loading} onRowClick={setOpen} columns={[{ key: 'subject', label: 'Subject', render: (t) => <p className="font-semibold">{t.subject}</p> }, { key: 'u', label: 'Guest', render: (t) => (t.user ? `${t.user.name || ''} · ${t.user.phone || ''}` : `${t.contact?.name || ''} · ${t.contact?.phone || ''} (not signed in)`) }, { key: 'b', label: 'Booking', render: (t) => t.booking?.bookingCode || '—' }, { key: 'updatedAt', label: 'Updated', render: (t) => timeAgo(t.updatedAt) }, { key: 'status', label: 'Status', render: (t) => <StatusBadge status={t.status} /> }]} />
       <Drawer open={Boolean(open)} onClose={() => setOpen(null)} title={open?.subject} footer={open && (
         <div className="space-y-2">
-          <div className="flex gap-2"><input className="input" placeholder="Reply to guest" value={msg} onChange={(e) => setMsg(e.target.value)} /><Button icon={Send} disabled={!msg} onClick={() => reply('in_progress')} /></div>
+          <div className="flex gap-2"><input className="input" placeholder={open.user ? 'Reply to guest' : 'Add a note (the guest does not see it)'} value={msg} onChange={(e) => setMsg(e.target.value)} /><Button icon={Send} disabled={!msg} onClick={() => reply('in_progress')} /></div>
           <div className="flex gap-2"><Button size="sm" variant="outline" onClick={() => reply('resolved')}>Mark resolved</Button><Button size="sm" variant="ghost" onClick={() => reply('closed')}>Close</Button></div>
         </div>
       )}>
+        {open?.contact?.phone && !open.user && (
+          <div className="card card-pad mb-3 space-y-1 text-sm">
+            <p className="font-semibold">{open.contact.name} wrote without signing in. Reply by phone or email.</p>
+            <p><a className="font-bold text-primary" href={`tel:${open.contact.phone}`}>{open.contact.phone}</a></p>
+            {open.contact.email && <p><a className="font-bold text-primary" href={`mailto:${open.contact.email}`}>{open.contact.email}</a></p>}
+            {open.contact.bookingCode && <p className="text-muted">Booking ID given: {open.contact.bookingCode}</p>}
+          </div>
+        )}
         <div className="space-y-3">{open?.messages?.map((m, i) => <div key={i} className={cx('max-w-[85%] rounded-2xl px-3.5 py-2.5 text-sm', m.from === 'admin' ? 'ml-auto bg-secondary text-white' : 'bg-surface')}>{m.text}<p className={cx('mt-1 text-[10px]', m.from === 'admin' ? 'text-white/60' : 'text-muted')}>{dateTime(m.at)}</p></div>)}</div>
       </Drawer>
     </div>

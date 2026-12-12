@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Navigate, useLocation } from 'react-router';
+import { Navigate, useLocation, useSearchParams } from 'react-router';
 import { useSettings } from '@/context/SettingsContext';
 import { useAuth } from '@/context/AuthContext';
 import { OnboardingSkeleton } from './Onboarding';
@@ -16,9 +16,15 @@ export default function Start() {
   const { state } = useLocation();
   const signingOut = Boolean(state?.signOut);
   useEffect(() => { if (signingOut) logout('user'); }, [signingOut, logout]);
+  // the page a website visitor was heading to when asked to sign in; only addresses of this site
+  const [params] = useSearchParams();
+  const wanted = params.get('next');
+  const next = wanted?.startsWith('/') && !wanted.startsWith('//') ? wanted : null;
 
   if (loading || !ready.user || (signingOut && user)) return <OnboardingSkeleton />;
-  if (user) return <Navigate to="/home" replace />;
+  if (user) return <Navigate to={next || '/home'} replace />;
+  // someone who asked for a page goes straight to login, not through the walkthrough
+  if (next) return <Navigate to={`/login?next=${encodeURIComponent(next)}`} replace />;
   const slides = (app?.onboarding?.slides || []).filter((s) => s.title || s.image);
   const onboarding = app?.onboarding?.enabled !== false && slides.length > 0;
   return <Navigate to={onboarding ? '/onboarding' : '/login'} replace />;

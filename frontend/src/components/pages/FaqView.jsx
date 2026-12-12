@@ -116,7 +116,7 @@ export function FaqView({ faqs = [] }) {
         <p className="font-extrabold">Still need help?</p>
         <p className="mt-1 text-sm text-muted">Our team can look into your booking.</p>
         <div className="mt-3 flex flex-wrap justify-center gap-2">
-          {feature('supportTickets') && <Button to="/account/support" icon={LifeBuoy}>Raise a request</Button>}
+          {feature('supportTickets') && <Button to="/p/support" icon={LifeBuoy}>Raise a request</Button>}
           <Link to="/p/contact-us" className="btn btn-outline"><Mail size={18} />Contact us</Link>
         </div>
       </aside>

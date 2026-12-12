@@ -32,6 +32,8 @@ const notificationSchema = new mongoose.Schema(
 const ticketSchema = new mongoose.Schema(
   {
     user: { type: ObjectId, ref: 'User' },
+    // a visitor who wrote without signing in: unverified, so it is never matched to an account
+    contact: { name: String, phone: String, email: String, bookingCode: String },
     booking: { type: ObjectId, ref: 'Booking' },
     subject: { type: String, required: true },
     category: { type: String, default: 'booking' },

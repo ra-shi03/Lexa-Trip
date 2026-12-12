@@ -2,7 +2,8 @@ import * as stopReminders from '../controllers/public/reminders.controller.js';
 import { signedDocument } from '../controllers/shared/documents.controller.js';
 import { requireFeature } from '../middlewares/features.js';
 import { Router } from 'express';
-import { aiLimiter, liveLimiter } from '../middlewares/security.js';
+import { aiLimiter, liveLimiter, guestSupportLimiter } from '../middlewares/security.js';
+import * as support from '../controllers/public/support.controller.js';
 import { liveStream } from '../services/live.service.js';
 import * as pub from '../controllers/public/public.controller.js';
 import * as travel from '../controllers/public/travel.controller.js';
@@ -36,6 +37,7 @@ r.get('/offers', pub.offers);
 r.get('/pages', pub.footerPages);
 r.get('/pages/:slug', pub.page);
 r.get('/faqs', pub.faqs);
+r.post('/support', requireFeature('supportTickets'), guestSupportLimiter, validate(support.schemas.request), support.createGuestTicket);
 
 // Stays
 r.get('/properties', requireFeature('hotels'), pub.search);

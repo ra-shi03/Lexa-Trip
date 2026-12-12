@@ -6,6 +6,7 @@ import { ReminderConsent } from '@/components/account/ReminderConsent';
 import { compressForUpload } from '@/lib/compressImage';
 import { Container } from '@/components/layout/UserLayout';
 import { PropertyCard } from '@/components/stay/StayComponents';
+import SignOutPopup from '@/components/auth/SignOutPopup';
 import { Button, Input, Select, EmptyState, StatusBadge, Modal, Avatar, ErrorState } from '@/components/ui';
 import { useApi } from '@/hooks/useApi';
 import { api } from '@/lib/api';
@@ -20,6 +21,7 @@ export function AccountLayout() {
   const { user, logout } = useAuth();
   const { feature } = useSettings();
   const navigate = useNavigate();
+  const [confirmOut, setConfirmOut] = useState(false);
   const items = [
     ['/account/trips', 'My trips', Briefcase],
     ['/account', 'Profile', User, true],
@@ -37,11 +39,12 @@ export function AccountLayout() {
             {items.map(([to, label, Icon, end]) => (
               <NavLink key={to} to={to} end={end} className={({ isActive }) => cx('flex flex-none items-center gap-3 rounded-brand px-3 py-2.5 text-sm font-semibold', isActive ? 'bg-primary-soft text-primary' : 'text-ink hover:bg-surface')}><Icon size={17} />{label}</NavLink>
             ))}
-            <button onClick={() => navigate('/app', { replace: true, state: { signOut: true } })} className="flex flex-none items-center gap-3 rounded-brand px-3 py-2.5 text-sm font-semibold text-danger hover:bg-surface"><LogOut size={17} />Sign out</button>
+            <button onClick={() => setConfirmOut(true)} className="flex flex-none items-center gap-3 rounded-brand px-3 py-2.5 text-sm font-semibold text-danger hover:bg-surface"><LogOut size={17} />Sign out</button>
           </nav>
         </aside>
         <div className="min-w-0"><Outlet /></div>
       </div>
+      <SignOutPopup open={confirmOut} onClose={() => setConfirmOut(false)} onConfirm={() => { setConfirmOut(false); navigate('/app', { replace: true, state: { signOut: true } }); }} />
     </Container>
   );
 }

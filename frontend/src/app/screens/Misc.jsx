@@ -13,6 +13,11 @@ import { ArticleSkeleton, OffersSkeleton } from '../Skeletons';
 
 export function StaticPage() {
   const { slug } = useParams();
+  // keyed, so one page never renders with the data loaded for the page before it
+  return <SitePage key={slug} slug={slug} />;
+}
+
+function SitePage({ slug }) {
   const isFaq = slug === 'faq';
   const { data, loading, error } = useApi(() => (isFaq ? api.get('/public/faqs') : api.get(`/public/pages/${slug}`)), [slug]);
   if (loading) return <ArticleSkeleton />;

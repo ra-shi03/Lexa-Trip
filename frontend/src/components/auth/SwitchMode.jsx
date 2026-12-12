@@ -8,8 +8,11 @@ export function SwitchMode({ to }) {
   return <PageLoader label={to === 'app' ? 'Opening the app…' : 'Opening the website…'} />;
 }
 
-/** Website → customer app. Login and sign-up live only in the app (/app), so any website "/login" hands over to it. */
+/**
+ * Website → customer app. Login and sign-up live only in the app (/app), so any website "/login" hands over to it,
+ * with the page the visitor wanted (?next=) so that signing in lands there.
+ */
 export function OpenApp() {
-  useEffect(() => { window.location.replace('/app'); }, []);
+  useEffect(() => { window.location.replace(`/app${window.location.search}`); }, []);
   return <PageLoader label="Opening the LexaTrip app…" />;
 }

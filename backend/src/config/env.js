@@ -43,6 +43,7 @@ function build(source) {
     refreshMax: num('RATE_LIMIT_REFRESH_MAX', 60), // token refreshes per 15 min per IP
     liveMax: num('RATE_LIMIT_LIVE_MAX', 30), // live-update stream (re)connections per window per IP
     messageTestMax: num('RATE_LIMIT_MESSAGE_TEST', 10), // admin test WhatsApp / email per 10 min
+    supportMax: num('RATE_LIMIT_SUPPORT_MAX', 5), // support requests without login per hour per IP
   },
   /** MongoDB connection pool & index behaviour */
   db: {
@@ -126,6 +127,9 @@ function build(source) {
     apiKey: source.CLOUDINARY_API_KEY,
     apiSecret: source.CLOUDINARY_API_SECRET,
   },
+
+  /** Development only: a file missing from backend/uploads is fetched from this site (the live one shares the database) */
+  uploadsFallbackUrl: source.NODE_ENV === 'production' ? '' : String(source.UPLOADS_FALLBACK_URL || '').replace(/\/+$/, ''),
 
   /** Push notifications (Firebase Cloud Messaging): inline JSON, base64 JSON or a file path */
   firebase: { serviceAccount: source.FIREBASE_SERVICE_ACCOUNT },

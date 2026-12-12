@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { ArrowLeft, ArrowRight, Check, CheckCircle2, Smartphone } from 'lucide-react';
 import { OtpInput } from '@/components/auth/OtpInput';
+import AccountNoticePopup from '@/components/auth/AccountNoticePopup';
 import { Button } from '@/components/ui';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
@@ -18,6 +19,8 @@ const DEFAULTS = {
   emailField: 'optional', highlights: [],
 };
 const RESEND_SECONDS = 30;
+/** Which side a refusal says the number belongs on: no account → 'signup', already registered → 'login' */
+const modeOf = (msg = '') => (/sign up first|No account/i.test(msg) ? 'signup' : /already registered/i.test(msg) ? 'login' : null);
 // The half-filled sign-up form survives a trip to Terms / Privacy (/legal/…) and back
 const DRAFT_KEY = 'lt_signup_draft';
 const readDraft = () => { try { return JSON.parse(sessionStorage.getItem(DRAFT_KEY)); } catch { return null; } };
@@ -62,6 +65,7 @@ export default function Login() {
   const [fieldErr, setFieldErr] = useState({});
   const [done, setDone] = useState(false);
   const [wait, setWait] = useState(0);
+  const [notice, setNotice] = useState(null); // 'signup' | 'login': the number is on the other side of Log in / Sign up
 
   useEffect(() => { if (wait <= 0) return undefined; const t = setTimeout(() => setWait((w) => w - 1), 1000); return () => clearTimeout(t); }, [wait]);
 
@@ -93,7 +97,17 @@ export default function Login() {
     try {
       const { data } = await api.post('/auth/user/send-otp', { phone: form.phone, mode });
       setDevOtp(data.devOtp || ''); setOtp(''); setView('otp'); setWait(RESEND_SECONDS);
-    } catch (er) { setError(er.message); } finally { setBusy(false); }
+    } catch (er) { const hint = modeOf(er.message); if (hint) setNotice(hint); else setError(er.message); } finally { setBusy(false); }
+  };
+
+  // from the notice: new number → sign-up form (number kept); registered number → log in and send the code right away
+  const followNotice = async () => {
+    if (notice === 'signup') { go('signup'); setNotice(null); return; }
+    setBusy(true);
+    try {
+      const { data } = await api.post('/auth/user/send-otp', { phone: form.phone, mode: 'login' });
+      setMode('login'); setDevOtp(data.devOtp || ''); setOtp(''); setError(''); setView('otp'); setWait(RESEND_SECONDS); setNotice(null);
+    } catch (er) { setNotice(null); setMode('login'); setView('form'); setError(er.message); } finally { setBusy(false); }
   };
 
   const verify = async (code = otp) => {
@@ -114,7 +128,7 @@ export default function Login() {
     try { const { data } = await api.post('/auth/user/send-otp', { phone: form.phone, mode }); setDevOtp(data.devOtp || ''); setWait(RESEND_SECONDS); toast.success('A new OTP has been sent'); } catch (er) { setError(er.message); }
   };
 
-  const wrongMode = /sign up first|No account/i.test(error) ? 'signup' : /already registered/i.test(error) ? 'login' : null;
+  const wrongMode = modeOf(error);
   const phoneOk = /^[6-9]\d{9}$/.test(form.phone);
 
   return (
@@ -232,6 +246,7 @@ export default function Login() {
               <span className="grid h-14 w-14 place-items-center rounded-2xl bg-primary-soft text-primary"><Smartphone size={26} /></span>
               <h1 className="mt-4 text-[26px] font-extrabold leading-tight">Verify your number</h1>
               <p className="mt-1.5 text-[15px] text-muted">Enter the 6-digit code sent to <b className="text-ink">+91 {form.phone}</b> <button type="button" onClick={() => setView('form')} className="font-bold text-primary">Edit</button></p>
+              {!devOtp && <p className="animate-fade-up mt-3 inline-flex items-center gap-1.5 rounded-full bg-success/10 px-3 py-1 text-xs font-bold text-success"><CheckCircle2 size={14} />Code sent by SMS</p>}
               {devOtp && <p className="mt-3 rounded-brand bg-primary-soft px-3.5 py-2.5 text-sm">Development mode — SMS is not configured. Use OTP <b className="tracking-widest">{devOtp}</b></p>}
               <div className="mt-6"><OtpInput value={otp} onChange={(v) => { setOtp(v); setError(''); }} onComplete={verify} error={Boolean(error)} disabled={busy} /></div>
               {error && <p className="field-error animate-fade-up mt-3" role="alert">{error}</p>}
@@ -243,6 +258,7 @@ export default function Login() {
           )}
         </div>
       </section>
+      <AccountNoticePopup kind={notice} phone={form.phone} busy={busy} onGo={followNotice} onClose={() => setNotice(null)} />
     </div>
   );
 }

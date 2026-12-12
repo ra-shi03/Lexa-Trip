@@ -3,6 +3,8 @@ import { Link, useNavigate } from 'react-router';
 import { ShieldCheck, FileText, ReceiptText, RotateCcw, Mail, Clock, ArrowUp, LifeBuoy, ChevronRight } from 'lucide-react';
 import { Button } from '../ui';
 import { SupportContacts } from './CompanyInfo';
+import { GuestSupportForm } from './GuestSupportForm';
+import { useAuth } from '../../context/AuthContext';
 import { Container } from '../layout/UserLayout';
 import { useSettings } from '../../context/SettingsContext';
 import { cx, dateLabel } from '../../lib/format';
@@ -41,6 +43,8 @@ const smooth = () => (window.matchMedia('(prefers-reduced-motion: reduce)').matc
  */
 export function PolicyView({ page, slug, base = '/p', support = true }) {
   const { feature } = useSettings();
+  const { user } = useAuth();
+  const [asking, setAsking] = useState(false);
   const navigate = useNavigate();
   const { intro, sections, words } = useMemo(() => split(page.content), [page.content]);
   const [active, setActive] = useState('');
@@ -150,10 +154,15 @@ export function PolicyView({ page, slug, base = '/p', support = true }) {
                 </Link>
               ))}
             </div>
-            {support && feature('supportTickets') && <Button block variant="outline" icon={LifeBuoy} className="mt-3" to="/account/support">Ask our support team</Button>}
+            {support && feature('supportTickets') && (
+              // signed in: their ticket list with replies; otherwise a short form, no login
+              <Button block variant="outline" icon={LifeBuoy} className="mt-3" {...(user ? { to: '/account/support' } : { onClick: () => setAsking(true) })}>Ask our support team</Button>
+            )}
           </aside>
         </article>
       </div>
+
+      <GuestSupportForm open={asking} onClose={() => setAsking(false)} />
 
       {progress > 0.25 && (
         <button type="button" onClick={() => window.scrollTo({ top: 0, behavior: smooth() })} aria-label="Back to top" className="animate-fade-up fixed bottom-24 left-4 z-30 grid h-11 w-11 place-items-center rounded-full bg-secondary text-white shadow-pop">

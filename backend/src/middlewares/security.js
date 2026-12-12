@@ -43,6 +43,8 @@ export const placesLimiter = make({ windowMs: win, limit: () => rl.placesMax, me
 export const refreshLimiter = make({ windowMs: 15 * 60_000, limit: () => rl.refreshMax, message: json('Too many session refreshes. Please sign in again.') });
 /** Live-update stream: caps reconnect storms per IP */
 export const liveLimiter = make({ windowMs: win, limit: () => rl.liveMax, message: json('Too many live connections.') });
+/** Anyone can send these, so they are few */
+export const guestSupportLimiter = make({ windowMs: 60 * 60_000, limit: () => rl.supportMax, message: json('Too many requests from this network. Please try again later, or contact us directly.') });
 /** Admin test messages: live ones cost money */
 export const messageTestLimiter = make({ windowMs: 10 * 60_000, limit: () => rl.messageTestMax, message: json('Too many test messages. Try again in a few minutes.') });
 export const webhookLimiter = make({ windowMs: win, limit: () => rl.webhookMax, message: json('Too many calls.') });

@@ -79,6 +79,13 @@ export function createApp() {
 
   // Static: uploads + SEO page assets
   app.use('/uploads', express.static(UPLOAD_DIR, { maxAge: '30d' }));
+  // Development: files uploaded on the live server are named in the shared database but are not on this disk
+  if (env.uploadsFallbackUrl) {
+    app.get('/uploads/*splat', (req, res, next) => {
+      if (!/^\/uploads\/[\w.-]+$/.test(req.path)) return next(); // one flat file name, nothing else
+      res.set('Cache-Control', 'max-age=300').redirect(302, `${env.uploadsFallbackUrl}${req.path}`);
+    });
+  }
   app.use('/seo-assets', express.static(path.join(__dirname, '..', 'public', 'seo'), { maxAge: '7d' }));
 
   // Health

@@ -13,7 +13,7 @@ import { addDays, dayRange, round2, slugify, toDay } from '../../../utils/helper
  */
 
 const CACHE_MS = 8 * 60000;
-const PAGES = 6; // the first answer plus HotelSearchMore calls
+const PAGES = 15; // the first answer plus HotelSearchMore calls; a big city needs 11, and the first pages are tiny
 const cache = new Map();
 
 /** One supplier call per question however many callers ask; failures are not remembered */
@@ -110,28 +110,31 @@ export function unsupported({ rooms, adults, children }) {
   return null;
 }
 
-async function search(city, { checkIn, checkOut, rooms, adults }) {
+const search = (city, stay) => {
   const day = (d) => toDay(d).toISOString().slice(0, 10);
-  return cached(`search|${city.slug}|${day(checkIn)}|${day(checkOut)}|${rooms}|${adults}`, async () => {
-    const dest = await destination(city);
-    if (!dest) return { searchKey: '', hotels: new Map() };
-    let res = await hotelCall('HotelSearch', {
-      Origin: dest.Label, Key: dest.Key, CheckInDate: usDate(checkIn), CheckOutDate: usDate(checkOut),
-      HotelRoomDetail: occupancy(rooms, adults), RoomCount: String(rooms), TravelType: dest.CountryCode === 'IN' ? 0 : 1,
-    }, { timeout: 60000 });
-    const hotels = new Map();
-    const add = (list) => (list || []).forEach((h) => { if (!hotels.has(String(h.HotelId))) hotels.set(String(h.HotelId), h); });
+  return cached(`search|${city.slug}|${day(stay.checkIn)}|${day(stay.checkOut)}|${stay.rooms}|${stay.adults}`, () => runSearch(city, stay));
+};
+
+/** One new supplier search. With `wanted` (a hotel code) it stops as soon as that hotel is listed. */
+async function runSearch(city, { checkIn, checkOut, rooms, adults }, wanted) {
+  const dest = await destination(city);
+  if (!dest) return { searchKey: '', hotels: new Map() };
+  let res = await hotelCall('HotelSearch', {
+    Origin: dest.Label, Key: dest.Key, CheckInDate: usDate(checkIn), CheckOutDate: usDate(checkOut),
+    HotelRoomDetail: occupancy(rooms, adults), RoomCount: String(rooms), TravelType: dest.CountryCode === 'IN' ? 0 : 1,
+  }, { timeout: 60000 });
+  const hotels = new Map();
+  const add = (list) => (list || []).forEach((h) => { if (!hotels.has(String(h.HotelId))) hotels.set(String(h.HotelId), h); });
+  add(res.HotelDetails);
+  const searchKey = res.SearchKey;
+  // results arrive in batches: stopping early would show a saved hotel as unavailable
+  for (let i = 1; i < PAGES && res.MoreHotels && !hotels.has(wanted); i += 1) {
+    try {
+      res = await hotelCall('HotelSearchMore', { SearchID: res.SearchID, SearchKey: res.SearchKey });
+    } catch { break; }
     add(res.HotelDetails);
-    const searchKey = res.SearchKey;
-    // results arrive in batches: stopping early would show a saved hotel as unavailable
-    for (let i = 1; i < PAGES && res.MoreHotels; i += 1) {
-      try {
-        res = await hotelCall('HotelSearchMore', { SearchID: res.SearchID, SearchKey: res.SearchKey });
-      } catch { break; }
-      add(res.HotelDetails);
-    }
-    return { searchKey, hotels };
-  });
+  }
+  return { searchKey, hotels };
 }
 
 // ── rooms and rates ──
@@ -359,7 +362,8 @@ export const flyshop = {
           cancellationText: guestTerms(o.cancellation.policy, o.cancellation.base),
           nightly: Array(nights).fill(perNight),
           roomsLeft: Math.max(rooms, 9), // FlyShop only says whether the rate is available
-          rateKey: encodeId({ s: searchKey, h: d.HotelKey || found.HotelKey, r: o.rateplanId, c: o.recommendationId }),
+          // what is being booked, not the supplier's keys: hold() asks for new ones. No amounts: guests can read this
+          rateKey: encodeId({ city: hotel.city, hotel: hotel.code, room: o.roomCode, plan: o.planCode }),
         });
       }
     }
@@ -368,14 +372,22 @@ export const flyshop = {
 
   /**
    * Temp booking: holds the room and takes no money. Asked before the guest pays, so a refusal costs nobody anything.
+   * FlyShop's keys expire, so search, details and temp booking are all done anew here, never from the cache.
    */
-  async hold({ rateKey, reference, rooms, guests, guest, otherGuests = [], agency, save }) {
-    const key = decodeId(rateKey);
-    if (!key?.s) throw ApiError.badRequest('This rate is no longer available');
+  async hold({ rateKey, reference, checkIn, checkOut, rooms, guests, guest, otherGuests = [], expectedNet, agency, save }) {
+    const wanted = decodeId(rateKey);
+    if (!wanted?.hotel) throw ApiError.badRequest('This rate is no longer available');
     if (!agency?.address || !agency?.pincode) throw new SupplierError('add the company address and PIN code in Business setup', true);
+    const { searchKey, hotels } = await runSearch(wanted.city, { checkIn, checkOut, rooms, adults: guests?.adults }, wanted.hotel);
+    const found = hotels.get(wanted.hotel);
+    const d = found && await hotelCall('HotelDetails', { HotelKey: found.HotelKey, SearchKey: searchKey });
+    const offer = d && parseOffers(d, rooms).find((o) => o.roomCode === wanted.room && o.planCode === wanted.plan);
+    if (!offer) throw new SupplierError('the room is no longer offered on a new search', true);
+    if (expectedNet > 0 && offer.total > expectedNet + 1) throw new SupplierError('the price went up on a new search', true);
+    const key = { s: searchKey, h: d.HotelKey || found.HotelKey, r: offer.rateplanId, c: offer.recommendationId };
     const held = await hotelCall('HotelTempBooking', tempBooking(key, { reference, rooms, adults: guests?.adults, guest, otherGuests, agency }));
     if (held.IsPriceChanged) throw new SupplierError('the price changed before booking', true);
-    const done = { stage: 'held', refNo: held.BookingRefNo };
+    const done = { stage: 'held', refNo: held.BookingRefNo, searchKey };
     await save(done);
     return done;
   },
@@ -384,14 +396,13 @@ export const flyshop = {
    * Books after the guest has paid. `trail` is what earlier attempts reached and `save` records each step before the
    * next one, so a retry never pays FlyShop twice: held → paying → paid → ticketed.
    */
-  async book({ rateKey, reference, rooms, guests, guest, otherGuests = [], expectedNet, agency, trail = {}, save }) {
-    const key = decodeId(rateKey);
-    let { stage, refNo } = trail;
+  async book({ rateKey, reference, checkIn, checkOut, rooms, guests, guest, otherGuests = [], expectedNet, agency, trail = {}, save }) {
+    let { stage, refNo, searchKey = decodeId(rateKey)?.s } = trail; // `.s`: held before the search key was recorded
     if (stage === 'ticketed') return { confirmationNo: trail.voucher, providerRef: refNo };
     if (stage === 'paying') throw new SupplierError(`the wallet payment for ${refNo} had no answer. Check it with FlyShop; it will not be paid again`, true);
 
     if (!stage) {
-      ({ stage, refNo } = await this.hold({ rateKey, reference, rooms, guests, guest, otherGuests, agency, save }));
+      ({ stage, refNo, searchKey } = await this.hold({ rateKey, reference, checkIn, checkOut, rooms, guests, guest, otherGuests, expectedNet, agency, save }));
     }
 
     if (stage === 'held') {
@@ -413,7 +424,7 @@ export const flyshop = {
 
     let voucher;
     try {
-      const done = await hotelCall('HotelTicketing', { BookingRefNo: refNo, SearchKey: key?.s || '', CorporateFlag: '1', PaymentMode: '1' }, { timeout: 90000 });
+      const done = await hotelCall('HotelTicketing', { BookingRefNo: refNo, SearchKey: searchKey || '', CorporateFlag: '1', PaymentMode: '1' }, { timeout: 90000 });
       voucher = done.InvoiceNumber || done.HotelvoucherNumber || done.ProviderRefno || refNo;
     } catch (e) {
       const now = await this.requery({ providerRef: refNo }).catch(() => null);

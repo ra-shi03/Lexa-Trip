@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { Briefcase, Heart, Users, Bell, Percent, LifeBuoy, HelpCircle, FileText, ShieldCheck, LogOut, User, Trash2, AlertTriangle, ChevronRight } from 'lucide-react';
 import { Avatar, Button, ConfirmDialog } from '@/components/ui';
+import SignOutPopup from '@/components/auth/SignOutPopup';
 import { useApi } from '@/hooks/useApi';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
@@ -23,6 +24,7 @@ export default function ProfileHub() {
   const navigate = useNavigate();
   const toast = useToast();
   const [confirmDel, setConfirmDel] = useState(false);
+  const [confirmOut, setConfirmOut] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const { data: pages } = useApi(() => api.get('/public/pages'), [], { live: 'content' });
   const legalIcon = { 'terms-and-conditions': FileText, 'privacy-policy': ShieldCheck };
@@ -59,7 +61,7 @@ export default function ProfileHub() {
         {pages?.map((p) => { const I = legalIcon[p.slug] || FileText; return <Row key={p.slug} to={`/p/${p.slug}`} icon={I} label={p.title} />; })}
       </div>
       {user && <div className="mt-5 border-y border-line bg-card"><Row to="/account" icon={User} label="Edit profile" /></div>}
-      {user && <div className="px-4 pt-5"><Button variant="outline" block icon={LogOut} className="text-danger" onClick={signOut}>Sign out</Button></div>}
+      {user && <div className="px-4 pt-5"><Button variant="outline" block icon={LogOut} className="text-danger" onClick={() => setConfirmOut(true)}>Sign out</Button></div>}
       {user && (
         <div className="mx-4 mt-4 rounded-brand-lg border border-danger/30 bg-danger/5 p-4">
           <p className="flex items-center gap-2 text-sm font-extrabold text-danger"><AlertTriangle size={16} />Danger zone</p>
@@ -67,6 +69,7 @@ export default function ProfileHub() {
           <button onClick={() => setConfirmDel(true)} className="mt-3 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-danger text-[15px] font-bold text-white shadow-md transition hover:brightness-110 active:scale-[.98]"><Trash2 size={18} />Delete account</button>
         </div>
       )}
+      <SignOutPopup open={confirmOut} onClose={() => setConfirmOut(false)} onConfirm={() => { setConfirmOut(false); signOut(); }} />
       <ConfirmDialog open={confirmDel} onClose={() => setConfirmDel(false)} onConfirm={deleteAccount} loading={deleting} title="Delete your account?" message="This permanently deletes your profile, saved stays and saved travellers. Your past bookings stay on record for invoices. You can’t undo this." confirmLabel="Yes, delete my account" />
       <p className="pt-6 text-center text-xs text-muted">{brand.appName} · v1.0.0</p>
     </div>
