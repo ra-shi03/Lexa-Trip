@@ -299,7 +299,9 @@ export function LoginPageSettings() {
         <div className="space-y-6">
           <section className="card card-pad grid gap-4">
             <h2 className="font-extrabold">Hero photo & logo</h2>
-            <SingleImage label="Background photo (portrait works best on phones, landscape on desktop)" value={a.image ? { url: a.image } : null} onChange={(v) => set({ image: v?.url || '' })} uploadUrl="/admin/uploads/images" />
+            <div className="max-w-xs">
+              <SingleImage label="Background photo" hint="Exact ratio 4:5 (portrait) — upload 1200 × 1500 px. The same photo fills the phone top and the left half of a desktop screen, so other ratios get cropped. Keep the main subject in the centre; the logo sits at the top and the form covers the bottom." aspect="aspect-[4/5]" value={a.image ? { url: a.image } : null} onChange={(v) => set({ image: v?.url || '' })} uploadUrl="/admin/uploads/images" />
+            </div>
             <Input label={`Photo overlay darkness (${Math.round((a.overlayOpacity ?? 0.3) * 100)}%)`} type="range" min={0} max={0.7} step={0.05} value={a.overlayOpacity ?? 0.3} onChange={(e) => set({ overlayOpacity: Number(e.target.value) })} hint="Higher = better text contrast on bright photos" />
             <Toggle label="Show logo badge on the photo" description="Uses the logo mark from Business setup" checked={a.showLogo !== false} onChange={(v) => set({ showLogo: v })} />
           </section>
