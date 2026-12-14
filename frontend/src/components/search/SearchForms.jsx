@@ -26,7 +26,7 @@ export function useStayQuery() {
   };
 }
 
-export function StaySearchForm({ initial, compact }) {
+export function StaySearchForm({ initial, compact, onSearch }) {
   const q = useStayQuery();
   const start = { ...q, ...initial };
   const [city, setCity] = useState(start.city);
@@ -41,6 +41,7 @@ export function StaySearchForm({ initial, compact }) {
     if (guests.children > 0 && !agesParam(guests.childAges)) return toast.error('Choose the age of every child');
     const p = new URLSearchParams(withAges({ city, checkIn, checkOut, adults: guests.adults, children: guests.children, rooms: guests.rooms }, guests));
     navigate(`/search?${p}`);
+    onSearch?.();
   };
   return (
     <form onSubmit={submit} className={cx('search-bar', compact && 'shadow-none')}>

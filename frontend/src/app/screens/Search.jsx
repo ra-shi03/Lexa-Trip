@@ -120,7 +120,7 @@ export default function Search() {
           <span className="min-w-0 flex-1 leading-tight"><span className="block truncate text-base font-bold">{title}</span><span className="block truncate text-[13px] text-muted">{summary}</span></span>
           <span className="rounded-full bg-primary-soft px-3 py-1 text-[13px] font-bold text-primary">{editing ? 'Close' : 'Edit'}</span>
         </button>
-        {editing && <div className="animate-fade-up mt-3"><StaySearchForm compact /></div>}
+        {editing && <div className="animate-fade-up mt-3"><StaySearchForm compact onSearch={() => setEditing(false)} /></div>}
       </div>
 
       <div className="px-4 pt-5">
