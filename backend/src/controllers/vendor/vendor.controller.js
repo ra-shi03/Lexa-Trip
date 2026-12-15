@@ -1,6 +1,6 @@
 import { VENDOR_EARNED } from '../../constants/enums.js';
 import { removePrivateFile, sendPrivateFile } from '../../services/privateStorage.service.js';
-import { onboarding, vendorView, publicDocuments, isProfileLocked } from '../../services/vendorOnboarding.service.js';
+import { onboarding, vendorView, publicDocuments, isProfileLocked, missingProfile } from '../../services/vendorOnboarding.service.js';
 import { notify } from '../../services/notification/notification.service.js';
 import { eligiblePayoutMatch, summarizeBookings } from '../../services/payout.service.js';
 import { publish } from '../../services/live.service.js';
@@ -9,6 +9,7 @@ import Booking from '../../models/Booking.js';
 import { Payout } from '../../models/Finance.js';
 import { Notification } from '../../models/Misc.js';
 import { Inventory } from '../../models/Inventory.js';
+import Vendor from '../../models/Vendor.js';
 import { ok, created } from '../../utils/response.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { toDay, addDays, round2 } from '../../utils/helpers.js';
@@ -54,7 +55,32 @@ const BANK_FORMATS = [
   ['upiId', /^[\w.-]{2,256}@[a-z][a-z0-9.-]{1,64}$/i, 'Enter a valid UPI ID (e.g. name@okhdfcbank)'],
 ];
 
+/** A suspended account is frozen. An approved one may edit, and the admin is told what changed (never the values). */
+function checkCanEdit(vendor) {
+  if (vendor.status === 'suspended') throw ApiError.forbidden('Your account is suspended, so details cannot be changed. Contact support.');
+}
+
+/** After approval the required details can be changed but never emptied */
+function checkNotEmptied(vendor, section) {
+  if (vendor.status !== 'approved') return;
+  const gone = missingProfile(vendor).filter((m) => m.section === section);
+  if (gone.length) throw ApiError.badRequest(`These cannot be empty: ${gone.map((m) => m.label).join(', ')}`);
+}
+
+async function recordChange(vendor, section, fields) {
+  if (vendor.status !== 'approved' || !fields.length) return;
+  await Vendor.updateOne({ _id: vendor._id }, { $push: { profileChanges: { $each: [{ at: new Date(), section, fields }], $slice: -50 } } });
+  await notify({
+    recipientType: 'admin',
+    title: section === 'bank' ? 'Vendor changed bank details' : 'Vendor changed business details',
+    body: `${vendor.businessName || vendor.name} (${vendor.email}) changed: ${fields.join(', ')}. Please check it if you did not expect this.`,
+    type: 'vendor_profile',
+    data: { vendorId: String(vendor._id) },
+  }).catch((e) => console.error('[vendor] profile change notice', e.message));
+}
+
 export async function updateProfile(req, res) {
+  checkCanEdit(req.vendor);
   for (const [key, pattern, message] of FORMATS) {
     const value = req.body[key];
     if (value && value !== req.vendor[key] && !pattern.test(value)) throw ApiError.badRequest(message);
@@ -62,20 +88,39 @@ export async function updateProfile(req, res) {
   const pincode = req.body.address?.pincode;
   if (pincode && pincode !== req.vendor.address?.pincode && !/^[1-9]\d{5}$/.test(pincode)) throw ApiError.badRequest('Enter a valid 6-digit pincode');
   const allowed = ['name', 'phone', 'businessName', 'businessType', 'gstin', 'pan', 'address'];
-  for (const k of allowed) if (req.body[k] !== undefined) req.vendor[k] = req.body[k];
+  const same = (a, b) => JSON.stringify(a ?? '') === JSON.stringify(b ?? '');
+  const changed = [];
+  for (const k of allowed) {
+    if (req.body[k] === undefined) continue;
+    const before = req.vendor[k]?.toObject ? req.vendor[k].toObject() : req.vendor[k];
+    if (!same(before, req.body[k])) changed.push(k);
+    req.vendor[k] = req.body[k];
+  }
+  checkNotEmptied(req.vendor, 'business');
   await req.vendor.save();
+  await recordChange(req.vendor, 'business', changed);
   ok(res, req.vendor, undefined, 'Profile updated');
 }
 
 export async function updateBank(req, res) {
+  checkCanEdit(req.vendor);
   const { accountHolder, accountNumber, ifsc, bankName, upiId, qrUrl } = req.body;
   if (ifsc && !/^[A-Z]{4}0[A-Z0-9]{6}$/i.test(ifsc)) throw ApiError.badRequest('Invalid IFSC code');
   for (const [key, pattern, message] of BANK_FORMATS) {
     const value = req.body[key];
     if (value && value !== req.vendor.bank?.[key] && !pattern.test(value)) throw ApiError.badRequest(message);
   }
-  req.vendor.bank = { accountHolder, accountNumber, ifsc: ifsc?.toUpperCase(), bankName, upiId, qrUrl: qrUrl || req.vendor.bank?.qrUrl };
+  const next = { accountHolder, accountNumber, ifsc: ifsc?.toUpperCase(), bankName, upiId, qrUrl: qrUrl || req.vendor.bank?.qrUrl };
+  const changed = Object.keys(next).filter((k) => String(next[k] ?? '') !== String(req.vendor.bank?.[k] ?? ''));
+  // payouts go to this account: an approved vendor proves it is them by typing the password again
+  if (req.vendor.status === 'approved' && changed.length) {
+    const acc = await Vendor.findById(req.vendor._id).select('+password');
+    if (!(await acc.checkPassword(req.body.currentPassword || ''))) throw ApiError.badRequest('Enter your current password to change bank details');
+  }
+  req.vendor.bank = next;
+  checkNotEmptied(req.vendor, 'bank');
   await req.vendor.save();
+  await recordChange(req.vendor, 'bank', changed);
   ok(res, req.vendor.bank, undefined, 'Bank details saved');
 }
 

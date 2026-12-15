@@ -117,7 +117,7 @@ async function runSync({ cityIds } = {}) {
         await RoomType.findOneAndUpdate(
           { property: p._id, supplierCode: room.code },
           {
-            name: room.name, bedType: room.bedType, images: (room.images || []).map((url) => ({ url, alt: room.name })),
+            name: room.name, bedType: room.bedType, images: (room.images?.length ? room.images : (h.images || []).slice(0, 4)).map((url) => ({ url, alt: room.name })), // the supplier sends no room photos: show the hotel's
             baseOccupancy: room.maxAdults, maxAdults: room.maxAdults, maxChildren: room.maxChildren, maxOccupancy: room.maxOccupancy,
             totalRooms: 0, // stock lives with the supplier
             basePrice: sell(rule, room.fromNet), supplierNet: room.fromNet, ratePlans: room.ratePlans, isActive: true,
@@ -207,7 +207,7 @@ export async function refreshRooms(propertyId, stay) {
       const mine = rates.filter((r) => r.roomCode === code);
       const net = Math.min(...mine.map((r) => r.total / (nights * stay.rooms)));
       const room = (await RoomType.findOne({ property: p._id, supplierCode: code }))
-        || new RoomType({ property: p._id, supplierCode: code, totalRooms: 0, maxAdults: 4, baseOccupancy: 4, maxChildren: 0, maxOccupancy: 4, images: mine[0].images.map((url) => ({ url, alt: mine[0].roomName })) });
+        || new RoomType({ property: p._id, supplierCode: code, totalRooms: 0, maxAdults: 4, baseOccupancy: 4, maxChildren: 0, maxOccupancy: 4, images: (mine[0].images?.length ? mine[0].images.map((url) => ({ url, alt: mine[0].roomName })) : (p.images || []).slice(0, 4).map((i) => ({ url: i.url, alt: mine[0].roomName }))) });
       room.name = mine[0].roomName;
       room.basePrice = sell(rule, round2(net));
       room.supplierNet = round2(net);

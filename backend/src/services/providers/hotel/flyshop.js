@@ -186,7 +186,7 @@ export function parseOffers(details, rooms) {
       rateplanId: p.RateplanId,
       recommendationId: p.recommendationId,
       cancellation: { policy: text(p.CancellationPolicy), base: num(p.TotalAmount ?? p.Total_Amount) || p.total },
-      images: [...new Set((p.roomImages || []).map((i) => i.ImageURL).filter(Boolean))].slice(0, 8),
+      images: [...new Set((p.roomImages || []).map((i) => String(i.ImageURL || '').trim()).filter(Boolean))].slice(0, 8),
       rooms,
     };
     const key = `${offer.roomCode}|${offer.planCode}`;

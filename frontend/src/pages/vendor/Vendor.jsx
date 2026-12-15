@@ -441,22 +441,35 @@ export function VendorProfile() {
   const [bank, setBank] = useState(vendor.bank || {});
   const [pw, setPw] = useState({ currentPassword: '', newPassword: '' });
   // verified details are read-only; only a rejected document can be sent again (the server enforces both)
-  const locked = ['approved', 'suspended'].includes(vendor.status);
+  const locked = ['approved', 'suspended'].includes(vendor.status); // documents
+  const frozen = vendor.status === 'suspended'; // business and bank details: an approved vendor can change them
+  const approved = vendor.status === 'approved';
+  const [bankPw, setBankPw] = useState('');
   const saveBiz = async () => { try { await api.put('/vendor/profile', biz); toast.success('Saved'); refresh('vendor'); } catch (e) { toast.error(e); } };
-  const saveBank = async () => { try { await api.put('/vendor/bank', bank); toast.success('Bank details saved'); refresh('vendor'); } catch (e) { toast.error(e); } };
+  const saveBank = async () => { try { await api.put('/vendor/bank', { ...bank, currentPassword: approved ? bankPw : undefined }); toast.success('Bank details saved'); setBankPw(''); refresh('vendor'); } catch (e) { toast.error(e); } };
   const changePw = async () => { try { await api.post('/auth/vendor/change-password', pw); toast.success('Password updated'); setPw({ currentPassword: '', newPassword: '' }); } catch (e) { toast.error(e); } };
   return (
     <div>
       <PageHeader title="Business profile" subtitle={<>Account status: <Badge tone={vendor.status === 'approved' ? 'success' : vendor.status === 'pending' ? 'warning' : 'danger'}>{STAGE_LABEL[vendor.onboarding.stage]}</Badge></>} />
       {vendor.status !== 'approved' && <div className="mb-6 max-w-3xl"><OnboardingCard onSection={setTab} /></div>}
-      {locked && tab !== 'security' && (
-        <Alert tone="success" className="mb-4 max-w-3xl" title="Verified and locked">
-          Your account is approved, so business details, bank details and documents can’t be edited. Contact LexaTrip support if something has to change.
+      {frozen && tab !== 'security' && (
+        <Alert tone="warning" className="mb-4 max-w-3xl" title="Account suspended">
+          Details cannot be changed while the account is suspended. Contact LexaTrip support.
+        </Alert>
+      )}
+      {approved && (tab === 'business' || tab === 'bank') && (
+        <Alert tone="info" className="mb-4 max-w-3xl" title="You can edit this">
+          Changes save straight away and LexaTrip is told what you changed. {tab === 'bank' ? 'Payouts go to the account saved here, so enter your password to change it.' : ''}
+        </Alert>
+      )}
+      {approved && tab === 'docs' && (
+        <Alert tone="success" className="mb-4 max-w-3xl" title="Documents are locked">
+          Your documents are verified, so they cannot be replaced. Contact LexaTrip support if one has to change.
         </Alert>
       )}
       <Tabs className="mb-6" value={tab} onChange={setTab} tabs={[{ value: 'business', label: 'Business details' }, { value: 'bank', label: 'Bank & payouts' }, { value: 'docs', label: `Documents (${vendor.documents?.length || 0})` }, { value: 'security', label: 'Security' }]} />
       {tab === 'business' && (
-        <fieldset disabled={locked} className="card card-pad grid max-w-3xl gap-4 sm:grid-cols-2">
+        <fieldset disabled={frozen} className="card card-pad grid max-w-3xl gap-4 sm:grid-cols-2">
           <Input label="Contact name *" value={biz.name} onChange={(e) => setBiz({ ...biz, name: e.target.value })} />
           <FormatInput type="phone" label="Mobile *" value={biz.phone} onChange={(phone) => setBiz({ ...biz, phone })} />
           <Input label="Business name *" value={biz.businessName} onChange={(e) => setBiz({ ...biz, businessName: e.target.value })} />
@@ -464,18 +477,19 @@ export function VendorProfile() {
           <FormatInput type="gstin" label="GSTIN (optional)" value={biz.gstin} onChange={(gstin) => setBiz({ ...biz, gstin })} />
           <FormatInput type="pan" label="PAN *" value={biz.pan} onChange={(pan) => setBiz({ ...biz, pan })} />
           <AddressFields value={biz.address} onChange={(address) => setBiz((b) => ({ ...b, address }))} />
-          {!locked && <div className="sm:col-span-2"><Button onClick={saveBiz}>Save</Button></div>}
+          {!frozen && <div className="sm:col-span-2"><Button onClick={saveBiz}>Save</Button></div>}
         </fieldset>
       )}
       {tab === 'bank' && (
-        <fieldset disabled={locked} className="card card-pad grid max-w-3xl gap-4 sm:grid-cols-2">
+        <fieldset disabled={frozen} className="card card-pad grid max-w-3xl gap-4 sm:grid-cols-2">
           <Input label="Account holder *" value={bank.accountHolder || ''} onChange={(e) => setBank({ ...bank, accountHolder: e.target.value })} />
           <FormatInput type="accountNumber" label="Account number *" value={bank.accountNumber} onChange={(accountNumber) => setBank({ ...bank, accountNumber })} />
           <FormatInput type="ifsc" label="IFSC *" value={bank.ifsc} onChange={(ifsc) => setBank({ ...bank, ifsc })} />
           <Input label="Bank name *" value={bank.bankName || ''} onChange={(e) => setBank({ ...bank, bankName: e.target.value })} />
           <FormatInput type="upiId" label="UPI ID (optional)" value={bank.upiId} onChange={(upiId) => setBank({ ...bank, upiId })} />
-          <BankQrField qrUrl={bank.qrUrl || ''} onChange={(qrUrl) => setBank({ ...bank, qrUrl })} disabled={locked} />
-          {!locked && <div className="sm:col-span-2"><Button onClick={saveBank}>Save bank details</Button></div>}
+          <BankQrField qrUrl={bank.qrUrl || ''} onChange={(qrUrl) => setBank({ ...bank, qrUrl })} disabled={frozen} />
+          {approved && <div className="sm:col-span-2"><Input label="Current password *" type="password" autoComplete="current-password" value={bankPw} onChange={(e) => setBankPw(e.target.value)} hint="Needed to change bank details" /></div>}
+          {!frozen && <div className="sm:col-span-2"><Button onClick={saveBank}>Save bank details</Button></div>}
         </fieldset>
       )}
       {tab === 'docs' && <DocumentUploads documents={vendor.documents} locked={locked} onUploaded={() => refresh('vendor')} />}

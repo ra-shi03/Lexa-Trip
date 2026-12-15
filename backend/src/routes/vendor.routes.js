@@ -4,7 +4,7 @@ import { pushHandlers } from '../services/push.service.js';
 import { validateObjectIdParams } from '../middlewares/security.js';
 import * as v from '../controllers/vendor/vendor.controller.js';
 import { propertyManager } from '../controllers/shared/propertyManager.js';
-import { requireVendor, requireApprovedVendor, requireEditableProfile, requireDocumentSlot } from '../middlewares/auth.js';
+import { requireVendor, requireApprovedVendor, requireDocumentSlot } from '../middlewares/auth.js';
 import { imageUpload, documentUpload } from '../middlewares/upload.js';
 import * as places from '../controllers/vendor/places.controller.js';
 import { uploadLimiter, placesLimiter } from '../middlewares/security.js';
@@ -16,8 +16,9 @@ const pm = propertyManager('vendor');
 r.use(requireVendor);
 
 // Account — the only routes open before approval, so the vendor can complete onboarding
-r.put('/profile', requireEditableProfile, v.updateProfile);
-r.put('/bank', requireEditableProfile, v.updateBank);
+// an approved vendor may edit business and bank details (the admin is told); documents stay locked (see updateProfile)
+r.put('/profile', v.updateProfile);
+r.put('/bank', v.updateBank);
 // checked before the upload, so a refused request never stores anything
 r.post('/documents', requireDocumentSlot, uploadLimiter, documentUpload.single('file'), v.uploadDocument);
 r.get('/documents/:docId/file', v.documentFile);

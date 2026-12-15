@@ -48,6 +48,8 @@ const vendorSchema = new mongoose.Schema(
     },
     commissionRate: { type: Number, min: 0, max: 100 }, // vendor-specific override, % of booking base
     lastLoginAt: Date,
+    /** What an approved vendor changed in their profile: when, which section, which fields (never the values) */
+    profileChanges: { type: [{ at: Date, section: String, fields: [String], _id: false }], select: false },
   },
   { timestamps: true },
 );
