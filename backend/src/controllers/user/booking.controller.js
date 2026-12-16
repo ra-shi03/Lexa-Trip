@@ -65,6 +65,8 @@ export const schemas = {
     // the e-ticket and invoice are emailed, so a flight needs one
     primaryGuest: guest.extend({ email: z.string().trim().email('Enter your email address: your e-ticket and invoice are sent there') }),
     couponCode: z.string().optional(),
+    // seats, meals and baggage: which passenger (by position), and ids from /public/flights/extras
+    extras: z.array(z.object({ passenger: z.number().int().min(0).max(8), group: z.string().max(40), option: z.string().max(200) })).max(120).optional(),
     gst: z.object({
       number: z.string().trim().regex(/^[0-9A-Z]{15}$/, 'Enter a valid 15-character GSTIN'),
       name: z.string().trim().min(2).max(100),

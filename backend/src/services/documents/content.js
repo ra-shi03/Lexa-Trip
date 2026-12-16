@@ -259,6 +259,10 @@ function tripGrid(b) {
   ];
 }
 
+const EXTRA = { seat: 'Seat', meal: 'Meal', baggage: 'Extra baggage' };
+const extraLines = (b) => (b.passengers || []).filter((p) => p.extras?.length)
+  .map((p) => `${p.fullName}: ${p.extras.map((x) => `${EXTRA[x.kind]} ${x.name} (${x.route})`).join('; ')}.`);
+
 function tripTicket(b, { brand, common }) {
   const flight = b.type === 'flight';
   const cancelled = b.status === 'cancelled';
@@ -287,6 +291,7 @@ function tripTicket(b, { brand, common }) {
     },
     inclusions: [
       people.length > 3 ? `Travellers: ${people.join(', ')}.` : null,
+      ...extraLines(b),
       'Carry a valid government photo ID matching the traveller name.',
       flight ? 'Reach the airport at least 2 hours before departure (3 hours for international flights).' : 'Reach the boarding point 15 minutes before departure and show this ticket.',
       refundable === false ? 'Non-refundable fare.' : null,
@@ -314,7 +319,8 @@ function tripInvoice(b, { brand, company, common, cancelledRows }) {
     room: [tripCarrier(b), b.pnr && `PNR ${b.pnr}`].filter(Boolean).join(' - '),
     stayGrid: tripGrid(b),
     charges: [
-      ['Fare', money(p.baseAmount ?? 0)],
+      ['Fare', money((p.baseAmount ?? 0) - (p.extrasAmount || 0))],
+      p.extrasAmount ? ['Seats, meals and baggage', money(p.extrasAmount)] : null,
       p.discount ? [`Discount${p.couponCode ? ` (${p.couponCode})` : ''}`, money(-p.discount)] : null,
       ['GST', money(p.taxes || 0)],
       p.fees ? ['Convenience fee', money(p.fees)] : null,

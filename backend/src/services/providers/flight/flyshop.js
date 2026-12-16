@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
 import { env } from '../../../config/env.js';
 import { ApiError } from '../../../utils/ApiError.js';
 import { round2 } from '../../../utils/helpers.js';
@@ -12,8 +13,9 @@ import { call, walletAuth, SupplierError } from '../hotel/flyshop.js';
  * Its keys are thousands of characters and short-lived, so a flight id only names the flight and the keys are asked
  * again when needed. Times come as the airport's local clock; they are read as India time.
  * A round trip is one FlyShop booking: both flights come from one search, are repriced and held together, and get
- * one reference (each airline gives its own PNR). Seats and paid meals/baggage (Air_GetSeatMap, Air_GetSSR) are
- * not offered: the project sells the fare with its included baggage.
+ * one reference (each airline gives its own PNR).
+ * Extra baggage and meals (Air_GetSSR) and seats (Air_GetSeatMap) are asked after the reprice and sent as
+ * BookingSSRDetails in Air_TempBooking; AddPayment then debits fare + extras.
  */
 
 const SEARCH_MS = 4 * 60000;
@@ -36,7 +38,30 @@ function cached(key, fn, ms) {
   return value;
 }
 
-const airCall = (method, body, opts) => call(`${env.flyshop.airUrl}/${method}`, { Auth_Header: walletAuth(), ...body }, opts);
+/**
+ * Request and response files of each call, for FlyShop's test-case validation: only on its test server and only
+ * when FLYSHOP_LOG_DIR is set. The login is never written; passenger details are, so use test passengers.
+ */
+async function logged(url, body, opts) {
+  const dir = env.flyshop.logDir;
+  const keep = async (res) => {
+    if (!dir || !url.includes('uat.')) return;
+    const name = `${dir}/${new Date().toISOString().replace(/[:.]/g, '-')}-${url.split('/').pop()}`;
+    const save = (kind, data) => fs.writeFile(`${name} ${kind}.txt`, JSON.stringify(data, null, 2));
+    await fs.mkdir(dir, { recursive: true })
+      .then(() => Promise.all([save('Request', { ...body, Auth_Header: undefined }), save('Response', res)]))
+      .catch((e) => console.error('[flyshop] log', e.message));
+  };
+  try {
+    const res = await call(url, body, opts);
+    await keep(res);
+    return res;
+  } catch (e) {
+    await keep({ error: e.detail || e.message });
+    throw e;
+  }
+}
+const airCall = (method, body, opts) => logged(`${env.flyshop.airUrl}/${method}`, { Auth_Header: walletAuth(), ...body }, opts);
 const num = (v) => Number(String(v ?? '').replace(/,/g, '')) || 0;
 const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim();
 const titleCase = (s) => clean(s).toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
@@ -337,6 +362,68 @@ function chargeOf(r) {
   return round2(total);
 }
 
+// ── seats, meals and baggage ──
+const SSR_KIND = { 0: 'baggage', 1: 'meal' }; // SSR_Type; 3 = seat, listed by the seat map instead
+const BOOKABLE_SEAT = 1; // SSR_Status of every seat in FlyShop's booked samples
+const NOTHING = /^(no ?meal|upto 0 ?kgs?)$/i; // the same as choosing nothing
+const route = (x) => `${x.from} → ${x.to}`;
+const ssr = (x, name) => ({ id: name, name, price: round2(num(x.Total_Amount)), paxTypes: x.ApplicablePaxTypes || [PAX.adult, PAX.child], key: x.SSR_Key });
+
+/** Air_GetSSR → one group per flight, direction (and segment, where sold by segment) and kind */
+function ssrGroups(res, flights) {
+  const groups = new Map();
+  for (const x of (res.SSRFlightDetails || []).flatMap((f) => f.SSRDetails || [])) {
+    const kind = SSR_KIND[x.SSR_Type];
+    const name = clean(x.SSR_TypeDesc).replace(/^"+|"+$/g, '');
+    const i = flights.findIndex((f) => f.id === String(x.Flight_ID));
+    if (!kind || !name || i < 0 || !x.SSR_Key || NOTHING.test(name)) continue;
+    const { flight } = flights[i];
+    const back = Boolean(flight.return) && Number(x.Leg_Index) === 1;
+    const leg = back ? flight.return : flight;
+    const seg = x.Segment_Wise ? leg.segments[Number(x.Segment_Id)] : null;
+    const id = `${kind}:${i}:${back ? 1 : 0}:${x.Segment_Wise ? x.Segment_Id : 'all'}`;
+    if (!groups.has(id)) groups.set(id, { id, kind, flight: i, route: route(seg || leg), options: [] });
+    const { options } = groups.get(id);
+    if (!options.some((o) => o.id === name)) options.push(ssr(x, name));
+  }
+  return [...groups.values()].map((g) => ({ ...g, options: g.options.sort((a, b) => a.price - b.price) }));
+}
+
+/** Air_GetSeatMap → one group per flight segment, in travel order */
+function seatGroups(res, flights) {
+  return (res.AirSeatMaps || []).flatMap((map) => {
+    const i = flights.findIndex((f) => f.id === String(map.Flight_Id));
+    if (i < 0) return [];
+    const { flight } = flights[i];
+    const segments = [...flight.segments, ...(flight.return?.segments || [])];
+    return (map.Seat_Segments || []).map((segment, j) => {
+      const rows = (segment.Seat_Row || []).map((row) => {
+        const seats = [];
+        for (const x of row.Seat_Details || []) {
+          const name = clean(x.SSR_TypeName);
+          if (!/^\d+[A-Z]/.test(name)) { // the aisle: FlyShop sends a "SEAT" cell (its samples repeat a number)
+            if (seats.length) seats.at(-1).aisle = true;
+            continue;
+          }
+          if (!x.SSR_Key) continue;
+          const seat = { ...ssr(x, name), available: Number(x.SSR_Status) === BOOKABLE_SEAT };
+          const at = seats.findIndex((s) => s.id === name);
+          if (at < 0) seats.push(seat);
+          else seats[at] = { ...(seats[at].available ? seats[at] : seat), aisle: true };
+        }
+        return seats;
+      }).filter((r) => r.length);
+      return { id: `seat:${i}:${j}`, kind: 'seat', flight: i, route: segments[j] ? route(segments[j]) : route(flight), rows };
+    }).filter((g) => g.rows.some((r) => r.some((s) => s.available)));
+  });
+}
+
+/** Air_GetSeatMap wants passengers; only their number and type matter for the map */
+const standIns = ({ adults = 1, children = 0 }) => [...Array(adults).fill(PAX.adult), ...Array(children).fill(PAX.child)].map((type, i) => ({
+  Pax_Id: i + 1, Pax_type: type, Title: type === PAX.child ? 'Mstr' : 'Mr', First_Name: 'Passenger', Last_Name: String.fromCharCode(65 + i), Gender: 0,
+  Age: null, DOB: null, Passport_Number: null, Passport_Issuing_Country: null, Passport_Expiry: null, Nationality: null, FrequentFlyerDetails: null,
+}));
+
 export const flyshop = {
   name: 'flyshop',
   get sandbox() { return env.flyshop.airUrl.includes('uat.'); },
@@ -411,12 +498,29 @@ export const flyshop = {
         allowed: priced.every((x) => x.out.Flight.GST_Entry_Allowed !== false),
         mandatory: priced.some((x) => x.out.Flight.Fares[0].GSTMandatory === true),
       },
-      hold: { s, fks: priced.map((x) => x.out.Flight.Flight_Key), day: key.d, lastDay: key.r || key.d, mobile },
+      hold: { s, fks: priced.map((x) => x.out.Flight.Flight_Key), ids: legs.map((l) => l.raw.Flight_Id), day: key.d, lastDay: key.r || key.d, mobile },
     };
   },
 
+  /**
+   * What can be added to a quoted fare: groups of baggage, meals (`options`) and seat maps (`rows`). `key` is
+   * FlyShop's and is never sent to a client. A list the airline does not sell is simply missing.
+   */
+  async extras(quote, pax) {
+    const { s, fks, ids } = quote.hold;
+    const flights = [quote.flight, quote.ret?.flight].filter(Boolean).map((flight, i) => ({ flight, id: ids[i] }));
+    const ask = (method, body) => cached(`${method}|${fks.join('|')}|${pax.adults}|${pax.children}`, () => airCall(method, body, { timeout: 60000 }), QUOTE_MS);
+    const answers = await Promise.allSettled([
+      ask('Air_GetSSR', { Search_Key: s, AirSSRRequestDetails: fks.map((fk) => ({ Flight_Key: fk })) }),
+      ask('Air_GetSeatMap', { Search_Key: s, Flight_Keys: fks, PAX_Details: standIns(pax) }),
+    ]);
+    answers.filter((a) => a.status === 'rejected').forEach((a) => console.error('[flyshop] extras', a.reason.detail || a.reason.message));
+    const [ssrs, seats] = answers.map((a) => (a.status === 'fulfilled' ? a.value : {}));
+    return [...ssrGroups(ssrs, flights), ...seatGroups(seats, flights)];
+  },
+
   /** Air_TempBooking: holds the fare (both flights of a round trip) and takes no money. Returns FlyShop's reference. */
-  async hold({ quote, reference, passengers, contact, gst, agencyMobile }) {
+  async hold({ quote, reference, passengers, contact, gst, agencyMobile, extras = [] }) {
     const required = quote.required;
     const body = {
       Customer_Mobile: agencyMobile || quote.hold.mobile,
@@ -429,7 +533,10 @@ export const flyshop = {
       GST_HolderName: gst?.name || '',
       GST_Address: gst?.address || '',
       GST_Email: gst?.email || '',
-      BookingFlightDetails: quote.hold.fks.map((fk) => ({ Search_Key: quote.hold.s, Flight_Key: fk, BookingSSRDetails: [] })),
+      BookingFlightDetails: quote.hold.fks.map((fk, i) => ({
+        Search_Key: quote.hold.s, Flight_Key: fk,
+        BookingSSRDetails: extras.filter((x) => x.flight === i).map((x) => ({ Pax_Id: x.pax + 1, SSR_Key: x.key })),
+      })),
       CostCenterId: 0, ProjectId: 0, BookingRemark: reference, CorporateStatus: 0, CorporatePaymentMode: 0,
       MissedSavingReason: null, CorpTripType: null, CorpTripSubType: null, TripRequestId: null, BookingAlertIds: null,
     };
@@ -453,7 +560,7 @@ export const flyshop = {
       await save({ stage: 'paying', refNo });
       let paid;
       try {
-        paid = await call(`${env.flyshop.tradeUrl}/AddPayment`, { Auth_Header: walletAuth(), ClientRefNo: reference, RefNo: refNo, TransactionType: 0, ProductId: WALLET_PRODUCT });
+        paid = await logged(`${env.flyshop.tradeUrl}/AddPayment`, { Auth_Header: walletAuth(), ClientRefNo: reference, RefNo: refNo, TransactionType: 0, ProductId: WALLET_PRODUCT });
       } catch (e) {
         if (e.answered) await save({ stage: 'held' }); // refused: nothing was taken
         throw e;

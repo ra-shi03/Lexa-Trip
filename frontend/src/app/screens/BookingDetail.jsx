@@ -103,7 +103,7 @@ export default function BookingDetail() {
                   </>
                 )}
                 {b.trip.boardingPoint && <p className="text-sm"><b>Boarding:</b> {b.trip.boardingPoint} · <b>Drop:</b> {b.trip.droppingPoint}</p>}
-                <div><p className="mb-2 text-sm font-bold">Passengers</p><ul className="divide-y divide-line rounded-brand border border-line text-sm">{b.passengers?.map((p, i) => <li key={i} className="flex justify-between px-3 py-2"><span>{p.fullName} {p.age ? `· ${p.age}y` : ''} {p.gender ? `· ${p.gender}` : ''}</span>{p.seatNo && <Badge tone="primary">Seat {p.seatNo}</Badge>}</li>)}</ul></div>
+                <div><p className="mb-2 text-sm font-bold">Passengers</p><ul className="divide-y divide-line rounded-brand border border-line text-sm">{b.passengers?.map((p, i) => <li key={i} className="flex justify-between gap-3 px-3 py-2"><span>{p.fullName} {p.age ? `· ${p.age}y` : ''} {p.gender ? `· ${p.gender}` : ''}{p.extras?.map((x, j) => <span key={j} className="block text-xs text-muted">{x.kind === 'seat' ? 'Seat ' : ''}{x.name} · {x.route}</span>)}</span>{p.seatNo && <Badge tone="primary">Seat {p.seatNo}</Badge>}</li>)}</ul></div>
               </>
             )}
             <div className="text-sm"><p className="font-bold">Primary guest</p><p>{b.primaryGuest?.name}</p><p className="flex items-center gap-1.5 text-muted">{b.primaryGuest?.email && <><Mail size={13} />{b.primaryGuest.email} · </>}<Phone size={13} />{b.primaryGuest?.phone}</p></div>

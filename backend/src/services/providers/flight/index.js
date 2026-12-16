@@ -39,6 +39,8 @@ const AIRLINES = [
  * Contract:
  *   search({ from, to, date, adults, children, infants, cabin }) → Flight[]
  *   fareQuote(flightId, fareCode, pax, { returnId, returnCode }) → { flight, fare, ret?: { flight, fare } }
+ *   extras(quote, pax)?                                            → groups of { id, kind: baggage | meal | seat, flight, route,
+ *       options | rows: [{ id, name, price, paxTypes, available?, key? }] }; chosen ones reach hold({ extras })
  *   book({ flightId, fareCode, passengers })                      → { pnr, ticketNo, providerRef }
  *   cancel({ pnr, total, departure })                              → { refundAmount, cancellationCharge, pending? }
  * A round trip is one booking: the onward fare plus the return fare (`ret`). A supplier whose two directions must
@@ -104,6 +106,20 @@ const mock = {
     const ret = one(returnId, returnCode);
     if (ret.flight.from !== out.flight.to || ret.flight.to !== out.flight.from || ret.flight.departure < out.flight.arrival) throw ApiError.badRequest('The return flight must leave after the onward flight lands');
     return { ...out, ret };
+  },
+  async extras({ flight, ret }) {
+    const item = (name, price) => ({ id: name, name, price, paxTypes: [0, 1] });
+    return [flight, ret?.flight].filter(Boolean).flatMap((f, i) => {
+      const route = `${f.from} → ${f.to}`;
+      const rows = Array.from({ length: 8 }, (_, r) => [...'ABCDEF'].map((c) => ({
+        ...item(`${r + 1}${c}`, r < 2 ? 600 : 'CD'.includes(c) ? 150 : 300), available: (r * 7 + c.charCodeAt(0)) % 5 > 0, ...(c === 'C' && { aisle: true }),
+      })));
+      return [
+        { id: `baggage:${i}`, kind: 'baggage', flight: i, route, options: [item('Upto 5 Kgs', 2625), item('Upto 10 Kgs', 5250)] },
+        { id: `meal:${i}`, kind: 'meal', flight: i, route, options: [item('Veg Meal', 400), item('Chicken Sandwich', 500)] },
+        { id: `seat:${i}`, kind: 'seat', flight: i, route, rows },
+      ];
+    });
   },
   async book() {
     return { pnr: crypto.randomBytes(3).toString('hex').toUpperCase(), ticketNo: `098${Date.now().toString().slice(-10)}`, providerRef: crypto.randomUUID() };

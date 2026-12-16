@@ -274,6 +274,39 @@ export async function quoteFlight({ flightId, fareCode, returnId, returnFareCode
   return { q, fare, ret, total: round2(fare.total + (ret?.fare.total || 0)), supplierTotal: round2(q.fare.total + (q.ret?.fare.total || 0)) };
 }
 
+const optionsOf = (g) => g.options || g.rows.flat();
+
+/** Extras as a client may see them: never the supplier's keys */
+export function publicExtras(groups) {
+  const item = ({ id, name, price, paxTypes, available, aisle }) => ({ id, name, price, paxTypes, available, aisle });
+  return groups.map(({ id, kind, route, options, rows }) => ({ id, kind, route, ...(options ? { options: options.map(item) } : { rows: rows.map((r) => r.map(item)) }) }));
+}
+
+/** What the supplier sells with this quote; none when it sells no extras */
+export async function flightExtrasFor(quoted, pax) {
+  const provider = flightProvider();
+  return provider.extras ? provider.extras(quoted, pax) : [];
+}
+
+/**
+ * The passengers' chosen extras against what the supplier sells now: names and prices are the supplier's, never
+ * the client's. One of each per passenger and journey, none for infants, one passenger per seat.
+ */
+export function pickExtras(groups, chosen, passengers) {
+  const taken = new Set();
+  return chosen.map(({ passenger, group: groupId, option: optionId }) => {
+    const group = groups.find((g) => g.id === groupId);
+    const option = group && optionsOf(group).find((o) => o.id === optionId);
+    const type = passengers[passenger]?.type;
+    if (!option || option.available === false) throw ApiError.conflict('A seat, meal or baggage you chose is no longer available. Please choose again.');
+    if (!type || type === 'infant' || !option.paxTypes.includes(type === 'child' ? 1 : 0)) throw ApiError.badRequest(`${option.name} can't be added for this passenger`);
+    const once = [`p|${passenger}|${groupId}`, ...(group.kind === 'seat' ? [`s|${groupId}|${optionId}`] : [])];
+    if (once.some((k) => taken.has(k))) throw ApiError.badRequest('Choose one of each per passenger, and a different seat for everyone');
+    once.forEach((k) => taken.add(k));
+    return { pax: passenger, flight: group.flight, kind: group.kind, route: group.route, name: option.name, price: option.price, key: option.key };
+  });
+}
+
 export async function createFlightBooking({ user, input, source = 'web' }) {
   const provider = flightProvider();
   const pax = {
@@ -294,11 +327,23 @@ export async function createFlightBooking({ user, input, source = 'web' }) {
   }
   const quoted = priced.q;
   const bookingCode = randomCode(`${CODE_PREFIX.flight}-`);
+  let extras = [];
+  if (input.extras?.length) {
+    const groups = await flightExtrasFor(quoted, pax);
+    extras = pickExtras(groups, input.extras, input.passengers);
+  }
+  const extrasTotal = round2(extras.reduce((sum, x) => sum + x.price, 0));
+  // extras are sold at the supplier's price: no markup, no coupon
+  const passengers = input.passengers.map((p, i) => {
+    const own = extras.filter((x) => x.pax === i).map(({ kind, route, name, price }) => ({ kind, route, name, price }));
+    const seatNo = own.filter((x) => x.kind === 'seat').map((x) => x.name).join(', ');
+    return { ...p, ...(own.length && { extras: own }), ...(seatNo && { seatNo }) };
+  });
   let providerRef;
   if (provider.hold) {
     try {
       ({ refNo: providerRef } = await provider.hold({
-        quote: quoted, reference: bookingCode, passengers: input.passengers, gst: input.gst,
+        quote: quoted, reference: bookingCode, passengers: input.passengers, gst: input.gst, extras,
         // the supplier asks for an email; when the guest gives none, its copy comes to the company
         contact: { ...input.primaryGuest, email: input.primaryGuest.email || company?.email || brand?.supportEmail || '' },
         agencyMobile,
@@ -316,7 +361,7 @@ export async function createFlightBooking({ user, input, source = 'web' }) {
   const settings = await getSettings();
   let discount = 0;
   if (input.couponCode) discount = (await validateCoupon(input.couponCode, { service: 'flight', amount: total, userId: user._id })).discount;
-  const taxable = round2(total - discount);
+  const taxable = round2(total + extrasTotal - discount);
   const taxes = round2((taxable * (settings.tax.flightRate || 0)) / 100);
   const fees = round2(settings.booking.convenienceFee || 0);
   // a round trip is one booking: `trip` is the onward flight, `trip.return` the way back (its own fare when it is a
@@ -336,11 +381,11 @@ export async function createFlightBooking({ user, input, source = 'web' }) {
       ...(back && { return: back, roundTrip: true }),
       gst: input.gst && { number: input.gst.number, name: input.gst.name },
     },
-    passengers: input.passengers,
+    passengers,
     primaryGuest: input.primaryGuest,
-    pricing: { currency: 'INR', baseAmount: total, discount, couponCode: discount ? input.couponCode.toUpperCase() : undefined, taxes, fees, totalAmount: round2(taxable + taxes + fees) },
+    pricing: { currency: 'INR', baseAmount: round2(total + extrasTotal), ...(extrasTotal && { extrasAmount: extrasTotal }), discount, couponCode: discount ? input.couponCode.toUpperCase() : undefined, taxes, fees, totalAmount: round2(taxable + taxes + fees) },
     commission: apiEarning(rule.value, markup, discount),
-    supplierCost: supplierTotal,
+    supplierCost: round2(supplierTotal + extrasTotal),
     status: 'pending_payment',
     holdExpiresAt: await holdUntil(),
     statusHistory: [{ status: 'pending_payment', by: 'user' }],

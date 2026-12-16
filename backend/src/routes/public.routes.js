@@ -53,6 +53,7 @@ r.get('/bus/trips/:tripId/seats', requireFeature('buses'), travel.busSeats);
 r.get('/flights/airports', requireFeature('flights'), pub.airports);
 r.get('/flights/search', requireFeature('flights'), travel.flightSearch);
 r.get('/flights/quote', requireFeature('flights'), travel.flightQuote);
+r.get('/flights/extras', requireFeature('flights'), travel.flightExtras);
 
 // Lexa AI
 r.get('/ai/status', ai.status);

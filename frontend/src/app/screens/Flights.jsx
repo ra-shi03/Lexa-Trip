@@ -6,6 +6,7 @@ import { FlightSearchForm } from '@/components/search/SearchForms';
 import { PaymentStep } from '@/components/travel/PaymentStep';
 import { GenderPicker } from '@/components/travel/GenderPicker';
 import { TitlePicker } from '@/components/travel/TitlePicker';
+import { FlightExtras, extrasTotal, extrasPayload } from '@/components/travel/FlightExtras';
 import { Button, Skeleton, EmptyState, ErrorState, Badge, Input, Stepper, Alert, Tabs } from '@/components/ui';
 import { useApi } from '@/hooks/useApi';
 import { api } from '@/lib/api';
@@ -108,9 +109,9 @@ export function FlightsPage() {
   const tabs = [
     { value: 'outbound', label: `${q.from} → ${q.to}` },
     { value: 'inbound', label: `${q.to} → ${q.from}` },
-    ...(data?.combos?.length ? [{ value: 'combos', label: `Round-trip fares from ${money(Math.min(...data.combos.map((c) => c.fares[0].total)))}` }] : []),
+    ...(data?.combos?.length ? [{ value: 'combos', label: `Special round-trip fares from ${money(Math.min(...data.combos.map((c) => c.fares[0].total)))}` }] : []),
   ];
-  const heading = tab === 'combos' ? `Round-trip fares ${q.from} – ${q.to} and back` : tab === 'outbound' ? `Flights ${q.from} → ${q.to}` : `Flights ${q.to} → ${q.from}`;
+  const heading = tab === 'combos' ? `Special round-trip fares ${q.from} – ${q.to} and back` : tab === 'outbound' ? `Flights ${q.from} → ${q.to}` : `Flights ${q.to} → ${q.from}`;
   const when = tab === 'combos' ? `${dateFull(q.date)} – ${dateFull(q.returnDate)}` : dateFull(tab === 'outbound' ? q.date : q.returnDate);
 
   return (
@@ -185,6 +186,7 @@ export function FlightBookPage() {
   const counts = { adult: Number(sp.get('adults') || 1), child: Number(sp.get('children') || 0), infant: Number(sp.get('infants') || 0) };
   const initialPax = Object.entries(counts).flatMap(([type, n]) => Array.from({ length: n }, () => ({ type, fullName: '', title: '', gender: '', dob: '', passportNumber: '', passportExpiry: '', nationality: 'India' })));
   const [pax, setPax] = useState(initialPax);
+  const [chosen, setChosen] = useState({}); // paid seats, meals and baggage
   const [contact, setContact] = useState({ name: user?.name || '', email: user?.email || '', phone: user?.phone || '' });
   const [useGst, setUseGst] = useState(false);
   const [gst, setGst] = useState({ number: '', name: '', address: '', email: '' });
@@ -200,6 +202,8 @@ export function FlightBookPage() {
   const retFare = quote.data?.ret?.fare || cached.r?.fare;
   const shownTotal = cached.fare.total + (cached.r?.fare.total || 0);
   const total = quote.data?.total ?? shownTotal;
+  const added = extrasTotal(chosen);
+  const query = { flightId, fareCode: sp.get('fareCode'), returnId, returnFareCode, adults: counts.adult, children: counts.child, infants: counts.infant };
   const need = quote.data?.required || { adult: {}, child: { dob: true }, infant: { dob: true } };
   const gstRule = quote.data?.gst || { allowed: false, mandatory: false };
   const set = (i, patch) => setPax(pax.map((x, j) => (j === i ? { ...x, ...patch } : x)));
@@ -213,7 +217,7 @@ export function FlightBookPage() {
     if ((useGst || gstRule.mandatory) && !/^[0-9A-Z]{15}$/.test(gst.number)) return toast.error('Enter a valid 15-character GSTIN');
     setBusy(true);
     try {
-      const { data } = await api.post('/me/bookings/flight', { flightId, fareCode: sp.get('fareCode'), returnId, returnFareCode, passengers: pax.map(clean), primaryGuest: contact, gst: useGst || gstRule.mandatory ? gst : undefined });
+      const { data } = await api.post('/me/bookings/flight', { flightId, fareCode: sp.get('fareCode'), returnId, returnFareCode, passengers: pax.map(clean), extras: extrasPayload(chosen), primaryGuest: contact, gst: useGst || gstRule.mandatory ? gst : undefined });
       setBooking(data);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) { toast.error(e); } finally { setBusy(false); }
@@ -227,8 +231,8 @@ export function FlightBookPage() {
         {back && <><div className="divider" /><LegSummary leg={back} label="Return" fare={retFare} /></>}
         <div className="divider" />
         <div className="flex items-center justify-between gap-4">
-          <p className="text-[11px] text-muted">{quote.loading ? 'Checking the latest fare…' : `Total for all passengers${back ? ', both ways' : ''}`}</p>
-          {quote.loading ? <Skeleton className="h-6 w-24" /> : <p className="text-xl font-extrabold">{money(total)}</p>}
+          <p className="text-[11px] text-muted">{quote.loading ? 'Checking the latest fare…' : `Total for all passengers${back ? ', both ways' : ''}${added ? `, with ${money(added)} of extras` : ''}`}</p>
+          {quote.loading ? <Skeleton className="h-6 w-24" /> : <p className="text-xl font-extrabold">{money(total + added)}</p>}
         </div>
       </div>
       {quote.data?.changed || (quote.data && Math.round(total) !== Math.round(shownTotal)) ? <Alert tone="warning" className="mb-4">The airline changed this fare to {money(total)}. Continue only if the new price is fine.</Alert> : null}
@@ -255,6 +259,7 @@ export function FlightBookPage() {
               </div>
             </div>
           ))}
+          {quote.data && <FlightExtras params={query} passengers={pax} chosen={chosen} onChange={setChosen} />}
           <div className="card card-pad grid gap-3 sm:grid-cols-3">
             <Input label="Contact name" value={contact.name} onChange={(e) => setContact({ ...contact, name: e.target.value })} />
             <Input label="Email (e-ticket and invoice are sent here)" type="email" value={contact.email} onChange={(e) => setContact({ ...contact, email: e.target.value })} />

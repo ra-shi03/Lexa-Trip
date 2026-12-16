@@ -17,6 +17,8 @@ const passengerSchema = new mongoose.Schema(
     passportNumber: String,
     passportExpiry: String,
     nationality: String,
+    // flights: paid seat, meal and baggage of this passenger
+    extras: { type: [{ _id: false, kind: String, route: String, name: String, price: Number }], default: undefined },
   },
   { _id: false },
 );
@@ -63,6 +65,7 @@ const bookingSchema = new mongoose.Schema(
       dealTitle: String,
       extraGuestAmount: Number,
       mealPlanAmount: Number,
+      extrasAmount: Number, // flight seats, meals and baggage, already inside baseAmount
       discount: Number,
       couponCode: String,
       offerType: { type: String, enum: ['deal', 'coupon', 'none'] },
