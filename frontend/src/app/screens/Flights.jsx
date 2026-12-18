@@ -13,6 +13,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { money, time, duration, dateFull, cx, titleCase, today } from '@/lib/format';
+import { validGstin } from '@/lib/gstin';
 
 const stopsLabel = (leg) => (leg.stops ? leg.stopover || `${leg.stops} stop` : 'Non-stop');
 
@@ -214,7 +215,7 @@ export function FlightBookPage() {
     if (!/^\S+@\S+\.\S+$/.test(contact.email.trim())) return toast.error('Enter your email address: your e-ticket and invoice are sent there');
     if (pax.some((p) => p.fullName.trim().split(/\s+/).length < 2 || !p.title || !p.gender || (p.gender === 'other' && !p.ticketGender))) return toast.error('Choose a title and enter first and last name and gender for every passenger (as on ID)');
     if (pax.some((p) => !p.dob || (need[p.type]?.passport && !p.passportNumber) || (need[p.type]?.passportExpiry && !p.passportExpiry))) return toast.error('Fill the date of birth and passport details asked for each passenger');
-    if ((useGst || gstRule.mandatory) && !/^[0-9A-Z]{15}$/.test(gst.number)) return toast.error('Enter a valid 15-character GSTIN');
+    if ((useGst || gstRule.mandatory) && !validGstin(gst.number)) return toast.error('This GSTIN is not valid. Please check it.');
     setBusy(true);
     try {
       const { data } = await api.post('/me/bookings/flight', { flightId, fareCode: sp.get('fareCode'), returnId, returnFareCode, passengers: pax.map(clean), extras: extrasPayload(chosen), primaryGuest: contact, gst: useGst || gstRule.mandatory ? gst : undefined });

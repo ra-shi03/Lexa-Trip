@@ -6,6 +6,7 @@ import { ApiError } from '../../utils/ApiError.js';
 import { pageMeta } from '../../utils/queryBuilder.js';
 import { withReviewState } from '../../services/review.service.js';
 import { today } from '../../utils/clock.js';
+import { validGstin } from '../../utils/gstin.js';
 
 const guest = z.object({
   title: z.enum(['Mr', 'Mrs', 'Ms']).optional(), // asked only for API hotels that need it
@@ -68,7 +69,7 @@ export const schemas = {
     // seats, meals and baggage: which passenger (by position), and ids from /public/flights/extras
     extras: z.array(z.object({ passenger: z.number().int().min(0).max(8), group: z.string().max(40), option: z.string().max(200) })).max(120).optional(),
     gst: z.object({
-      number: z.string().trim().regex(/^[0-9A-Z]{15}$/, 'Enter a valid 15-character GSTIN'),
+      number: z.string().trim().refine(validGstin, 'This GSTIN is not valid. Please check it.'),
       name: z.string().trim().min(2).max(100),
       address: z.string().trim().min(5).max(200),
       email: z.string().trim().email(),
