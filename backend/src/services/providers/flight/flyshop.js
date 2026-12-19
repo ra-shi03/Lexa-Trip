@@ -61,7 +61,18 @@ async function logged(url, body, opts) {
     throw e;
   }
 }
-const airCall = (method, body, opts) => logged(`${env.flyshop.airUrl}/${method}`, { Auth_Header: walletAuth(), ...body }, opts);
+/** The flight login when one is set, else the login shared with hotels and buses */
+const flightAuth = () => {
+  const { flightUserId: userId, flightPassword: password } = env.flyshop;
+  return walletAuth(userId && password ? { userId, password } : undefined);
+};
+const tradeUrl = () => env.flyshop.flightTradeUrl || env.flyshop.tradeUrl;
+const airCall = (method, body, opts) => logged(`${env.flyshop.airUrl}/${method}`, { Auth_Header: flightAuth(), ...body }, opts);
+/** Read only: the wallet of the flight login (for scripts/checkFlyshopFlight.js) */
+export const flightWallet = () => call(`${tradeUrl()}/GetBalance`, { Auth_Header: flightAuth() });
+
+/** A live ticket is paid from the platform's wallet, so the guest's payment must be real too */
+const takesRealMoney = () => env.payment.provider === 'razorpay' && String(env.payment.razorpayKeyId).startsWith('rzp_live_');
 const num = (v) => Number(String(v ?? '').replace(/,/g, '')) || 0;
 const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim();
 const titleCase = (s) => clean(s).toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
@@ -521,6 +532,7 @@ export const flyshop = {
 
   /** Air_TempBooking: holds the fare (both flights of a round trip) and takes no money. Returns FlyShop's reference. */
   async hold({ quote, reference, passengers, contact, gst, agencyMobile, extras = [] }) {
+    if (!this.sandbox && !takesRealMoney()) throw new SupplierError('live flight ticketing is off while payments are in test mode: save the live Razorpay keys first', true);
     const required = quote.required;
     const body = {
       Customer_Mobile: agencyMobile || quote.hold.mobile,
@@ -560,7 +572,7 @@ export const flyshop = {
       await save({ stage: 'paying', refNo });
       let paid;
       try {
-        paid = await logged(`${env.flyshop.tradeUrl}/AddPayment`, { Auth_Header: walletAuth(), ClientRefNo: reference, RefNo: refNo, TransactionType: 0, ProductId: WALLET_PRODUCT });
+        paid = await logged(`${tradeUrl()}/AddPayment`, { Auth_Header: flightAuth(), ClientRefNo: reference, RefNo: refNo, TransactionType: 0, ProductId: WALLET_PRODUCT });
       } catch (e) {
         if (e.answered) await save({ stage: 'held' }); // refused: nothing was taken
         throw e;

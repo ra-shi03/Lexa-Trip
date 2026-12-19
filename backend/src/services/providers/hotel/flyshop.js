@@ -42,10 +42,11 @@ const requestId = () => `${Date.now()}${Math.floor(Math.random() * 900 + 100)}`;
 const auth = () => ({ IPAddress: env.flyshop.ipAddress, Password: env.flyshop.password, RequestId: requestId(), UserId: env.flyshop.userId });
 
 /** The `Auth_Header` spelling used by the wallet (trade) and bus services */
-export const walletAuth = () => ({ IP_Address: env.flyshop.ipAddress, Password: env.flyshop.password, Request_Id: requestId(), UserId: env.flyshop.userId, IMEI_Number: '' });
+export const walletAuth = (login = env.flyshop) => ({ IP_Address: env.flyshop.ipAddress, Password: login.password, Request_Id: requestId(), UserId: login.userId, IMEI_Number: '' });
 
 export async function call(url, body, { timeout = 45000 } = {}) {
-  if (!env.flyshop.userId || !env.flyshop.password) throw new SupplierError('the FlyShop user id and password are not set', true);
+  const login = body.Auth_Header || body.AuthHeader;
+  if (!login?.UserId || !login?.Password) throw new SupplierError('the FlyShop user id and password are not set', true);
   const method = url.split('/').pop();
   let json;
   try {
