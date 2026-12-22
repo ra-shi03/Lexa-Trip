@@ -41,10 +41,18 @@ export const ENV_GROUPS = [
     text('SITE_URL', 'Website address', { check: webAddress, hint: 'Used in links, emails and the sitemap', current: () => env.siteUrl }),
   ] },
   { title: 'Payment (Razorpay)', fields: [
-    select('PAYMENT_PROVIDER', 'Payment provider', [{ value: 'mock', label: 'Automatic' }, { value: 'razorpay', label: 'Razorpay' }], { hint: 'Automatic uses Razorpay when both keys are set' }),
+    select('PAYMENT_PROVIDER', 'Payment provider', [{ value: 'mock', label: 'Automatic' }, { value: 'razorpay', label: 'Razorpay' }, { value: 'phonepe', label: 'PhonePe' }], { hint: 'Automatic is right for almost everyone. Which gateways guests see is set in Payment gateways' }),
     secret('RAZORPAY_KEY_ID', 'Key ID'),
     secret('RAZORPAY_KEY_SECRET', 'Key secret'),
     secret('RAZORPAY_WEBHOOK_SECRET', 'Webhook secret'),
+  ] },
+  { title: 'Payment (PhonePe)', fields: [
+    secret('PHONEPE_CLIENT_ID', 'Client ID'),
+    secret('PHONEPE_CLIENT_SECRET', 'Client secret'),
+    text('PHONEPE_CLIENT_VERSION', 'Client version', { check: match(/^\d{1,4}$/, 'Digits only, usually 1'), current: () => env.payment.phonepeClientVersion }),
+    select('PHONEPE_ENV', 'Environment', [{ value: 'sandbox', label: 'Sandbox (testing)' }, { value: 'live', label: 'Live (real money)' }], { current: () => env.payment.phonepeEnv }),
+    secret('PHONEPE_WEBHOOK_USERNAME', 'Webhook username', { check: match(/^[\w.-]{4,40}$/, '4 to 40 letters, numbers, . _ -'), hint: 'The same username you set for the webhook on the PhonePe dashboard' }),
+    secret('PHONEPE_WEBHOOK_PASSWORD', 'Webhook password', { check: match(/^[\w.-]{8,40}$/, '8 to 40 letters, numbers, . _ -') }),
   ] },
   { title: 'Email (SMTP)', fields: [
     text('SMTP_HOST', 'Host'),
@@ -79,6 +87,10 @@ export const ENV_GROUPS = [
     text('FIREBASE_WEB_SENDER_ID', 'Messaging sender ID'),
     text('FIREBASE_WEB_APP_ID', 'App ID'),
     text('FIREBASE_WEB_VAPID_KEY', 'Web push (VAPID) key'),
+    text('FIREBASE_WEB_AUTH_DOMAIN', 'Auth domain', { hint: 'e.g. your-project.firebaseapp.com' }),
+    text('FIREBASE_WEB_STORAGE_BUCKET', 'Storage bucket', { hint: 'e.g. your-project.firebasestorage.app' }),
+    text('FIREBASE_WEB_MEASUREMENT_ID', 'Measurement ID', { hint: 'Optional, starts with G-' }),
+    text('FIREBASE_WEB_DATABASE_URL', 'Database URL', { hint: 'Optional', check: match(/^https:\/\/\S+$/, 'Enter a full https:// address') }),
   ] },
   { title: 'Image uploads (Cloudinary)', fields: [
     text('CLOUDINARY_CLOUD_NAME', 'Cloud name'),
@@ -120,10 +132,13 @@ export const ENV_GROUPS = [
   // lower limits are kept high enough that the admin can't lock themselves out
   { title: 'Rate limiting', fields: [
     select('RATE_LIMIT_ENABLED', 'Rate limiting', [{ value: 'true', label: 'On' }, { value: 'false', label: 'Off' }], { current: () => String(env.rateLimit.enabled) }),
+    number('RATE_LIMIT_WINDOW_SEC', 'Window length (seconds)', 10, 3600, { hint: 'Applies after the server restarts', current: () => env.rateLimit.windowSec }),
     number('RATE_LIMIT_GLOBAL', 'All requests per window', 100, 100000, { current: () => env.rateLimit.global }),
     number('RATE_LIMIT_WRITE', 'Changes per window', 30, 100000, { current: () => env.rateLimit.write }),
     number('RATE_LIMIT_LOGIN_MAX', 'Failed logins allowed', 3, 1000, { current: () => env.rateLimit.loginMax }),
+    number('RATE_LIMIT_LOGIN_WINDOW_MIN', 'Failed-login window (minutes)', 1, 1440, { hint: 'Applies after the server restarts', current: () => env.rateLimit.loginWindowMin }),
     number('RATE_LIMIT_OTP_MAX', 'OTP requests per phone', 3, 1000, { current: () => env.rateLimit.otpMax }),
+    number('RATE_LIMIT_OTP_WINDOW_MIN', 'OTP window (minutes)', 1, 1440, { hint: 'Applies after the server restarts', current: () => env.rateLimit.otpWindowMin }),
     number('RATE_LIMIT_OTP_IP_MAX', 'OTP requests per hour per network', 5, 10000, { current: () => env.rateLimit.otpIpMax }),
     number('RATE_LIMIT_UPLOAD_MAX', 'Uploads per 10 minutes', 10, 10000, { current: () => env.rateLimit.uploadMax }),
     number('RATE_LIMIT_AI_MAX', 'AI questions per window', 5, 10000, { current: () => env.rateLimit.aiMax }),
@@ -132,24 +147,28 @@ export const ENV_GROUPS = [
 
 const FIELDS = new Map(ENV_GROUPS.flatMap((g) => g.fields).map((f) => [f.key, f]));
 
-// ── encryption: the key comes from JWT_SECRET, which never leaves .env ──
-const cipherKey = () => Buffer.from(crypto.hkdfSync('sha256', env.jwtSecret, 'lexatrip', 'env-settings', 32));
+// ── encryption: the key is ENV_ENCRYPTION_KEY from .env (never stored in the database) ──
+// Values saved before that key existed were encrypted with a key made from JWT_SECRET; they are still read, and
+// rewritten with the new key the next time they are saved.
+const derive = (secret) => Buffer.from(crypto.hkdfSync('sha256', secret, 'lexatrip', 'env-settings', 32));
+const cipherKeys = () => [env.encryptionKey, env.jwtSecret].filter(Boolean).map(derive);
 function encrypt(plain) {
   const iv = crypto.randomBytes(12);
-  const c = crypto.createCipheriv('aes-256-gcm', cipherKey(), iv);
+  const c = crypto.createCipheriv('aes-256-gcm', cipherKeys()[0], iv);
   const body = Buffer.concat([c.update(plain, 'utf8'), c.final()]);
   return [iv, c.getAuthTag(), body].map((b) => b.toString('base64')).join('.');
 }
-/** null when it can't be read (JWT_SECRET changed): the .env value is used then */
+/** null when it can't be read with any key: the .env value is used then */
 function decrypt(stored) {
-  try {
-    const [iv, tag, body] = stored.split('.').map((x) => Buffer.from(x, 'base64'));
-    const d = crypto.createDecipheriv('aes-256-gcm', cipherKey(), iv);
-    d.setAuthTag(tag);
-    return Buffer.concat([d.update(body), d.final()]).toString('utf8');
-  } catch {
-    return null;
+  const [iv, tag, body] = String(stored).split('.').map((x) => Buffer.from(x, 'base64'));
+  for (const key of cipherKeys()) {
+    try {
+      const d = crypto.createDecipheriv('aes-256-gcm', key, iv);
+      d.setAuthTag(tag);
+      return Buffer.concat([d.update(body), d.final()]).toString('utf8');
+    } catch { /* try the next key */ }
   }
+  return null;
 }
 
 let applied = '{}';

@@ -72,7 +72,7 @@ const airCall = (method, body, opts) => logged(`${env.flyshop.airUrl}/${method}`
 export const flightWallet = () => call(`${tradeUrl()}/GetBalance`, { Auth_Header: flightAuth() });
 
 /** A live ticket is paid from the platform's wallet, so the guest's payment must be real too */
-const takesRealMoney = () => env.payment.provider === 'razorpay' && String(env.payment.razorpayKeyId).startsWith('rzp_live_');
+const takesRealMoney = () => (env.payment.provider === 'razorpay' && String(env.payment.razorpayKeyId).startsWith('rzp_live_')) || (env.payment.provider === 'phonepe' && env.payment.phonepeEnv === 'live');
 const num = (v) => Number(String(v ?? '').replace(/,/g, '')) || 0;
 const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim();
 const titleCase = (s) => clean(s).toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());

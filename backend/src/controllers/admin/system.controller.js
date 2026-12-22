@@ -18,6 +18,7 @@ import { flightProvider } from '../../services/providers/flight/index.js';
 import { hotelProvider } from '../../services/providers/hotel/index.js';
 import { cleanCompany, cleanSupport } from '../../services/company.service.js';
 import { removePrivateFile } from '../../services/privateStorage.service.js';
+import { availableFrom, gatewayByName, REAL_GATEWAYS } from '../../services/payment/gateway.js';
 import { audit } from '../../services/audit.service.js';
 import { env } from '../../config/env.js';
 import { describeEnvSettings, saveEnvSettings, resetEnvSetting, onSettingsApplied } from '../../services/envSettings.service.js';
@@ -52,7 +53,7 @@ export async function getAllSettings(req, res) {
   }
   // Integration *status* (keys come from .env or Env management and are never returned)
   out.integrationStatus = {
-    payment: { provider: env.payment.provider, configured: env.payment.provider === 'mock' || Boolean(env.payment.razorpayKeyId) },
+    payment: { provider: env.payment.provider, configured: env.payment.provider === 'mock' || Boolean(env.payment.razorpayKeyId || env.payment.phonepeClientId) },
     ai: { configured: await isAiConfigured() },
     sms: { provider: env.otpProvider, configured: env.otpProvider !== 'console' },
     email: { configured: Boolean(env.smtp.host) },
@@ -92,7 +93,9 @@ export async function updateSettings(req, res) {
   }
   // Which AI company and model is paid for is chosen on the AI model page (master only)
   if (section === 'integrations' && req.admin.role !== 'master') {
-    req.body = { ...req.body, ai: (await getSettings({ fresh: true })).integrations.ai };
+    const kept = (await getSettings({ fresh: true })).integrations;
+    // the payment gateway switches are the master admin's (Payment gateways page)
+    req.body = { ...req.body, ai: kept.ai, payment: { ...req.body.payment, gateways: kept.payment?.gateways } };
   }
   // Toggle management → master admin only (maintenance and registration switches affect everyone)
   if (section === 'features' || section === 'booking') {
@@ -367,3 +370,55 @@ export async function aiSave(req, res) {
   ok(res, await aiOverview(), undefined, 'Saved');
 }
 
+
+// ── Developer → Payment gateways (master only) ──
+const GATEWAY_KEYS = {
+  razorpay: ['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET'],
+  phonepe: ['PHONEPE_CLIENT_ID', 'PHONEPE_CLIENT_SECRET', 'PHONEPE_CLIENT_VERSION', 'PHONEPE_ENV', 'PHONEPE_WEBHOOK_USERNAME', 'PHONEPE_WEBHOOK_PASSWORD'],
+};
+
+async function gatewaysOverview() {
+  const [settings, groups] = await Promise.all([getSettings({ fresh: true }), describeEnvSettings()]);
+  const fields = new Map(groups.flatMap((g) => g.fields).map((f) => [f.key, f]));
+  const on = settings.integrations.payment?.gateways || {};
+  const open = availableFrom(settings).map((g) => g.name);
+  return {
+    gateways: REAL_GATEWAYS.map((id) => ({
+      id,
+      label: gatewayByName(id).label,
+      enabled: on[id] === true,
+      configured: gatewayByName(id).configured(),
+      showing: open.includes(id), // switched on AND keys present: guests can pay with it
+      fields: GATEWAY_KEYS[id].map((key) => {
+        const { check, current, ...f } = fields.get(key) || { key };
+        return f;
+      }),
+    })),
+    sandbox: open.includes('mock'),
+    webhooks: {
+      razorpay: `${env.publicUrl}/api/v1/webhooks/razorpay`,
+      phonepe: `${env.publicUrl}/api/v1/webhooks/phonepe`,
+    },
+  };
+}
+
+export async function gatewaysGet(_req, res) {
+  ok(res, await gatewaysOverview());
+}
+
+/** { enabled: { razorpay: bool, phonepe: bool }, values: { KEY: 'new value' } } — empty values are left as they are */
+export async function gatewaysSave(req, res) {
+  const enabled = req.body.enabled || {};
+  const values = Object.fromEntries(Object.entries(req.body.values || {}).filter(([k]) => Object.values(GATEWAY_KEYS).flat().includes(k)));
+  if (Object.values(req.body.values || {}).some((v) => String(v ?? '').trim()) && !Object.keys(values).length) throw ApiError.badRequest('Those values cannot be changed here');
+  if (Object.values(values).some((v) => String(v ?? '').trim())) await saveEnvSettings(values, req.admin._id);
+
+  const current = (await getSettings({ fresh: true })).integrations;
+  const gateways = { ...current.payment?.gateways };
+  for (const id of REAL_GATEWAYS) if (typeof enabled[id] === 'boolean') gateways[id] = enabled[id];
+  // a switch that cannot work is refused, so the guest never meets an empty payment step
+  for (const id of REAL_GATEWAYS) if (gateways[id] && !gatewayByName(id).configured()) throw ApiError.badRequest(`Save the ${gatewayByName(id).label} keys before switching it on`);
+  await updateSettingsSection('integrations', { ...current, payment: { ...current.payment, gateways } }, req.admin._id);
+  audit(req, 'payment.gateways', 'Setting', null, { gateways, keys: Object.keys(values).filter((k) => String(values[k] ?? '').trim()) });
+  ok(res, await gatewaysOverview(), undefined, 'Saved');
+}

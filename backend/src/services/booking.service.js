@@ -612,7 +612,7 @@ export async function cancelBooking(booking, { by, reason, forceFullRefund = fal
     const payment = await Payment.findOne({ booking: booking._id, status: 'success' });
     if (payment) {
       try {
-        const r = await gatewayByName(payment.gateway).refund({ paymentId: payment.gatewayPaymentId, amount: refund.refundAmount });
+        const r = await gatewayByName(payment.gateway).refund({ paymentId: payment.gatewayPaymentId, orderId: payment.gatewayOrderId, amount: refund.refundAmount });
         payment.refunds.push({ amount: refund.refundAmount, gatewayRefundId: r.refundId, status: r.status, at: new Date() });
         payment.status = refund.refundAmount >= payment.amount ? 'refunded' : 'partially_refunded';
         await payment.save();

@@ -44,7 +44,7 @@ export async function processRefund(req, res) {
   }
   const payment = await Payment.findOne({ booking: b._id, status: { $in: ['success', 'partially_refunded'] } });
   if (!payment) throw ApiError.badRequest('No successful payment found for this booking');
-  const r = await gatewayByName(payment.gateway).refund({ paymentId: payment.gatewayPaymentId, amount: b.cancellation.refundAmount });
+  const r = await gatewayByName(payment.gateway).refund({ paymentId: payment.gatewayPaymentId, orderId: payment.gatewayOrderId, amount: b.cancellation.refundAmount });
   payment.refunds.push({ amount: b.cancellation.refundAmount, gatewayRefundId: r.refundId, status: r.status, at: new Date() });
   payment.status = b.cancellation.refundAmount >= payment.amount ? 'refunded' : 'partially_refunded';
   await payment.save();

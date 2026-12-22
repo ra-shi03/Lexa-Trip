@@ -132,6 +132,9 @@ r.put('/ai', masterOnly, sys.aiSave);
 r.post('/ai/models', masterOnly, aiLimiter, sys.aiModels);
 r.post('/ai/test', masterOnly, aiLimiter, sys.aiTest);
 
+r.get('/payment-gateways', masterOnly, sys.gatewaysGet);
+r.put('/payment-gateways', masterOnly, sys.gatewaysSave);
+
 r.get('/env', masterOnly, sys.envList);
 r.put('/env', masterOnly, sys.envSave);
 r.delete('/env/:key', masterOnly, sys.envReset);

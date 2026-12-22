@@ -196,7 +196,7 @@ export const DEFAULT_SETTINGS = {
     ],
   },
   integrations: {
-    payment: { provider: 'mock', enabledMethods: ['card', 'upi', 'netbanking', 'wallet'] },
+    payment: { provider: 'mock', enabledMethods: ['card', 'upi', 'netbanking', 'wallet'], gateways: { razorpay: true, phonepe: false } }, // gateways: which ones guests may pay with (keys: Admin → Developer → Payment gateways)
     sms: { provider: 'console' },
     email: { provider: 'smtp' },
     push: { provider: 'none' },

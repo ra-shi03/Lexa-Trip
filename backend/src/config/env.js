@@ -20,6 +20,8 @@ function build(source) {
   port: Number(source.PORT || 5001),
   mongoUri: source.MONGO_URI || 'mongodb://127.0.0.1:27017/lexatrip',
   jwtSecret,
+  /** Encrypts Env management values; .env only. Empty = the older JWT_SECRET-based key */
+  encryptionKey: process.env.ENV_ENCRYPTION_KEY || '',
   /** Number of proxies in front of Node (Nginx/LB = 1). Needed for correct client IPs in rate limiting. */
   trustProxy: Number(source.TRUST_PROXY ?? 1),
   clusterWorkers: Number(source.CLUSTER_WORKERS || 0), // 0 = single process, -1 = one per CPU
@@ -109,10 +111,19 @@ function build(source) {
       ? source.PAYMENT_PROVIDER
       : (source.RAZORPAY_KEY_ID && source.RAZORPAY_KEY_SECRET)
         ? 'razorpay'
-        : 'mock',
+        : (source.PHONEPE_CLIENT_ID && source.PHONEPE_CLIENT_SECRET)
+          ? 'phonepe'
+          : 'mock',
     razorpayKeyId: source.RAZORPAY_KEY_ID,
     razorpayKeySecret: source.RAZORPAY_KEY_SECRET,
     razorpayWebhookSecret: source.RAZORPAY_WEBHOOK_SECRET,
+    /** PhonePe Payment Gateway (Standard Checkout v2). Which gateways guests see is set in Admin → Developer → Payment gateways */
+    phonepeClientId: source.PHONEPE_CLIENT_ID,
+    phonepeClientSecret: source.PHONEPE_CLIENT_SECRET,
+    phonepeClientVersion: source.PHONEPE_CLIENT_VERSION || '1',
+    phonepeEnv: source.PHONEPE_ENV === 'live' ? 'live' : 'sandbox',
+    phonepeWebhookUser: source.PHONEPE_WEBHOOK_USERNAME,
+    phonepeWebhookPass: source.PHONEPE_WEBHOOK_PASSWORD,
   },
 
   ai: {
@@ -140,6 +151,10 @@ function build(source) {
     messagingSenderId: source.FIREBASE_WEB_SENDER_ID || '',
     appId: source.FIREBASE_WEB_APP_ID || '',
     vapidKey: source.FIREBASE_WEB_VAPID_KEY || '',
+    authDomain: source.FIREBASE_WEB_AUTH_DOMAIN || '',
+    storageBucket: source.FIREBASE_WEB_STORAGE_BUCKET || '',
+    measurementId: source.FIREBASE_WEB_MEASUREMENT_ID || '',
+    databaseURL: source.FIREBASE_WEB_DATABASE_URL || '',
   },
 
   hotelProvider: source.HOTEL_PROVIDER || '', // empty = no hotel API; 'flyshop'; 'mock' = sandbox hotels

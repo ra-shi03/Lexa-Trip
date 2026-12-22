@@ -38,7 +38,7 @@ async function withDealCounts(categories) {
 /** Theme + feature flags + home layout for web and app (drives the dynamic UI) */
 export async function settings(_req, res) {
   // the browser's push config is public by design; sent only when it was filled in on the server side
-  const w = env.firebaseWeb;
+  const w = Object.fromEntries(Object.entries(env.firebaseWeb).filter(([, v]) => v)); // optional parts left out when empty
   ok(res, { ...(await getPublicSettings()), push: w.apiKey && w.appId && w.vapidKey ? w : undefined });
 }
 

@@ -62,6 +62,7 @@ r.post('/bookings/:id/cancel', validate(bk.schemas.cancel), bk.cancel);
 r.post('/payments/order', notInMaintenance, pay.createOrder);
 r.post('/payments/at-property', notInMaintenance, requireFeature('cashPayment'), pay.atProperty);
 r.post('/payments/verify', pay.verify);
+r.post('/payments/confirm', pay.confirm);
 r.post('/payments/mock', pay.mockPay);
 r.get('/payments/status/:bookingId', pay.status);
 

@@ -17,6 +17,7 @@ import { StaticPage, Offers, NotFound } from './screens/Misc';
 // Every screen lives in app/screens (separate from the website's pages/); only API, settings, auth and UI primitives are shared
 const Checkout = lazy(() => import('./screens/Checkout'));
 const BookingDetail = lazy(() => import('./screens/BookingDetail'));
+const PaymentReturn = lazy(() => import('@/pages/user/PaymentReturn'));
 const AiPage = lazy(() => import('./screens/AiPage'));
 const BusSearchPage = lazy(() => import('./screens/Bus').then((m) => ({ default: m.BusSearchPage })));
 const BusSeatsPage = lazy(() => import('./screens/Bus').then((m) => ({ default: m.BusSeatsPage })));
@@ -49,6 +50,7 @@ const router = createBrowserRouter([
       { path: '/stay/:slug', element: <Feature name="hotels" fallback={<PropertyDetailSkeleton />}><PropertyDetail /></Feature> },
       { path: '/checkout', element: <Authed fallback={<CheckoutSkeleton />}><Checkout /></Authed> },
       { path: '/booking/:id', element: <Authed fallback={<BookingSkeleton />}><BookingDetail /></Authed> },
+      { path: '/payment/return', element: <Authed fallback={<ScreenSkeleton />}><PaymentReturn /></Authed> },
       { path: '/bus', element: <Feature name="buses"><BusSearchPage /></Feature> },
       { path: '/bus/:tripId', element: <Feature name="buses" fallback={<SeatMapSkeleton />}><BusSeatsPage /></Feature> },
       { path: '/flights', element: <Feature name="flights"><FlightsPage /></Feature> },

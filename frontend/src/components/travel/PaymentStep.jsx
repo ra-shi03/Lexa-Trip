@@ -36,6 +36,9 @@ export function PaymentStep({ booking, onPaid, onLeave }) {
   const cash = cashOn && !overLimit;
   const [choice, setChoice] = useState('online');
   const atProperty = cash && (!online || choice === 'at_property');
+  const gateways = payment?.gateways || [];
+  const [gatewayId, setGatewayId] = useState('');
+  const chosen = gateways.some((g) => g.id === gatewayId) ? gatewayId : gateways[0]?.id; // the admin's first gateway until the guest picks
   const methods = (payment?.methods || Object.keys(METHODS)).filter((m) => METHODS[m]);
   const [method, setMethod] = useState(methods[0] || 'upi');
   const [order, setOrder] = useState(null);
@@ -51,7 +54,7 @@ export function PaymentStep({ booking, onPaid, onLeave }) {
     if (!online) return;
     setOrderError('');
     setOrder(null);
-    api.post('/me/payments/order', { bookingId: booking._id })
+    api.post('/me/payments/order', { bookingId: booking._id, gateway: chosen })
       .then(({ data }) => setOrder(data))
       .catch((e) => {
         setOrderError(e.message || 'Could not initialize payment order');
@@ -61,7 +64,7 @@ export function PaymentStep({ booking, onPaid, onLeave }) {
 
   useEffect(() => {
     loadOrder();
-  }, [booking._id, booking.pricing?.totalAmount, online]);
+  }, [booking._id, booking.pricing?.totalAmount, online, chosen]);
 
   const holdUntil = order?.holdExpiresAt || booking.holdExpiresAt;
 
@@ -91,6 +94,10 @@ export function PaymentStep({ booking, onPaid, onLeave }) {
         const { data, message } = await api.post('/me/payments/mock', { orderId: order.orderId, outcome, method });
         if (data?.status === 'pending') toast.info(message);
         else done(data);
+      } else if (order.gateway === 'phonepe') {
+        if (!order.redirectUrl) throw new Error('PhonePe could not start. Please try again.');
+        window.location.assign(order.redirectUrl); // PhonePe's page, then back to /payment/return
+        return;
       } else {
         await loadScript('https://checkout.razorpay.com/v1/checkout.js');
         if (!window.Razorpay) throw new Error('Razorpay checkout could not load. Please check your internet connection.');
@@ -159,6 +166,16 @@ export function PaymentStep({ booking, onPaid, onLeave }) {
         </>
       ) : online && (
         <>
+      {gateways.length > 1 && (
+        <div className="grid grid-cols-2 gap-2 rounded-brand bg-surface p-1" role="group" aria-label="Pay with">
+          {gateways.map((g) => (
+            <button key={g.id} type="button" aria-pressed={chosen === g.id} onClick={() => setGatewayId(g.id)} className={cx('h-11 rounded-brand text-sm font-bold transition', chosen === g.id ? 'bg-card text-primary shadow-card' : 'text-muted')}>{g.label}</button>
+          ))}
+        </div>
+      )}
+      {order?.gateway === 'phonepe' ? (
+        <Alert tone="info" title="Pay with PhonePe">You will go to PhonePe to pay by UPI, card or net banking, then come straight back here.</Alert>
+      ) : (
       <div className="grid gap-3 sm:grid-cols-2">
         {methods.map((m) => {
           const [label, Icon, sub] = METHODS[m];
@@ -170,8 +187,9 @@ export function PaymentStep({ booking, onPaid, onLeave }) {
           );
         })}
       </div>
+      )}
       {order?.gateway === 'mock' && (
-        <Alert tone="info" title="Sandbox payments">No real money is charged. Use the buttons below to simulate gateway outcomes. Switch PAYMENT_PROVIDER=razorpay in the backend to go live.</Alert>
+        <Alert tone="info" title="Sandbox payments">No real money is charged. Use the buttons below to simulate gateway outcomes. Save live gateway keys under Admin → Payment gateways to go live.</Alert>
       )}
       {orderError && (
         <Alert tone="danger" title="Could not connect to payment gateway">

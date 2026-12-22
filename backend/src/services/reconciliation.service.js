@@ -114,7 +114,7 @@ async function settleRefund(booking, payment, amount) {
   }
   const left = round2(Math.min(amount, payment.amount) - refunded(payment));
   if (left > 0) {
-    const r = await gw.refund({ paymentId: payment.gatewayPaymentId, amount: left });
+    const r = await gw.refund({ paymentId: payment.gatewayPaymentId, orderId: payment.gatewayOrderId, amount: left });
     payment.refunds.push({ amount: left, gatewayRefundId: r.refundId, status: r.status, at: new Date() });
   }
   payment.status = refunded(payment) >= payment.amount - 0.01 ? 'refunded' : 'partially_refunded';

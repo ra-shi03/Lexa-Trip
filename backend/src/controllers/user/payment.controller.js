@@ -2,7 +2,7 @@ import { getSettings } from '../../services/settings.service.js';
 import crypto from 'node:crypto';
 import Booking from '../../models/Booking.js';
 import { Payment } from '../../models/Finance.js';
-import { gateway, gatewayByName } from '../../services/payment/gateway.js';
+import { availableFrom, gatewayByName } from '../../services/payment/gateway.js';
 import { confirmBooking, failBooking, payAtProperty, enforceSingleOfferOnPending } from '../../services/booking.service.js';
 import { ok } from '../../utils/response.js';
 import { ApiError } from '../../utils/ApiError.js';
@@ -19,25 +19,36 @@ export async function createOrder(req, res) {
 
   booking = await enforceSingleOfferOnPending(booking);
 
-  // Re-use an open order only if gateway and amount still match
-  const gw = gateway();
+  // The guest picks among the gateways the admin switched on; with one on, that one is used
+  const open = availableFrom(await getSettings());
+  if (!open.length) throw ApiError.forbidden('Online payment is not available right now. Please try again later.');
+  const asked = req.body.gateway ? String(req.body.gateway) : '';
+  const gw = asked ? open.find((g) => g.name === asked) : open[0];
+  if (!gw) throw ApiError.badRequest('That payment method is not available right now. Please choose another.');
+
+  // Re-use an open order only if gateway and amount still match (a PhonePe page expires, so an old one is replaced)
   let payment = await Payment.findOne({ booking: booking._id, status: 'created' });
-  if (payment && (payment.gateway !== gw.name || Math.abs(payment.amount - booking.pricing.totalAmount) > 0.01)) {
+  const stale = payment && gw.name === 'phonepe' && Date.now() - new Date(payment.createdAt).getTime() > 10 * 60_000;
+  if (payment && (stale || payment.gateway !== gw.name || Math.abs(payment.amount - booking.pricing.totalAmount) > 0.01)) {
     payment.status = 'failed';
     payment.failureReason = 'Order superseded by updated gateway or amount';
     await payment.save();
     payment = null;
   }
   if (!payment) {
-    const order = await gw.createOrder({ amount: booking.pricing.totalAmount, currency: booking.pricing.currency, receipt: booking.bookingCode, notes: { bookingId: String(booking._id) } });
-    payment = await Payment.create({ booking: booking._id, user: req.user._id, gateway: gw.name, gatewayOrderId: order.orderId, amount: booking.pricing.totalAmount, currency: booking.pricing.currency });
+    const order = await gw.createOrder({
+      amount: booking.pricing.totalAmount, currency: booking.pricing.currency, receipt: booking.bookingCode, notes: { bookingId: String(booking._id) },
+      returnUrl: `${env.siteUrl}/payment/return`, // redirect gateways bring the guest back here
+    });
+    payment = await Payment.create({ booking: booking._id, user: req.user._id, gateway: gw.name, gatewayOrderId: order.orderId, amount: booking.pricing.totalAmount, currency: booking.pricing.currency, ...(order.redirectUrl && { raw: { redirectUrl: order.redirectUrl } }) });
   }
   ok(res, {
     gateway: payment.gateway,
     orderId: payment.gatewayOrderId,
     amount: payment.amount,
     currency: payment.currency,
-    keyId: payment.gateway === 'razorpay' ? env.payment.razorpayKeyId : 'mock',
+    keyId: payment.gateway === 'razorpay' ? env.payment.razorpayKeyId : payment.gateway,
+    ...(payment.gateway === 'phonepe' && { redirectUrl: payment.raw?.redirectUrl }),
     bookingCode: booking.bookingCode,
     holdExpiresAt: booking.holdExpiresAt,
     prefill: booking.primaryGuest,
@@ -60,6 +71,7 @@ export async function verify(req, res) {
   const booking = await Booking.findById(payment.booking);
 
   if (payment.status === 'success') return ok(res, booking, undefined, 'Already confirmed');
+  if (payment.gateway === 'phonepe') throw ApiError.badRequest('Use the confirm step for this payment');
 
   const valid = await gatewayByName(payment.gateway).verifyPayment({ orderId, paymentId, signature });
   if (!valid) {
@@ -73,6 +85,50 @@ export async function verify(req, res) {
   payment.method = method;
   await payment.save();
   ok(res, await confirmBooking(booking), undefined, 'Payment successful');
+}
+
+/** Records what the gateway reports for an order (asked from the gateway, never taken from the browser). Safe to run twice. */
+async function settleFromGateway(payment) {
+  const gw = gatewayByName(payment.gateway);
+  const booking = await Booking.findById(payment.booking);
+  if (payment.status === 'success') return { status: 'paid', booking };
+  const found = await gw.orderStatus(payment.gatewayOrderId);
+  if (found.state === 'paid') {
+    if (Math.abs(found.amount - payment.amount) > 0.01) {
+      payment.status = 'failed';
+      payment.failureReason = 'Amount paid does not match the booking';
+      await payment.save();
+      return { status: 'failed', booking, message: 'The amount paid did not match this booking. Please contact support.' };
+    }
+    payment.set({ status: 'success', gatewayPaymentId: found.paymentId, method: found.method, failureReason: undefined });
+    await payment.save();
+    return { status: 'paid', booking: await confirmBooking(booking) };
+  }
+  if (found.state === 'failed') {
+    // the booking stays held so the guest can try again (a new order is made)
+    payment.status = 'failed';
+    payment.failureReason = found.reason || 'Payment failed';
+    await payment.save();
+    return { status: 'failed', booking, message: 'The payment did not go through. No money was deducted.' };
+  }
+  return { status: 'pending', booking };
+}
+
+/** After the guest returns from a redirect gateway (PhonePe): ask the gateway what happened */
+export async function confirm(req, res) {
+  const payment = await Payment.findOne({ gatewayOrderId: String(req.body.orderId || ''), user: req.user._id });
+  if (!payment || typeof gatewayByName(payment.gateway).orderStatus !== 'function') throw ApiError.notFound('Payment not found');
+  const out = await settleFromGateway(payment);
+  ok(res, out, undefined, out.status === 'paid' ? 'Payment successful' : undefined);
+}
+
+/** PhonePe → server. The body is only a nudge: the real state is asked from PhonePe. */
+export async function phonepeWebhook(req, res) {
+  if (!gatewayByName('phonepe').verifyWebhook(null, req.get('authorization'))) return res.status(401).json({ success: false });
+  const orderId = req.body?.payload?.merchantOrderId || req.body?.payload?.originalMerchantOrderId;
+  const payment = orderId && (await Payment.findOne({ gatewayOrderId: String(orderId), gateway: 'phonepe' }));
+  if (payment && payment.status !== 'success') await settleFromGateway(payment).catch((e) => console.error('[phonepe webhook]', e.message));
+  res.json({ success: true });
 }
 
 /** Sandbox checkout (PAYMENT_PROVIDER=mock): simulates success / failure / pending */

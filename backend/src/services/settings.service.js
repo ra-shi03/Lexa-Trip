@@ -1,6 +1,7 @@
 import Setting from '../models/Setting.js';
 import { DEFAULT_SETTINGS } from '../constants/defaultSettings.js';
 import { publish, onLive } from './live.service.js';
+import { availableFrom } from './payment/gateway.js';
 import { setPlatformTimezone, platformTimezone, offsetLabel } from '../utils/clock.js';
 
 const SECTIONS = ['brand', 'company', 'partnerTerms', 'theme', 'features', 'homeSections', 'home', 'popularDestinations', 'featuredStays', 'app', 'auth', 'regional', 'storage', 'booking', 'tax', 'commission', 'social', 'seo', 'integrations', 'messaging', 'markup'];
@@ -64,7 +65,7 @@ export async function getPublicSettings() {
     social: s.social,
     seo: { siteName: s.seo.siteName, defaultTitle: s.seo.defaultTitle, defaultDescription: s.seo.defaultDescription, titleSuffix: s.seo.titleSuffix },
     ai: { assistantName: s.integrations.ai?.assistantName || 'Lexa AI' },
-    payment: { methods: s.integrations.payment?.enabledMethods || [] },
+    payment: { methods: s.integrations.payment?.enabledMethods || [], gateways: availableFrom(s).map((g) => ({ id: g.name, label: g.label || g.name })) },
     updatedAt: s.updatedAt,
   };
 }

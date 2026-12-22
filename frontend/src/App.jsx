@@ -14,6 +14,7 @@ import { ApprovedOnly } from './components/panel/VendorOnboarding';
 // Guest flows that are not on the first screen
 const Checkout = lazy(() => import('./pages/user/Checkout'));
 const BookingDetail = lazy(() => import('./pages/user/BookingDetail'));
+const PaymentReturn = lazy(() => import('./pages/user/PaymentReturn'));
 const AiPage = lazy(() => import('./pages/user/AiPage'));
 const BusSearchPage = lazy(() => import('./pages/user/Bus').then((m) => ({ default: m.BusSearchPage })));
 const BusSeatsPage = lazy(() => import('./pages/user/Bus').then((m) => ({ default: m.BusSeatsPage })));
@@ -76,7 +77,7 @@ const A = {
   Bookings: mod(ops, 'AdminBookings'), Inventory: mod(ops, 'AdminInventory'), Deals: mod(ops, 'AdminDeals'), PropertyEdit: mod(ops, 'AdminPropertyEdit'), Reviews: mod(ops, 'ReviewsPage'), Support: mod(ops, 'SupportPage'), AiLogs: mod(ops, 'AiConversationsPage'),
   Transactions: mod(ops, 'TransactionsPage'), Refunds: mod(ops, 'RefundsPage'), Payouts: mod(ops, 'PayoutsPage'), Reports: mod(ops, 'AdminReports'),
   Categories: mod(res, 'Categories'), SitePage: mod(sitePage, 'SitePageEditor'), Reconciliation: mod(reconciliation, 'PaymentReconciliation'), Broadcast: mod(broadcast, 'BroadcastNotification'), Amenities: mod(propertyOptions, 'Amenities'), RoomFeatures: mod(propertyOptions, 'RoomFeatures'), HouseRules: mod(propertyOptions, 'HouseRules'), SearchTags: mod(propertyOptions, 'SearchTags'), Coupons: mod(res, 'Coupons'), Banners: mod(res, 'Banners'), Faqs: mod(res, 'Faqs'), Commission: mod(res, 'CommissionRules'),
-  Appearance: mod(settings, 'AppearanceSettings'), HomeContent: mod(settings, 'HomeContentSettings'), WebsiteContent: mod(settings, 'WebsiteContentSettings'), MobileApp: mod(settings, 'MobileAppSettings'), Region: mod(settings, 'RegionSettings'), ImageStorage: mod(imageSettings, 'ImageSettings'), Messaging: mod(messagingPage, 'MessagingSettings'), ApiMarkup: mod(apiMarkupPage, 'ApiMarkupSettings'), Env: mod(() => import('./pages/admin/settings/EnvSettings'), 'EnvSettings'), Ai: mod(() => import('./pages/admin/settings/AiSettings'), 'AiSettings'), LoginPage: mod(settings, 'LoginPageSettings'), Toggles: mod(toggles, 'ToggleManagement'), Integrations: mod(settings, 'IntegrationSettings'), Business: mod(settings, 'BusinessSettings'), Company: mod(() => import('./pages/admin/settings/BusinessSetup'), 'BusinessSetup'),
+  Appearance: mod(settings, 'AppearanceSettings'), HomeContent: mod(settings, 'HomeContentSettings'), WebsiteContent: mod(settings, 'WebsiteContentSettings'), MobileApp: mod(settings, 'MobileAppSettings'), Region: mod(settings, 'RegionSettings'), ImageStorage: mod(imageSettings, 'ImageSettings'), Messaging: mod(messagingPage, 'MessagingSettings'), ApiMarkup: mod(apiMarkupPage, 'ApiMarkupSettings'), Env: mod(() => import('./pages/admin/settings/EnvSettings'), 'EnvSettings'), Ai: mod(() => import('./pages/admin/settings/AiSettings'), 'AiSettings'), PayGateways: mod(() => import('./pages/admin/settings/PaymentGateways'), 'PaymentGatewaySettings'), LoginPage: mod(settings, 'LoginPageSettings'), Toggles: mod(toggles, 'ToggleManagement'), Integrations: mod(settings, 'IntegrationSettings'), Business: mod(settings, 'BusinessSettings'), Company: mod(() => import('./pages/admin/settings/BusinessSetup'), 'BusinessSetup'),
   SeoOverview: mod(seoHome, 'SeoOverview'), SeoExplorer: mod(seoHome, 'SeoExplorer'), AttractionList: mod(seoHome, 'AttractionList'), AttractionEditor: mod(seoEd, 'AttractionEditor'), SeoReports: mod(seoReports, 'SeoReports'), SeoTelegram: mod(seoTelegram, 'SeoTelegram'),
   HotelEditor: mod(seoEd, 'HotelEditor'), ItineraryEditor: mod(seoEd, 'ItineraryEditor'), ArticleEditor: mod(seoEd, 'ArticleEditor'), NodeEditor: mod(seoEd, 'NodeEditor'),
   Media: mod(seoTools, 'MediaLibrary'), Import: mod(seoTools, 'BulkImport'), Sitemap: mod(seoTools, 'SitemapPage'), Redirects: mod(seoTools, 'RedirectsPage'), Destinations: mod(seoTools, 'DestinationsPage'), PopularDestinations: mod(popularDest, 'PopularDestinations'), HandpickedStays: mod(handpicked, 'HandpickedStays'),
@@ -105,6 +106,7 @@ const router = createBrowserRouter([
       { path: '/stay/:slug', element: <Feature name="hotels"><PropertyDetail /></Feature> },
       { path: '/checkout', element: <RequireUser>{S(<Checkout />)}</RequireUser> },
       { path: '/booking/:id', element: <RequireUser>{S(<BookingDetail />)}</RequireUser> },
+      { path: '/payment/return', element: <RequireUser>{S(<PaymentReturn />)}</RequireUser> },
       { path: '/bus', element: <Feature name="buses">{S(<BusSearchPage />)}</Feature> },
       { path: '/bus/:tripId', element: <Feature name="buses">{S(<BusSeatsPage />)}</Feature> },
       { path: '/flights', element: <Feature name="flights">{S(<FlightsPage />)}</Feature> },
@@ -202,6 +204,7 @@ const router = createBrowserRouter([
       { path: 'settings/api-markup', element: P(null, <A.ApiMarkup />, true) }, // master admin only
       { path: 'settings/env', element: P(null, <A.Env />, true) }, // master admin only
       { path: 'settings/ai', element: P(null, <A.Ai />, true) }, // master admin only
+      { path: 'settings/payment-gateways', element: P(null, <A.PayGateways />, true) }, // master admin only
       { path: 'subadmins', element: P(null, <A.Subadmins />, true) },
       { path: 'audit', element: P(null, <A.Audit />, true) },
       { path: 'seo', element: P('seo', <A.SeoOverview />) },
