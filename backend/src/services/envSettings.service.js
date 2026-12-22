@@ -177,12 +177,32 @@ const hooks = [];
 export const onSettingsApplied = (fn) => hooks.push(fn);
 
 /** Reads the saved values and puts them into use. Safe to call often: nothing happens when nothing changed. */
+let warnedNoKey = false;
+const warnedUnreadable = new Set();
+/** Said once per process (the values are re-read every 30 seconds), so the log is not flooded */
+function warnAboutKeys(unreadable) {
+  const say = process.env.NODE_ENV === 'production' ? console.error : console.warn;
+  if (!env.encryptionKey && !warnedNoKey) {
+    warnedNoKey = true;
+    say('[env] ENV_ENCRYPTION_KEY is not set in .env: values saved in Env management use the older JWT_SECRET key. Set the same ENV_ENCRYPTION_KEY on every server that shares this database.');
+  }
+  const fresh = unreadable.filter((k) => !warnedUnreadable.has(k));
+  if (fresh.length) {
+    fresh.forEach((k) => warnedUnreadable.add(k));
+    say(`[env] ${fresh.length} saved value(s) cannot be read and are ignored (${fresh.join(', ')}). The key they were saved with differs from this server's ENV_ENCRYPTION_KEY / JWT_SECRET. Use the same key, or enter them again in Admin → Env management.`);
+  }
+}
+
 export async function loadEnvSettings() {
   const overrides = {};
+  const unreadable = [];
   for (const row of await EnvSetting.find().lean()) {
-    const value = FIELDS.has(row.key) ? decrypt(row.value) : null;
+    if (!FIELDS.has(row.key)) continue;
+    const value = decrypt(row.value);
     if (value !== null) overrides[row.key] = value;
+    else unreadable.push(row.key);
   }
+  warnAboutKeys(unreadable);
   const signature = JSON.stringify(Object.entries(overrides).sort());
   if (signature === applied || (applied === '{}' && signature === '[]')) return false;
   applied = signature;
