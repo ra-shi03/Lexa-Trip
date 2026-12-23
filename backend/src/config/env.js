@@ -27,6 +27,8 @@ function build(source) {
   clusterWorkers: Number(source.CLUSTER_WORKERS || 0), // 0 = single process, -1 = one per CPU
   /** Google Places + Geocoding, called only from the server (services/places.service.js) */
   googleMapsKey: source.GOOGLE_MAPS_API_KEY || '',
+  /** Google sign-in (Env management): the OAuth web client id. Public by nature; guests' tokens are checked against it. */
+  googleClientId: source.GOOGLE_CLIENT_ID || '',
   /** Rate limiting — every number is tunable from .env (see .env.example) */
   rateLimit: {
     enabled: source.RATE_LIMIT_ENABLED !== 'false',

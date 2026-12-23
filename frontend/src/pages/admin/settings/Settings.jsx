@@ -291,44 +291,35 @@ export function LoginPageSettings() {
   if (!s) return <PageLoader />;
   const a = s.auth || {};
   const set = (patch) => setS({ ...s, auth: { ...a, ...patch } });
-  const T = ({ k, label, ...rest }) => <Input label={label} value={a[k] || ''} onChange={(e) => set({ [k]: e.target.value })} {...rest} />;
+  const T = ({ k, label, ...rest }) => <Input label={label} value={a[k] ?? ''} onChange={(e) => set({ [k]: e.target.value })} {...rest} />;
   return (
     <div>
-      <PageHeader title="Login page" subtitle="The Login / Sign up screen of the customer app" actions={<><Button variant="outline" href="/app" target="_blank" rel="noreferrer">Preview</Button><Button icon={Save} onClick={() => saveSection('auth', a, toast, reload)}>Save</Button></>} />
+      <PageHeader title="Login page" subtitle="The one screen where customers log in or sign up: mobile number and OTP, or Google" actions={<><Button variant="outline" href="/app" target="_blank" rel="noreferrer">Preview</Button><Button icon={Save} onClick={() => saveSection('auth', a, toast, reload)}>Save</Button></>} />
       <div className="grid gap-6 xl:grid-cols-[1fr_320px]">
         <div className="space-y-6">
           <section className="card card-pad grid gap-4">
-            <h2 className="font-extrabold">Hero photo & logo</h2>
-            <div className="max-w-xs">
-              <SingleImage label="Background photo" hint="Exact ratio 4:5 (portrait) — upload 1200 × 1500 px. The same photo fills the phone top and the left half of a desktop screen, so other ratios get cropped. Keep the main subject in the centre; the logo sits at the top and the form covers the bottom." aspect="aspect-[4/5]" value={a.image ? { url: a.image } : null} onChange={(v) => set({ image: v?.url || '' })} uploadUrl="/admin/uploads/images" />
-            </div>
-            <Input label={`Photo overlay darkness (${Math.round((a.overlayOpacity ?? 0.3) * 100)}%)`} type="range" min={0} max={0.7} step={0.05} value={a.overlayOpacity ?? 0.3} onChange={(e) => set({ overlayOpacity: Number(e.target.value) })} hint="Higher = better text contrast on bright photos" />
-            <Toggle label="Show logo badge on the photo" description="Uses the logo mark from Business setup" checked={a.showLogo !== false} onChange={(v) => set({ showLogo: v })} />
+            <h2 className="font-extrabold">Brand</h2>
+            <Toggle label="Show logo" description="The logo mark from Business setup, in a round badge" checked={a.showLogo !== false} onChange={(v) => set({ showLogo: v })} />
+            <Toggle label="Show tagline" description="The line under the app name (Appearance)" checked={a.showTagline !== false} onChange={(v) => set({ showTagline: v })} />
           </section>
           <section className="card card-pad grid gap-4 sm:grid-cols-2">
-            <h2 className="font-extrabold sm:col-span-2">Welcome screen</h2>
-            <T k="welcomeTitle" label="Title" />
-            <T k="welcomeText" label="Text" />
-            <T k="loginLabel" label="Login button label" />
-            <T k="signupLabel" label="Sign up button label" />
+            <h2 className="font-extrabold sm:col-span-2">Texts</h2>
+            <T k="heading" label="Heading" />
+            <T k="buttonLabel" label="Button label" />
+            <div className="sm:col-span-2"><T k="text" label="Sub-text" /></div>
+            <div className="sm:col-span-2"><T k="note" label="Note under the button" hint="Leave empty to hide" /></div>
+            <div className="sm:col-span-2"><Toggle label="Show Terms and Privacy links" description="Pages are edited under Pages" checked={a.showLinks !== false} onChange={(v) => set({ showLinks: v })} /></div>
           </section>
-          <section className="card card-pad grid gap-4 sm:grid-cols-2">
-            <h2 className="font-extrabold sm:col-span-2">Form screens</h2>
-            <T k="loginHeading" label="Login heading" />
-            <T k="loginText" label="Login sub-text" />
-            <T k="signupHeading" label="Sign up heading" />
-            <T k="signupText" label="Sign up sub-text" />
-            <Select label="Email field on Sign up" value={a.emailField || 'optional'} onChange={(e) => set({ emailField: e.target.value })} options={[{ value: 'optional', label: 'Optional' }, { value: 'required', label: 'Required' }, { value: 'hidden', label: 'Hidden' }]} />
-          </section>
-          <section className="card card-pad">
-            <h2 className="mb-1 font-extrabold">Desktop highlights</h2>
-            <p className="mb-4 text-sm text-muted">Bullet points shown over the photo on large screens.</p>
-            <Repeater compact items={(a.highlights || []).map((v) => ({ v }))} onChange={(arr) => set({ highlights: arr.map((x) => x.v) })} newItem={() => ({ v: '' })} addLabel="Add highlight" max={5} render={(x, u) => <input className="input input-sm" value={x.v} onChange={(e) => u({ v: e.target.value })} />} />
+          <section className="card card-pad grid gap-4">
+            <h2 className="font-extrabold">Continue with Google</h2>
+            <Toggle label="Show the Google button" description="It appears only when the Google client ID is saved in Env management" checked={a.google !== false} onChange={(v) => set({ google: v })} />
+            <div className="max-w-sm"><T k="googleLabel" label="Button label" /></div>
+            <p className="text-sm text-muted">A guest who signs in with Google for the first time is asked for a mobile number and its OTP once, because booking messages go to WhatsApp. After that Google logs them in at once.</p>
           </section>
         </div>
         <aside className="card card-pad h-fit space-y-3 text-sm">
           <h2 className="font-extrabold">Also controls this page</h2>
-          {[['/admin/settings/appearance', 'App name, tagline, colours, fonts'], ['/admin/settings/company', 'Logo and favicon (master admin)'], ['/admin/pages', 'Terms & Privacy pages linked in Sign up']].map(([to, t]) => <Link key={to} to={to} className="block rounded-brand border border-line p-3 font-semibold transition hover:border-primary">{t}</Link>)}
+          {[['/admin/settings/appearance', 'App name, tagline and colours (the page uses the theme)'], ['/admin/settings/company', 'Logo and favicon (master admin)'], ['/admin/settings/env', 'Google client ID (Google sign-in) and login SMS'], ['/admin/pages', 'Terms & Privacy pages']].map(([to, t]) => <Link key={to} to={to} className="block rounded-brand border border-line p-3 font-semibold transition hover:border-primary">{t}</Link>)}
         </aside>
       </div>
     </div>

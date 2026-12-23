@@ -27,6 +27,7 @@ const userSchema = new mongoose.Schema(
     email: { type: String, trim: true, lowercase: true },
     phone: { type: String, required: true, unique: true, trim: true },
     avatar: String,
+    googleId: String, // set when the guest signs in with Google (same account as the mobile number)
     dob: Date,
     gender: { type: String, enum: ['male', 'female', 'other', 'prefer_not', ''], default: '' },
     savedTravellers: [travellerSchema],
@@ -42,5 +43,7 @@ const userSchema = new mongoose.Schema(
 userSchema.index({ name: 'text', email: 'text', phone: 'text' });
 
 userSchema.index({ status: 1, createdAt: -1 });
+userSchema.index({ googleId: 1 }, { unique: true, sparse: true });
+userSchema.index({ email: 1 }, { sparse: true });
 
 export default mongoose.model('User', userSchema);

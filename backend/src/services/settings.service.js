@@ -1,3 +1,4 @@
+import { env } from '../config/env.js';
 import Setting from '../models/Setting.js';
 import { DEFAULT_SETTINGS } from '../constants/defaultSettings.js';
 import { publish, onLive } from './live.service.js';
@@ -59,7 +60,7 @@ export async function getPublicSettings() {
     popularDestinations: { enabled: s.popularDestinations.enabled, title: s.popularDestinations.title, subtitle: s.popularDestinations.subtitle },
     featuredStays: { enabled: s.featuredStays.enabled, title: s.featuredStays.title, subtitle: s.featuredStays.subtitle },
     app: s.app,
-    auth: s.auth,
+    auth: { ...s.auth, googleClientId: s.auth?.google !== false ? env.googleClientId : '' }, // the id is public; empty = no Google button
     regional: { timezone: platformTimezone(), offset: offsetLabel() },
     booking: { currency: s.booking.currency, maxRoomsPerBooking: s.booking.maxRoomsPerBooking, maxNights: s.booking.maxNights, maxCashAmount: s.booking.maxCashAmount },
     social: s.social,

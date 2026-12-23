@@ -8,6 +8,7 @@ const r = Router();
 // Guest
 r.post('/user/send-otp', otpIpLimiter, otpLimiter, validate(c.schemas.sendOtp), c.userSendOtp);
 r.post('/user/verify-otp', otpIpLimiter, loginLimiter, validate(c.schemas.verifyOtp), c.userVerifyOtp);
+r.post('/user/google', otpIpLimiter, loginLimiter, validate(c.schemas.google), c.userGoogle);
 r.get('/user/me', requireUser, c.userMe);
 
 // Vendor

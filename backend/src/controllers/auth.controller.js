@@ -1,3 +1,5 @@
+import jwt from 'jsonwebtoken';
+import { env } from '../config/env.js';
 import { vendorView } from '../services/vendorOnboarding.service.js';
 import { z } from 'zod';
 import User from '../models/User.js';
@@ -19,9 +21,11 @@ export const schemas = {
     phone: phoneSchema,
     otp: z.string().trim().length(6),
     mode: z.enum(['login', 'signup']).optional(),
+    googleSignup: z.string().max(2000).optional(), // from /user/google when the Google account has no number yet
     name: z.string().trim().min(2, 'Enter your full name').max(80).optional(),
     email: z.string().trim().toLowerCase().email('Enter a valid email').max(120).optional().or(z.literal('')),
   }),
+  google: z.object({ accessToken: z.string().min(10).max(4000) }),
   vendorRegister: z.object({
     name: z.string().trim().min(2),
     email: z.string().trim().email(),
@@ -55,20 +59,67 @@ export async function userSendOtp(req, res) {
 }
 
 export async function userVerifyOtp(req, res) {
-  const { phone, otp, name, email, mode } = req.body;
+  const { phone, otp, name, email, mode, googleSignup } = req.body;
   if (mode === 'signup' && !name) throw ApiError.badRequest('Enter your full name to create an account');
   if (mode === 'signup' && (await getSettings()).auth?.emailField === 'required' && !email) throw ApiError.badRequest('Email address is required');
+  const google = googleSignup ? readGoogleSignup(googleSignup) : null;
   await verifyOtp(phone, otp);
   let user = await User.findOne({ phone });
   if (mode === 'login' && !user) throw ApiError.notFound('No account found with this number. Please sign up first.');
   if (mode === 'signup' && user) throw ApiError.conflict('This number is already registered. Please log in.');
   const isNew = !user;
   if (!user) await assertOpen('customerRegistration'); // existing customers can always sign in
-  if (!user) user = await User.create({ phone, name: name || '', email: email || undefined });
+  if (!user) user = await User.create({ phone, name: name || google?.name || '', email: email || google?.email || undefined, googleId: google?.sub, avatar: google?.picture });
+  else if (google) {
+    // the OTP proves the number, Google proves the email: now they are one account
+    if (user.googleId && user.googleId !== google.sub) throw ApiError.conflict('This number is already linked to another Google account');
+    user.googleId = google.sub;
+    if (!user.email) user.email = google.email;
+    if (!user.name) user.name = google.name || '';
+  }
   if (user.status === 'blocked') throw ApiError.forbidden('Your account has been blocked. Please contact support.');
   user.lastLoginAt = new Date();
   await user.save();
   ok(res, { ...(await issueSession(req, res, 'user', user._id)), user, isNew });
+}
+
+const googleTicket = { issuer: 'lexatrip', audience: 'google-signup' };
+function readGoogleSignup(token) {
+  try { return jwt.verify(token, env.jwtSecret, { ...googleTicket, algorithms: ['HS256'] }); } catch { throw ApiError.badRequest('Google sign-in expired. Please try again.'); }
+}
+
+/** Asks Google who an access token belongs to, and refuses a token that was made for another app */
+async function googleProfile(accessToken) {
+  const clientId = env.googleClientId;
+  if (!clientId || (await getSettings()).auth?.google === false) throw ApiError.badRequest('Google sign-in is not available');
+  const get = async (url) => {
+    const r = await fetch(url, { signal: AbortSignal.timeout(10_000), headers: { Authorization: `Bearer ${accessToken}` } }).catch(() => null);
+    return r?.ok ? r.json() : null;
+  };
+  const info = await get(`https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(accessToken)}`);
+  if (!info || (info.aud !== clientId && info.azp !== clientId)) throw ApiError.unauthorized('Google sign-in failed. Please try again.');
+  const me = await get('https://openidconnect.googleapis.com/v1/userinfo');
+  if (!me?.sub || !me.email || me.email_verified !== true || me.sub !== info.sub) throw ApiError.unauthorized('Your Google email is not verified');
+  return { sub: me.sub, email: String(me.email).toLowerCase(), name: me.name || '', picture: me.picture };
+}
+
+/**
+ * Continue with Google. A known Google account (or the same email) signs in at once. A new one still needs a mobile
+ * number for booking messages: we answer `needsPhone` with a 10-minute ticket, and the normal OTP step finishes it.
+ */
+export async function userGoogle(req, res) {
+  const g = await googleProfile(req.body.accessToken);
+  const user = (await User.findOne({ googleId: g.sub })) || (await User.findOne({ email: g.email }));
+  if (!user) {
+    await assertOpen('customerRegistration');
+    const signup = jwt.sign({ sub: g.sub, email: g.email, name: g.name, picture: g.picture }, env.jwtSecret, { ...googleTicket, algorithm: 'HS256', expiresIn: '10m' });
+    return ok(res, { needsPhone: true, signup, profile: { name: g.name, email: g.email } });
+  }
+  if (user.status === 'blocked') throw ApiError.forbidden('Your account has been blocked. Please contact support.');
+  if (!user.googleId) user.googleId = g.sub;
+  user.lastLoginAt = new Date();
+  await user.save();
+  ok(res, { ...(await issueSession(req, res, 'user', user._id)), user, isNew: false });
 }
 
 export async function userMe(req, res) {

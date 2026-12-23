@@ -84,6 +84,9 @@ export const ENV_GROUPS = [
     text('SMS_INDIA_HUB_OTP_MESSAGE', 'OTP message', { check: match(/##var##|\{#var#\}/, 'Paste the approved text, with ##var## where the code goes'), hint: 'Exactly as approved on DLT. The last ##var## is the code; any before it is the app name' }),
     secret('DEV_OTP', 'Default OTP', { check: match(/^\d{6}$/, 'Enter 6 digits'), hint: 'Used only while no SMS is sent' }),
   ] },
+  { title: 'Google sign-in', note: 'Google Cloud Console → APIs & Services → Credentials → OAuth client ID (Web application). Add your website address under Authorised JavaScript origins. Show or hide the button on Admin → Login page.', fields: [
+    text('GOOGLE_CLIENT_ID', 'OAuth client ID', { check: match(/^[\w-]+(-[\w]+)*\.apps\.googleusercontent\.com$/, 'Paste the client ID, it ends with .apps.googleusercontent.com') }),
+  ] },
   { title: 'Telegram publishing', fields: [
     secret('TELEGRAM_BOT_TOKEN', 'Bot token', { check: match(/^\d{6,12}:[\w-]{30,}$/, 'Paste the token exactly as @BotFather gave it'), hint: 'Create the bot with @BotFather. Channels are chosen under SEO CMS → Telegram publishing' }),
   ] },

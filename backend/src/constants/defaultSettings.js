@@ -104,21 +104,17 @@ export const DEFAULT_SETTINGS = {
       image: 'https://images.unsplash.com/photo-1477587458883-47145ed94245?auto=format&fit=crop&w=1920&q=70',
     },
   },
-  /** Login / sign-up page (website + app) — Admin → Login page */
+  /** Login page of the customer app — Admin → Login page. One screen: mobile number → OTP (+ Google); no separate sign-up. */
   auth: {
-    image: '/auth-hero.jpg',
-    overlayOpacity: 0.3,
     showLogo: true,
-    welcomeTitle: 'Welcome',
-    welcomeText: 'Find your next stay, feel at home. Where comfort meets convenience.',
-    loginLabel: 'Login',
-    signupLabel: 'Sign Up',
-    loginHeading: 'Welcome back',
-    loginText: 'Log in with your mobile number — we’ll send a one-time password.',
-    signupHeading: 'Create your account',
-    signupText: 'Join to book stays, buses and flights faster.',
-    emailField: 'optional', // optional | required | hidden
-    highlights: ['Hotels, villas & resorts across India', 'Bus & flight tickets in one place', 'Secure payments & instant vouchers'], // shown beside the form on desktop
+    showTagline: true,
+    heading: 'Log in',
+    text: 'Enter your mobile number to continue',
+    buttonLabel: 'Get OTP',
+    note: 'New here? Your account is created automatically.',
+    google: true, // shows the button only when a Google client ID is saved in Env management
+    googleLabel: 'Continue with Google',
+    showLinks: true, // Terms · Privacy
   },
   /** Mobile app (Android/iOS/PWA) — Admin → Mobile app */
   app: {
