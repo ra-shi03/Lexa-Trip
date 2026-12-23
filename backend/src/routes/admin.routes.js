@@ -134,6 +134,9 @@ r.post('/ai/test', masterOnly, aiLimiter, sys.aiTest);
 
 r.get('/payment-gateways', masterOnly, sys.gatewaysGet);
 r.put('/payment-gateways', masterOnly, sys.gatewaysSave);
+r.get('/supplier-wallet', masterOnly, sys.walletGet);
+r.put('/supplier-wallet', masterOnly, sys.walletSave);
+r.post('/supplier-wallet/retry', masterOnly, sys.walletRetry);
 
 r.get('/env', masterOnly, sys.envList);
 r.put('/env', masterOnly, sys.envSave);

@@ -63,8 +63,8 @@ export default function BookingDetail() {
       {isNew && (
         <div className="animate-fade-up mb-6 flex flex-col items-center rounded-[22px] bg-success/10 p-8 text-center">
           <CheckCircle2 size={52} className="text-success" />
-          <h1 className="mt-3 text-2xl font-extrabold">{b.status === 'pending_approval' ? 'Booking request received!' : 'Booking confirmed!'}</h1>
-          <p className="mt-1 text-sm text-muted">{b.status === 'pending_approval' ? 'The property will confirm shortly. You’ll be notified.' : b.primaryGuest?.email ? `Your voucher has been sent to ${b.primaryGuest.email}.` : 'Your booking is confirmed.'}</p>
+          <h1 className="mt-3 text-2xl font-extrabold">{b.status === 'pending_approval' ? (b.type !== 'hotel' || b.provider ? 'Payment received!' : 'Booking request received!') : 'Booking confirmed!'}</h1>
+          <p className="mt-1 text-sm text-muted">{b.status === 'pending_approval' ? (b.type !== 'hotel' || b.provider ? 'We are confirming your booking. You’ll be notified shortly.' : 'The property will confirm shortly. You’ll be notified.') : b.primaryGuest?.email ? `Your voucher has been sent to ${b.primaryGuest.email}.` : 'Your booking is confirmed.'}</p>
         </div>
       )}
 

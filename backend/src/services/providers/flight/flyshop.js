@@ -4,7 +4,7 @@ import { env } from '../../../config/env.js';
 import { ApiError } from '../../../utils/ApiError.js';
 import { round2 } from '../../../utils/helpers.js';
 import { encodeId, decodeId } from '../seeded.js';
-import { call, walletAuth, takesRealMoney, SupplierError } from '../hotel/flyshop.js';
+import { call, walletAuth, takesRealMoney, ensureFunds, WalletShort, walletRefused, SupplierError } from '../hotel/flyshop.js';
 
 /**
  * FlyShop flight API ("Client 2.0 Air"). Flow: Air_Search → Air_Reprice (live fare + what each passenger must give)
@@ -62,11 +62,13 @@ async function logged(url, body, opts) {
   }
 }
 /** The flight login when one is set, else the login shared with hotels and buses */
-const flightAuth = () => {
+export const flightLogin = () => {
   const { flightUserId: userId, flightPassword: password } = env.flyshop;
-  return walletAuth(userId && password ? { userId, password } : undefined);
+  return userId && password ? { userId, password } : env.flyshop;
 };
-const tradeUrl = () => env.flyshop.flightTradeUrl || env.flyshop.tradeUrl;
+const flightAuth = () => walletAuth(flightLogin());
+export const flightTradeUrl = () => env.flyshop.flightTradeUrl || env.flyshop.tradeUrl;
+const tradeUrl = flightTradeUrl;
 const airCall = (method, body, opts) => logged(`${env.flyshop.airUrl}/${method}`, { Auth_Header: flightAuth(), ...body }, opts);
 /** Read only: the wallet of the flight login (for scripts/checkFlyshopFlight.js) */
 export const flightWallet = () => call(`${tradeUrl()}/GetBalance`, { Auth_Header: flightAuth() });
@@ -567,12 +569,14 @@ export const flyshop = {
     if (stage === 'paying') throw new SupplierError(`the wallet payment for ${refNo} had no answer. Check it with FlyShop; it will not be paid again`, true);
 
     if (stage === 'held') {
+      await ensureFunds(flightLogin(), tradeUrl(), expectedNet);
       await save({ stage: 'paying', refNo });
       let paid;
       try {
         paid = await logged(`${tradeUrl()}/AddPayment`, { Auth_Header: flightAuth(), ClientRefNo: reference, RefNo: refNo, TransactionType: 0, ProductId: WALLET_PRODUCT });
       } catch (e) {
         if (e.answered) await save({ stage: 'held' }); // refused: nothing was taken
+        if (e.answered && walletRefused(e)) throw new WalletShort(e.detail, { needed: expectedNet });
         throw e;
       }
       const debited = num(paid.DebitedAmount);

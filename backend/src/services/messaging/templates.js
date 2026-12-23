@@ -26,6 +26,8 @@ export const EVENTS = {
   'channel.cancelled': { label: 'Channel manager cancellation', roles: PARTNERS },
   'channel.sync_failed': { label: 'Channel manager update failed', roles: PARTNERS },
   'visit.abandoned': { label: 'Reminder: looked at a stay, did not book', roles: ['customer'] },
+  'booking.supplier_wait': { label: 'Paid booking waiting for the supplier (FlyShop wallet)', roles: ['customer', 'admin'] },
+  'wallet.low': { label: 'FlyShop wallet is low', roles: ['admin'] },
 };
 
 const stay = (c) => [c.checkIn, c.checkOut];
@@ -122,6 +124,14 @@ const WHATSAPP = {
     vendor: { anyType: true, name: 'lt_sync_failed_vendor', values: (c) => [c.property, c.date] },
     admin: { anyType: true, name: 'lt_sync_failed_admin', values: (c) => [c.property, c.date, c.reason] },
   },
+  // the guest is never told about the wallet: only that the ticket is being confirmed
+  'booking.supplier_wait': {
+    customer: { anyType: true, name: 'lt_waiting_customer', values: (c) => [c.guest, c.kind, c.code, c.property, c.support] },
+    admin: { anyType: true, name: 'lt_wallet_short_admin', values: (c) => [c.code, c.kind, c.property, c.walletNeeded ?? '-', c.walletBalance ?? '-'] },
+  },
+  'wallet.low': {
+    admin: { anyType: true, name: 'lt_wallet_low_admin', values: (c) => [c.wallet, c.balance, c.threshold] },
+  },
   // MARKETING category, unlike the others
   'visit.abandoned': {
     customer: { anyType: true, name: 'lt_visit_reminder', values: (c) => [c.guest, c.property] },
@@ -152,6 +162,7 @@ const TITLE = {
   'booking.pending': 'Booking waiting for confirmation', 'booking.confirmed': 'Booking confirmed', 'booking.rejected': 'Booking not accepted', 'booking.cancelled': 'Booking cancelled',
   'booking.checkin_reminder': 'Your stay is tomorrow', 'booking.completed': 'Stay completed', 'booking.refund': 'Refund started', 'booking.payment_failed': 'Payment failed',
   'payout.processed': 'Payout sent', 'channel.booking': 'New channel booking', 'channel.cancelled': 'Channel booking cancelled', 'channel.sync_failed': 'Channel manager update failed',
+  'booking.supplier_wait': 'Payment received, ticket being confirmed', 'wallet.low': 'FlyShop wallet is low',
 };
 const INTRO = {
   customer: {
@@ -163,6 +174,7 @@ const INTRO = {
     'booking.completed': 'thank you for staying with us. We hope to see you again.',
     'booking.refund': 'your refund has been started. Banks usually take a few working days to show it.',
     'booking.payment_failed': 'the payment did not go through, so the booking is not confirmed. Please try booking again.',
+    'booking.supplier_wait': 'we have received your payment and are confirming your booking. We will message you again as soon as it is confirmed. You do not need to pay again.',
   },
   vendor: {
     'booking.pending': 'A new booking is waiting. Please check it in your vendor panel.',
@@ -189,6 +201,8 @@ const INTRO = {
     'channel.booking': 'A booking arrived from a channel manager.',
     'channel.cancelled': 'A channel booking has been cancelled.',
     'channel.sync_failed': 'A channel manager update failed.',
+    'booking.supplier_wait': 'A guest has paid but the booking could not be ticketed with the supplier: the FlyShop wallet is too low. Please recharge the wallet on the FlyShop portal. The booking is kept pending and is retried automatically.',
+    'wallet.low': 'The FlyShop wallet is running low. Please recharge it on the FlyShop portal (My Partner) before guests are affected.',
   },
 };
 
@@ -205,6 +219,11 @@ const splitRows = (ctx) => (ctx.split ? [['API amount (supplier)', `Rs ${ctx.spl
 function detailRows(event, role, ctx) {
   if (event === 'payout.processed') return [role === 'admin' && ['Vendor', ctx.vendorName], ['Amount', `Rs ${ctx.amount}`], ['Reference', ctx.reference]];
   if (event === 'channel.sync_failed') return [['Property', ctx.property], ['Date', ctx.date], role === 'admin' && ['Reason', ctx.reason]];
+  if (event === 'wallet.low') return [['Wallet', ctx.wallet], ['Balance', `Rs ${ctx.balance}`], ['Warning level', `Rs ${ctx.threshold}`]];
+  if (event === 'booking.supplier_wait') {
+    return [['Booking ID', ctx.code], role === 'admin' && ['Guest', ctx.guest], ctx.hotel ? ['Property', ctx.property] : ['Journey', ctx.property], !ctx.hotel && ['Departure', ctx.departure],
+      role === 'admin' && ctx.walletNeeded !== undefined && ['Supplier amount needed', `Rs ${ctx.walletNeeded}`], role === 'admin' && ctx.walletBalance !== undefined && ['Wallet balance', `Rs ${ctx.walletBalance}`]];
+  }
   const ended = event === 'booking.rejected' || event === 'booking.cancelled';
   // which amounts this message talks about
   const price = !ended && !['booking.refund', 'booking.checkin_reminder', 'channel.booking', 'channel.cancelled'].includes(event);
@@ -252,7 +271,7 @@ export function emailMessage(event, role, ctx, { seller = '' } = {}) {
   const attach = attachmentFor(event, role, ctx);
   return {
     ...(attach ? { attach } : {}),
-    subject: `${TITLE[event]} · ${ctx.code || ctx.property || ctx.vendorName}`,
+    subject: `${TITLE[event]} · ${ctx.code || ctx.property || ctx.vendorName || ctx.wallet}`,
     html: `<div style="font-family:Arial,sans-serif;color:#14213D"><h2 style="color:#F26B1D">${TITLE[event]}</h2>
 <p>${role === 'customer' ? `Hello ${esc(ctx.guest)}, ` : ''}${intro}</p>
 <table cellpadding="4">${rows.map(([k, v]) => `<tr><td style="color:#5B6478">${k}</td><td><b>${esc(v)}</b></td></tr>`).join('')}</table>

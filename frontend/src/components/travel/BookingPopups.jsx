@@ -60,7 +60,7 @@ export function BookingSuccessPopup({ booking: b, open, onClose }) {
         <SuccessBurst tone={request ? 'primary' : 'success'} />
         <h2 className="stagger mt-4 text-2xl font-extrabold" style={{ '--i': 0 }}>{request ? 'Request sent!' : 'You’re all set!'}</h2>
         <p className="stagger mt-1 text-[15px] text-muted" style={{ '--i': 1 }}>
-          {request ? 'The property will confirm shortly — we’ll notify you.' : b.primaryGuest?.email ? <>Your {b.type === 'hotel' ? 'voucher' : 'e-ticket'} is on its way to <b className="text-ink">{b.primaryGuest.email}</b></> : 'Your booking is confirmed.'}
+          {request ? (b.type !== 'hotel' || b.provider ? 'Payment received. We are confirming your booking and will notify you shortly.' : 'The property will confirm shortly — we’ll notify you.') : b.primaryGuest?.email ? <>Your {b.type === 'hotel' ? 'voucher' : 'e-ticket'} is on its way to <b className="text-ink">{b.primaryGuest.email}</b></> : 'Your booking is confirmed.'}
         </p>
         <div className="stagger mt-4" style={{ '--i': 2 }}><CodeChip code={b.bookingCode} /></div>
         <div className="stagger mt-4" style={{ '--i': 3 }}><TripCard booking={b} /></div>

@@ -38,6 +38,18 @@ export class SupplierError extends ApiError {
   }
 }
 
+/** Raised before any money moves: the FlyShop wallet cannot pay this ticket. The booking then waits for a top-up. */
+export class WalletShort extends SupplierError {
+  constructor(detail, { needed, balance } = {}) {
+    super(detail, true);
+    this.wallet = true;
+    this.needed = needed;
+    this.balance = balance;
+  }
+}
+/** FlyShop's own wording for a refused payment because of the balance (the exact text is not documented) */
+export const walletRefused = (e) => /insufficient|low balance|not enough|balance|fund/i.test(String(e?.detail || e?.message || ''));
+
 const requestId = () => `${Date.now()}${Math.floor(Math.random() * 900 + 100)}`;
 const auth = () => ({ IPAddress: env.flyshop.ipAddress, Password: env.flyshop.password, RequestId: requestId(), UserId: env.flyshop.userId });
 
@@ -45,6 +57,33 @@ const auth = () => ({ IPAddress: env.flyshop.ipAddress, Password: env.flyshop.pa
 /** A live ticket is paid from the platform's wallet, so the guest's payment must be real too */
 export const takesRealMoney = () => (env.payment.provider === 'razorpay' && String(env.payment.razorpayKeyId).startsWith('rzp_live_')) || (env.payment.provider === 'phonepe' && env.payment.phonepeEnv === 'live');
 export const walletAuth = (login = env.flyshop) => ({ IP_Address: env.flyshop.ipAddress, Password: login.password, Request_Id: requestId(), UserId: login.userId, IMEI_Number: '' });
+
+const walletMemo = new Map();
+/** One FlyShop wallet: { balance, credit, lien, at } or { error }. Asked at most once a minute unless `fresh`. */
+export async function walletBalance(login, tradeUrl, { fresh = false } = {}) {
+  const key = `${login.userId}|${tradeUrl}`;
+  const hit = walletMemo.get(key);
+  if (!fresh && hit && hit.until > Date.now()) return hit.value;
+  let value;
+  try {
+    const r = await call(`${tradeUrl}/GetBalance`, { Auth_Header: walletAuth(login) }, { timeout: 15000 });
+    const n = (v) => Number(String(v ?? '').replace(/,/g, '')) || 0;
+    value = { balance: n(r.EffectiveBalance), credit: n(r.CreditBalance), lien: n(r.LienBalance), at: new Date() };
+  } catch (e) {
+    value = { error: String(e.detail || e.message).slice(0, 200), at: new Date() };
+  }
+  walletMemo.set(key, { value, until: Date.now() + 60_000 });
+  return value;
+}
+
+/** Throws WalletShort when the wallet is known to be too low. A wallet that cannot be read is not a reason to refuse. */
+export async function ensureFunds(login, tradeUrl, needed) {
+  if (!(needed > 0)) return;
+  const w = await walletBalance(login, tradeUrl, { fresh: true });
+  if (w.error === undefined && w.balance + 0.5 < needed) {
+    throw new WalletShort(`the FlyShop wallet has Rs ${w.balance} and this ticket costs Rs ${needed}`, { needed, balance: w.balance });
+  }
+}
 
 export async function call(url, body, { timeout = 45000 } = {}) {
   const login = body.Auth_Header || body.AuthHeader;
@@ -416,6 +455,7 @@ export const flyshop = {
     }
 
     if (stage === 'held') {
+      await ensureFunds(env.flyshop, env.flyshop.tradeUrl, expectedNet);
       await save({ stage: 'paying' });
       let paid;
       try {
@@ -425,6 +465,7 @@ export const flyshop = {
         });
       } catch (e) {
         if (e.answered) await save({ stage: 'held' }); // refused: nothing was taken
+        if (e.answered && walletRefused(e)) throw new WalletShort(e.detail, { needed: expectedNet });
         throw e;
       }
       const debited = num(paid.DebitedAmount);

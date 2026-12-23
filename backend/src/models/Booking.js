@@ -55,6 +55,8 @@ const bookingSchema = new mongoose.Schema(
     otherGuests: { type: [{ _id: false, title: String, name: String }], default: undefined }, // other adults, API hotels only
     /** API stays: how far the supplier booking got, and the rate's cancellation terms. Never sent to clients. */
     supplierTrail: { type: Object, select: false },
+    // paid, but the supplier could not be paid yet (FlyShop wallet too low): { reason, since, attempts, lastTriedAt, lastAlertAt, error }. Team only: never sent to a guest.
+    supplierHold: { type: Object, select: false },
     specialRequests: String,
 
     pricing: {

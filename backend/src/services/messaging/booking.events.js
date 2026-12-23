@@ -19,7 +19,7 @@ import { formatDay, today } from '../../utils/clock.js';
 const ruleOff = (settings, event, role, channel) => settings.messaging.disabled?.includes(`${event}:${role}:${channel}`);
 
 /** One message per allowed role × channel × address. `contextFor(role)` = what that reader may be told. */
-async function fanOut(event, { contextFor, vendor, customer, booking, key }) {
+async function fanOut(event, { contextFor, vendor, customer, booking, key, only }) {
   const settings = await getSettings();
   const { company, messaging } = settings;
   const to = {
@@ -28,7 +28,7 @@ async function fanOut(event, { contextFor, vendor, customer, booking, key }) {
     admin: { whatsapp: messaging.adminPhones || [], email: messaging.adminEmails || [] },
   };
   const jobs = [];
-  for (const role of EVENTS[event].roles) {
+  for (const role of only || EVENTS[event].roles) {
     const ctx = contextFor(role);
     const payload = { whatsapp: whatsappMessage(event, role, ctx), email: emailMessage(event, role, ctx, { seller: sellerLine(company) }) };
     // email switched off for this message but still available: keep it as the backup for a failed WhatsApp
@@ -50,7 +50,7 @@ const supportContact = async () => {
   return brand.supportPhone || brand.whatsapp || brand.supportEmail;
 };
 
-async function aboutBooking(event, booking) {
+async function aboutBooking(event, booking, { extra, only, key } = {}) {
   const [user, vendor, property] = await Promise.all([
     booking.user ? User.findById(booking.user).select('name email phone').lean() : null,
     // bus and flight bookings have no vendor
@@ -64,11 +64,12 @@ async function aboutBooking(event, booking) {
   const own = ['booking.confirmed', 'booking.completed'].includes(event) ? vendorMoney(record?.financials, booking.pricing?.totalAmount) : {};
   await fanOut(event, {
     // only the team's copy knows the supplier amount and the markup; the guest and the hotel never do
-    contextFor: (role) => (role === 'vendor' ? { ...ctx, ...own } : role === 'admin' ? { ...ctx, ...apiSplit(record, booking.pricing?.totalAmount) } : ctx),
+    contextFor: (role) => (role === 'vendor' ? { ...ctx, ...own } : role === 'admin' ? { ...ctx, ...apiSplit(record, booking.pricing?.totalAmount), ...extra } : ctx),
     vendor,
     customer: { phone: booking.primaryGuest?.phone || user?.phone, email: booking.primaryGuest?.email || user?.email },
     booking: booking._id,
-    key: booking._id,
+    key: key || booking._id,
+    only,
   });
 }
 
@@ -134,4 +135,25 @@ export async function emailsGuest(event) {
   } catch {
     return false;
   }
+}
+
+/**
+ * A guest has paid but the supplier cannot be paid yet (FlyShop wallet too low). The guest hears a plain "we are
+ * confirming" note, once; the team hears the details, again every 2 hours while it stays unsolved. Never throws.
+ */
+export function emitSupplierWait(booking, { needed, balance, again = false } = {}) {
+  const copy = typeof booking.toObject === 'function' ? booking.toObject() : { ...booking };
+  const extra = { ...(needed !== undefined && { walletNeeded: money(needed) }), ...(balance !== undefined && { walletBalance: money(balance) }) };
+  const opts = again
+    ? { only: ['admin'], key: `${copy._id}:${Math.floor(Date.now() / (2 * 3600_000))}`, extra }
+    : { key: `${copy._id}:first`, extra };
+  return aboutBooking('booking.supplier_wait', copy, opts).catch(never(`booking.supplier_wait ${copy.bookingCode}`));
+}
+
+/** The wallet is under the warning amount. One message per wallet every 6 hours, however often it is checked. */
+export async function emitWalletLow({ wallet, balance, threshold, id }) {
+  try {
+    const ctx = { wallet, balance: money(balance), threshold: money(threshold) };
+    await fanOut('wallet.low', { contextFor: () => ctx, key: `${id}:${Math.floor(Date.now() / (6 * 3600_000))}` });
+  } catch (e) { never('wallet.low')(e); }
 }

@@ -2,7 +2,8 @@ import { processQueue, checkSentStatuses } from '../services/messaging/messaging
 import { sendCheckinReminders } from '../services/messaging/reminders.js';
 import { sendAbandonedReminders } from '../services/messaging/abandoned.js';
 import { emitBookingEvent } from '../services/messaging/booking.events.js';
-import { expireHolds, settleSupplierCharges } from '../services/booking.service.js';
+import { expireHolds, settleSupplierCharges, retrySupplierHolds } from '../services/booking.service.js';
+import { checkWallets } from '../services/supplierWallet.service.js';
 import { reconcile } from '../services/reconciliation.service.js';
 import { syncNewCities } from '../services/supplierHotels.service.js';
 import { publishScheduled } from '../services/seo/content.service.js';
@@ -17,6 +18,8 @@ import { today } from '../utils/clock.js';
  */
 const jobs = [
   { name: 'expire-payment-holds', everyMs: 60_000, run: expireHolds },
+  { name: 'retry-supplier-holds', everyMs: 5 * 60_000, run: retrySupplierHolds }, // paid bookings waiting for the supplier; never refunds
+  { name: 'check-supplier-wallets', everyMs: 10 * 60_000, run: checkWallets }, // warns the team when a FlyShop wallet is low
   { name: 'send-messages', everyMs: 10_000, run: processQueue }, // WhatsApp + email queue
   { name: 'message-status', everyMs: 60_000, run: checkSentStatuses }, // rejected WhatsApp messages → failed (+ email backup)
   { name: 'checkin-reminders', everyMs: 15 * 60_000, run: sendCheckinReminders },

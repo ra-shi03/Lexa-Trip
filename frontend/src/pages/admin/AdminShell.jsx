@@ -112,6 +112,7 @@ export function AdminShell() {
     { section: 'Developer', items: [
       { to: '/admin/settings/env', label: 'Env management', icon: Database, master: true },
       { to: '/admin/settings/payment-gateways', label: 'Payment gateways', icon: CreditCard, master: true },
+      { to: '/admin/settings/supplier-wallet', label: 'Supplier wallet', icon: Wallet, master: true },
       { to: '/admin/settings/ai', label: 'AI model', icon: BrainCircuit, master: true },
       { to: '/admin/settings/integrations', label: 'Integrations', icon: Plug, perm: 'integrations' },
       { to: '/admin/settings/image-storage', label: 'Image setting', icon: HardDriveUpload, master: true },

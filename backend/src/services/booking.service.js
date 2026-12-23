@@ -17,6 +17,8 @@ import { notify, sendEmail, bookingEmailHtml } from './notification/notification
 import { sellerLine } from './company.service.js';
 import { emitBookingEvent, emailsGuest } from './messaging/booking.events.js';
 import { snapshotFinancials } from './documents/snapshot.js';
+import { WalletShort } from './providers/hotel/flyshop.js';
+import { alertBookingWaiting } from './supplierWallet.service.js';
 import { ApiError } from '../utils/ApiError.js';
 import { randomCode, round2, toDay } from '../utils/helpers.js';
 
@@ -418,7 +420,7 @@ async function bookWithSupplier(booking) {
   } catch (e) {
     await save({ error: String(e.detail || e.message).slice(0, 300), failedAt: new Date() });
     console.error(`[${booking.type}-api] booking`, booking.bookingCode, e.detail || e.message);
-    if (!e.detail) throw e;
+    if (e instanceof WalletShort || !e.detail) throw e;
     throw new ApiError(502, `Your payment was received, but the ${seller} has not confirmed yet. We will confirm your ${travel ? 'ticket' : 'stay'} or refund you.`);
   } finally {
     await save({ lockedAt: null });
@@ -435,29 +437,65 @@ export async function confirmBooking(booking, { paid = true } = {}) {
 
   if (booking.type === 'hotel' && booking.provider) {
     // the supplier is booked only after the money is in; if it refuses, payment reconciliation refunds the guest
-    const ticket = await bookWithSupplier(booking);
-    booking.pnr = ticket.confirmationNo;
-    booking.providerRef = ticket.providerRef;
-    booking.pushStatus('confirmed', 'system', 'Confirmed with the hotel supplier');
+    if (!(await ticketOrWait(booking))) return booking;
   } else if (booking.type === 'hotel') {
     const settings = await getSettings();
     const vendor = await Vendor.findById(booking.vendor).lean();
     const needsApproval = settings.features.requestToBook || vendor?.permissions?.instantBooking === false;
     booking.pushStatus(needsApproval ? 'pending_approval' : 'confirmed', 'system', paid ? 'Payment received' : 'To be paid at the property');
   } else {
-    // Provider ticketing happens after payment capture
-    const provider = booking.type === 'bus' ? busProviderNamed(booking.provider) : flightProviderNamed(booking.provider);
-    let ticket;
-    if (provider.hold || (booking.type === 'bus' && provider.book)) ticket = await bookWithSupplier(booking);
-    else if (booking.type === 'bus') ticket = await provider.confirm(booking.providerRef);
-    else ticket = await provider.book({ flightId: booking.trip.id, passengers: booking.passengers });
-    booking.pnr = ticket.pnr;
-    booking.ticketNo = ticket.ticketNo;
-    booking.providerRef = ticket.providerRef;
-    booking.pushStatus('confirmed', 'system', 'Ticket issued');
+    if (!(await ticketOrWait(booking))) return booking;
   }
   await booking.save();
+  return afterConfirmed(booking, { paid });
+}
 
+/** Writes the supplier's answer onto the booking (hotel API, bus or flight) and marks it confirmed. Does not save. */
+async function ticketWithSupplier(booking) {
+  if (booking.type === 'hotel') {
+    const ticket = await bookWithSupplier(booking);
+    booking.pnr = ticket.confirmationNo;
+    booking.providerRef = ticket.providerRef;
+    booking.pushStatus('confirmed', 'system', 'Confirmed with the hotel supplier');
+    return;
+  }
+  // Provider ticketing happens after payment capture
+  const provider = booking.type === 'bus' ? busProviderNamed(booking.provider) : flightProviderNamed(booking.provider);
+  let ticket;
+  if (provider.hold || (booking.type === 'bus' && provider.book)) ticket = await bookWithSupplier(booking);
+  else if (booking.type === 'bus') ticket = await provider.confirm(booking.providerRef);
+  else ticket = await provider.book({ flightId: booking.trip.id, passengers: booking.passengers });
+  booking.pnr = ticket.pnr;
+  booking.ticketNo = ticket.ticketNo;
+  booking.providerRef = ticket.providerRef;
+  booking.pushStatus('confirmed', 'system', 'Ticket issued');
+}
+
+/**
+ * Tickets with the supplier. When the FlyShop wallet is too low the guest has still paid, so the booking is kept
+ * (pending, retried by the scheduler after a top-up) instead of failing. Returns false in that case.
+ */
+async function ticketOrWait(booking) {
+  try {
+    await ticketWithSupplier(booking);
+    return true;
+  } catch (e) {
+    if (!(e instanceof WalletShort)) throw e;
+    const now = new Date();
+    booking.paymentStatus = 'paid';
+    booking.holdExpiresAt = undefined;
+    booking.supplierHold = { reason: 'wallet', since: now, attempts: 0, lastTriedAt: now, lastAlertAt: now };
+    booking.pushStatus('pending_approval', 'system', 'Paid. Waiting for the supplier to confirm');
+    await booking.save();
+    // the guest: a plain note (no wallet, no amounts). The team: the details, in the admin panel + WhatsApp + email.
+    await notify({ recipientType: 'user', recipient: booking.user, title: `Payment received · ${booking.bookingCode}`, body: "We are confirming your booking. You will be notified as soon as it is confirmed. You don't need to pay again.", type: 'booking_pending', data: { bookingId: booking._id } });
+    await alertBookingWaiting(booking, { needed: e.needed, balance: e.balance }).catch((err) => console.error('[wallet] alert', err.message));
+    return false;
+  }
+}
+
+/** Everything after a booking is confirmed: coupon, guest notice, WhatsApp/email, vendor notice */
+async function afterConfirmed(booking, { paid = true } = {}) {
   if (booking.pricing.couponCode) await Coupon.updateOne({ code: booking.pricing.couponCode }, { $inc: { usedCount: 1 } });
 
   const email = booking.primaryGuest?.email;
@@ -568,7 +606,12 @@ export async function cancelBooking(booking, { by, reason, forceFullRefund = fal
   if (booking.status === 'checked_in') throw ApiError.conflict('Guest has already checked in');
 
   let refund = { refundAmount: 0, penaltyAmount: 0 };
-  if (booking.type === 'hotel') {
+  // paid, but the supplier was never booked (wallet too low): nothing to cancel with it, the guest gets everything back
+  const unticketed = booking.status === 'pending_approval' && (await Booking.exists({ _id: booking._id, 'supplierHold.reason': { $exists: true } }));
+  if (unticketed) {
+    forceFullRefund = true;
+    refund = booking.paymentStatus === 'paid' && booking.paymentMethod !== 'at_property' ? { refundAmount: booking.pricing.totalAmount, penaltyAmount: 0 } : refund;
+  } else if (booking.type === 'hotel') {
     // nothing can be refunded that was never collected (unpaid, or to be paid at the property)
     refund = forceFullRefund && booking.paymentStatus === 'paid' && booking.paymentMethod !== 'at_property' ? { refundAmount: booking.pricing.totalAmount, penaltyAmount: 0 } : await computeHotelRefund(booking);
     if (booking.paymentMethod === 'at_property') refund = { refundAmount: 0, penaltyAmount: 0 };
@@ -744,4 +787,38 @@ export async function settleSupplierCharges() {
     settled += claimed.modifiedCount;
   }
   return settled;
+}
+
+const HOLD_ALERT_EVERY = 2 * 3600_000; // a booking that is still waiting is mentioned to the team again after this long
+
+/**
+ * Paid bookings waiting for the supplier (FlyShop wallet too low). Tries each again; after a top-up it goes through.
+ * Never refunds: the admin decides (cancel the booking from the admin panel). Safe to run twice: the supplier trail
+ * stops a repeated payment, and a booking is claimed before it is tried.
+ */
+export async function retrySupplierHolds({ id } = {}) {
+  const filter = { status: 'pending_approval', 'supplierHold.reason': { $exists: true }, ...(id && { _id: id }) };
+  const waiting = await Booking.find(filter).select('+supplierHold +supplierTrail').limit(25);
+  let done = 0;
+  for (const booking of waiting) {
+    const hold = booking.supplierHold || {};
+    // claim it so two servers do not ticket it together
+    const claim = await Booking.updateOne({ _id: booking._id, status: 'pending_approval', 'supplierHold.reason': { $exists: true }, $or: [{ 'supplierHold.busyUntil': { $exists: false } }, { 'supplierHold.busyUntil': { $lt: new Date() } }] }, { $set: { 'supplierHold.busyUntil': new Date(Date.now() + 120_000) } });
+    if (!claim.modifiedCount) continue;
+    const now = new Date();
+    try {
+      await ticketWithSupplier(booking);
+      booking.supplierHold = undefined;
+      await booking.save();
+      await afterConfirmed(booking, { paid: true });
+      done += 1;
+    } catch (e) {
+      const wallet = e instanceof WalletShort;
+      const again = !hold.lastAlertAt || now - new Date(hold.lastAlertAt) >= HOLD_ALERT_EVERY;
+      booking.supplierHold = { ...hold, reason: wallet ? 'wallet' : 'supplier', attempts: (hold.attempts || 0) + 1, lastTriedAt: now, lastAlertAt: again ? now : hold.lastAlertAt, error: wallet ? undefined : String(e.message).slice(0, 300), busyUntil: undefined };
+      await booking.save();
+      if (again) await alertBookingWaiting(booking, { needed: e.needed, balance: e.balance, again: true, error: wallet ? undefined : e.message }).catch((err) => console.error('[wallet] alert', err.message));
+    }
+  }
+  return done;
 }

@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { env } from '../../../config/env.js';
 import { ApiError } from '../../../utils/ApiError.js';
 import { encodeId, decodeId } from '../seeded.js';
-import { call, walletAuth, takesRealMoney, SupplierError } from '../hotel/flyshop.js';
+import { call, walletAuth, takesRealMoney, ensureFunds, WalletShort, walletRefused, SupplierError } from '../hotel/flyshop.js';
 
 /**
  * FlyShop bus API ("Client 2.0 Bus"). Flow: Bus_CityList → Bus_Search → Bus_SeatMap → Bus_TempBooking (holds the
@@ -26,11 +26,13 @@ function cached(key, fn, ms) {
 }
 
 /** The bus login when one is set, else the login shared with hotels and flights */
-const busAuth = () => {
+export const busLogin = () => {
   const { busUserId: userId, busPassword: password } = env.flyshop;
-  return walletAuth(userId && password ? { userId, password } : undefined);
+  return userId && password ? { userId, password } : env.flyshop;
 };
-const tradeUrl = () => env.flyshop.busTradeUrl || env.flyshop.tradeUrl;
+const busAuth = () => walletAuth(busLogin());
+export const busTradeUrl = () => env.flyshop.busTradeUrl || env.flyshop.tradeUrl;
+const tradeUrl = busTradeUrl;
 /** Read only: the wallet of the bus login (for scripts/checkFlyshopBus.js) */
 export const busWallet = () => call(`${tradeUrl()}/GetBalance`, { Auth_Header: busAuth() });
 const busCall = (method, body, opts) => call(`${env.flyshop.busUrl}/${method}`, { Auth_Header: busAuth(), ...body }, opts);
@@ -234,12 +236,14 @@ export const flyshop = {
 
     if (stage === 'held') {
       if (!this.sandbox && !takesRealMoney()) throw new SupplierError('live bus ticketing is off while payments are in test mode: save the live payment keys first', true);
+      await ensureFunds(busLogin(), tradeUrl(), expectedNet);
       await save({ stage: 'paying', refNo });
       let paid;
       try {
         paid = await call(`${tradeUrl()}/AddPayment`, { Auth_Header: busAuth(), ClientRefNo: reference, RefNo: refNo, TransactionType: 0, ProductId: WALLET_PRODUCT });
       } catch (e) {
         if (e.answered) await save({ stage: 'held' }); // refused: nothing was taken
+        if (e.answered && walletRefused(e)) throw new WalletShort(e.detail, { needed: expectedNet });
         throw e;
       }
       const debited = num(paid.DebitedAmount);

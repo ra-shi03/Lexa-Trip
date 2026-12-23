@@ -20,6 +20,8 @@ import { cleanCompany, cleanSupport } from '../../services/company.service.js';
 import { removePrivateFile } from '../../services/privateStorage.service.js';
 import { availableFrom, gatewayByName, REAL_GATEWAYS } from '../../services/payment/gateway.js';
 import { audit } from '../../services/audit.service.js';
+import { walletOverview } from '../../services/supplierWallet.service.js';
+import { retrySupplierHolds } from '../../services/booking.service.js';
 import { env } from '../../config/env.js';
 import { describeEnvSettings, saveEnvSettings, resetEnvSetting, onSettingsApplied } from '../../services/envSettings.service.js';
 import { publish } from '../../services/live.service.js';
@@ -95,7 +97,7 @@ export async function updateSettings(req, res) {
   if (section === 'integrations' && req.admin.role !== 'master') {
     const kept = (await getSettings({ fresh: true })).integrations;
     // the payment gateway switches are the master admin's (Payment gateways page)
-    req.body = { ...req.body, ai: kept.ai, payment: { ...req.body.payment, gateways: kept.payment?.gateways } };
+    req.body = { ...req.body, ai: kept.ai, wallet: kept.wallet, payment: { ...req.body.payment, gateways: kept.payment?.gateways } };
   }
   // Toggle management → master admin only (maintenance and registration switches affect everyone)
   if (section === 'features' || section === 'booking') {
@@ -421,4 +423,41 @@ export async function gatewaysSave(req, res) {
   await updateSettingsSection('integrations', { ...current, payment: { ...current.payment, gateways } }, req.admin._id);
   audit(req, 'payment.gateways', 'Setting', null, { gateways, keys: Object.keys(values).filter((k) => String(values[k] ?? '').trim()) });
   ok(res, await gatewaysOverview(), undefined, 'Saved');
+}
+
+// ── Supplier wallet (FlyShop prepaid balance; master only: it is money) ──
+async function walletPage(fresh) {
+  const overview = await walletOverview({ fresh });
+  const waiting = await Booking.find({ status: 'pending_approval', 'supplierHold.reason': { $exists: true } })
+    .select('+supplierHold bookingCode type snapshot trip pricing.totalAmount primaryGuest createdAt').sort({ createdAt: 1 }).limit(100).lean();
+  return {
+    ...overview,
+    portal: { phone: '9218501850', where: 'FlyShop partner portal → My Partner → add a top-up request' },
+    bookings: waiting.map((b) => ({
+      id: b._id, code: b.bookingCode, type: b.type, guest: b.primaryGuest?.name,
+      what: b.type === 'hotel' ? b.snapshot?.propertyName : `${b.trip?.from || ''} → ${b.trip?.to || ''}`,
+      total: b.pricing?.totalAmount, since: b.supplierHold?.since, attempts: b.supplierHold?.attempts || 0,
+      reason: b.supplierHold?.reason, error: b.supplierHold?.error,
+    })),
+  };
+}
+
+export async function walletGet(req, res) {
+  ok(res, await walletPage(req.query.fresh === '1'));
+}
+
+export async function walletSave(req, res) {
+  const level = Number(req.body.lowBalance);
+  if (!Number.isFinite(level) || level < 0 || level > 100_000_000) throw ApiError.badRequest('Enter the warning amount in rupees');
+  const current = (await getSettings({ fresh: true })).integrations;
+  await updateSettingsSection('integrations', { ...current, wallet: { ...current.wallet, lowBalance: Math.round(level) } }, req.admin._id);
+  audit(req, 'wallet.threshold', 'Setting', null, { lowBalance: Math.round(level) });
+  ok(res, await walletPage(false), undefined, 'Saved');
+}
+
+/** After a top-up: try the waiting bookings now (one, or all) instead of waiting for the next check */
+export async function walletRetry(req, res) {
+  const done = await retrySupplierHolds({ id: req.body?.id });
+  audit(req, 'wallet.retry', 'Booking', req.body?.id || null, { confirmed: done });
+  ok(res, { confirmed: done, ...(await walletPage(true)) }, undefined, done ? `${done} booking(s) confirmed` : 'Tried again: nothing could be confirmed yet');
 }
