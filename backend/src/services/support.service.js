@@ -1,5 +1,16 @@
 import { SupportTicket } from '../models/Misc.js';
 import { emitTo, ROOMS } from './socket.service.js';
+import { notify } from './notification/notification.service.js';
+
+/** The support team's bell + browser push for a new request, or a guest's new message on one. Never throws. */
+export async function alertSupportTeam(ticketId, reply = false) {
+  try {
+    const t = await SupportTicket.findById(ticketId).select('subject contact user messages').lean();
+    if (!t) return;
+    const last = t.messages?.[t.messages.length - 1]?.text || '';
+    await notify({ recipientType: 'admin', title: reply ? 'New reply on a support request' : 'New support request', body: `${t.subject || 'Support'}${last ? ` · ${last.slice(0, 90)}` : ''}`, type: 'support', data: { ticketId: t._id, link: '/admin/support' } });
+  } catch (e) { console.error('[support alert]', e.message); }
+}
 
 /**
  * Pushes the latest state of a ticket over Socket.IO (`support:ticket`):

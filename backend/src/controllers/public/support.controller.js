@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { SupportTicket } from '../../models/Misc.js';
-import { pushTicket } from '../../services/support.service.js';
+import { pushTicket, alertSupportTeam } from '../../services/support.service.js';
 import { created } from '../../utils/response.js';
 
 export const schemas = {
@@ -21,4 +21,5 @@ export async function createGuestTicket(req, res) {
   // nothing about the ticket goes back: the sender has no account to read it with
   created(res, null, 'Support request received');
   pushTicket(t._id);
+  alertSupportTeam(t._id);
 }

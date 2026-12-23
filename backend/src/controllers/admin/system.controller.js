@@ -276,8 +276,8 @@ export async function auditLogs(req, res) {
   const [items, total] = await Promise.all([AuditLog.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(), AuditLog.countDocuments(filter)]);
   ok(res, items, pageMeta(total, page, limit));
 }
-export async function notifications(_req, res) {
-  const items = await Notification.find({ recipientType: 'admin' }).sort({ createdAt: -1 }).limit(50).lean();
+export async function notifications(req, res) {
+  const items = await Notification.find({ recipientType: 'admin', ...(req.admin.role !== 'master' && { masterOnly: { $ne: true } }) }).sort({ createdAt: -1 }).limit(50).lean();
   ok(res, items, { unread: items.filter((n) => !n.read).length });
 }
 export async function markNotificationsRead(_req, res) {

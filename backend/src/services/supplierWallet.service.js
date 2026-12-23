@@ -57,7 +57,7 @@ export async function walletOverview({ fresh = false } = {}) {
 async function alertTeam({ type, key, title, body, hours }) {
   const since = new Date(Date.now() - hours * 3600_000);
   if (await Notification.exists({ recipientType: 'admin', type, 'data.key': key, createdAt: { $gte: since } })) return false;
-  await notify({ recipientType: 'admin', title, body, type, data: { key } });
+  await notify({ recipientType: 'admin', title, body, type, data: { key, link: '/admin/settings/supplier-wallet' }, masterOnly: true });
   return true;
 }
 

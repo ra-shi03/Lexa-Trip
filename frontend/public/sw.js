@@ -6,10 +6,17 @@ self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) =
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data.json().data || {}; } catch { /* not JSON */ }
-  e.waitUntil(Promise.all([
-    self.registration.showNotification(d.title || 'LexaTrip', { body: d.body || '', icon: '/api/v1/public/brand/icon/192.png', data: { link: d.link || '/' } }),
-    self.clients.matchAll({ type: 'window' }).then((list) => list.forEach((c) => c.postMessage({ type: 'lt-push' }))),
-  ]));
+  e.waitUntil(self.clients.matchAll({ type: 'window' }).then((list) => {
+    const visible = list.some((c) => c.visibilityState === 'visible');
+    list.forEach((c) => c.postMessage({ type: 'lt-push' }));
+    // The notification always shows. An open panel plays its own ring for these alerts (src/lib/sound.js), so the
+    // notification is silent then (no second beep on top). Otherwise silent:false = the device plays its own default sound.
+    const rung = d.ring === '1' && visible;
+    return self.registration.showNotification(d.title || 'LexaTrip', {
+      body: d.body || '', icon: '/api/v1/public/brand/icon/192.png', badge: '/api/v1/public/brand/icon/192.png',
+      silent: rung, vibrate: rung ? [] : [200, 100, 200], requireInteraction: d.urgent === '1', data: { link: d.link || '/' },
+    });
+  }));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();

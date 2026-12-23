@@ -5,7 +5,8 @@ import { recordVisit, setConsent } from '../../services/messaging/abandoned.js';
 import Booking from '../../models/Booking.js';
 import Property from '../../models/Property.js';
 import { Notification, Review, SupportTicket } from '../../models/Misc.js';
-import { pushTicket } from '../../services/support.service.js';
+import { notify } from '../../services/notification/notification.service.js';
+import { pushTicket, alertSupportTeam } from '../../services/support.service.js';
 import { ok, created } from '../../utils/response.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { canReviewBooking } from '../../services/review.service.js';
@@ -131,6 +132,7 @@ export async function createReview(req, res) {
     { rating: { avg: Math.round((agg[0]?.avg || 0) * 10) / 10, count: agg[0]?.count || 0 } }
   );
   publish('content', { scope: 'reviews', propertyId: b.property });
+  if (b.vendor) notify({ recipientType: 'vendor', recipient: b.vendor, title: `New ${review.rating}-star review`, body: `${b.snapshot?.propertyName || 'Your property'}${review.comment ? ` · ${String(review.comment).slice(0, 90)}` : ''}`, type: 'review', data: { propertyId: b.property } }).catch(() => {});
   created(res, review, 'Thanks! Your review and rating have been published.');
 }
 
@@ -142,6 +144,7 @@ export async function createTicket(req, res) {
   const t = await SupportTicket.create({ user: req.user._id, booking: req.body.bookingId, subject: req.body.subject, category: req.body.category, messages: [{ from: 'user', text: req.body.message }] });
   created(res, t, 'Support request submitted');
   pushTicket(t._id);
+  alertSupportTeam(t._id);
 }
 export async function replyTicket(req, res) {
   const t = await SupportTicket.findOne({ _id: req.params.id, user: req.user._id });
@@ -151,6 +154,7 @@ export async function replyTicket(req, res) {
   await t.save();
   ok(res, t);
   pushTicket(t._id);
+  alertSupportTeam(t._id, true);
 }
 
 /** Delete account: anonymises the profile (bookings are kept for vendor/finance records) and signs the guest out everywhere. */

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { ArrowLeft, Bell } from 'lucide-react';
+import { PushPrompt } from '@/components/panel/PushPrompt';
 import { FloatingNav } from '@/components/layout/FloatingNav';
 import { useSettings } from '@/context/SettingsContext';
 import { useAuth } from '@/context/AuthContext';
@@ -42,6 +43,7 @@ export function AppShell() {
           </div>
         </header>
       )}
+      {user && isRoot && <div className="px-4 pt-3"><PushPrompt role="user" /></div>}
       <main><Outlet /></main>
       {isRoot && <FloatingNav tabs={tabs} activeIdx={activeIdx} />}
     </div>

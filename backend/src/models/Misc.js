@@ -24,6 +24,7 @@ const notificationSchema = new mongoose.Schema(
     body: String,
     type: String, // booking_confirmed, booking_cancelled, vendor_pending …
     data: Object,
+    masterOnly: Boolean, // admin alerts about money (FlyShop wallet): the master admin only, never a sub-admin
     read: { type: Boolean, default: false },
   },
   { timestamps: true },

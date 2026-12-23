@@ -9,10 +9,10 @@ const MAX_DEVICES = 10; // newest devices per account
 export const pushConfigured = firebaseConfigured;
 
 /** Returns 'sent', 'gone' (token no longer valid → delete it) or an error message */
-export async function sendToToken(device, { title, body, link }) {
-  const data = { title: String(title || ''), body: String(body || ''), link: link || '/' };
+export async function sendToToken(device, { title, body, link, urgent, ring }) {
+  const data = { title: String(title || ''), body: String(body || ''), link: link || '/', ...(urgent && { urgent: '1' }), ...(ring && { ring: '1' }) };
   // Web gets data only (our service worker draws it); native apps need a `notification` block
-  const message = { token: device.token, data, ...(device.platform === 'web' ? { webpush: { headers: { Urgency: 'high', TTL: '86400' } } } : { notification: { title: data.title, body: data.body } }) };
+  const message = { token: device.token, data, ...(device.platform === 'web' ? { webpush: { headers: { Urgency: 'high', TTL: '86400' } } } : { notification: { title: data.title, body: data.body }, android: { priority: 'high', notification: { sound: 'default' } }, apns: { payload: { aps: { sound: 'default' } } } }) };
   const res = await fetch(`https://fcm.googleapis.com/v1/projects/${firebaseProjectId()}/messages:send`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${await firebaseAccessToken()}`, 'Content-Type': 'application/json' },
@@ -49,12 +49,12 @@ export async function pushToDevices(devices, message) {
 }
 
 /** Push to every device of one account; no `recipient` = all active admins (same audience as the in-app list). */
-export async function sendPush({ recipientType, recipient, title, body, link }) {
+export async function sendPush({ recipientType, recipient, title, body, link, urgent, ring, masterOnly }) {
   if (!pushConfigured()) return;
-  const who = recipient ? { recipient } : recipientType === 'admin' ? { recipient: { $in: await Admin.find({ status: 'active' }).distinct('_id') } } : null;
+  const who = recipient ? { recipient } : recipientType === 'admin' ? { recipient: { $in: await Admin.find({ status: 'active', ...(masterOnly && { role: 'master' }) }).distinct('_id') } } : null;
   if (!who) return;
   const devices = await PushToken.find({ recipientType, ...who }).sort({ updatedAt: -1 }).limit(recipient ? MAX_DEVICES : 200).lean();
-  if (devices.length) await deliver(devices, { title, body, link });
+  if (devices.length) await deliver(devices, { title, body, link, urgent, ring });
 }
 
 /** Express handlers for /push-token in the user, vendor and admin routers */

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { PushPrompt } from '../panel/PushPrompt';
+import { createRinger } from '../../lib/sound';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { Menu, X, LogOut, Bell, ExternalLink, ChevronDown, Lock, Search, KeyRound } from 'lucide-react';
 import { Logo } from './Logo';
@@ -102,6 +104,17 @@ export function PanelLayout({ nav, account, roleLabel, onLogout, homeTo, notific
   const { pathname } = useLocation();
   const navigate = useNavigate();
   useEffect(() => setOpen(false), [pathname]);
+  // rings (wallet low for the admin, new booking for a vendor) while the panel is open: checked every 20 s and right after a push
+  useEffect(() => {
+    if (!notificationsTo) return undefined;
+    const check = createRinger(`${notificationsTo}`);
+    check();
+    const t = setInterval(check, 20_000);
+    const onPush = (e) => { if (e.data?.type === 'lt-push') check(); };
+    navigator.serviceWorker?.addEventListener('message', onPush);
+    document.addEventListener('visibilitychange', check);
+    return () => { clearInterval(t); navigator.serviceWorker?.removeEventListener('message', onPush); document.removeEventListener('visibilitychange', check); };
+  }, [notificationsTo]);
 
   const sidebar = (
     <div className="flex h-full flex-col bg-secondary text-white">
@@ -147,7 +160,7 @@ export function PanelLayout({ nav, account, roleLabel, onLogout, homeTo, notific
             </details>
           </div>
         </header>
-        <main className="mx-auto max-w-[1400px] p-4 sm:p-6 lg:p-8"><Outlet /></main>
+        <main className="mx-auto max-w-[1400px] p-4 sm:p-6 lg:p-8"><PushPrompt role={notificationsTo?.startsWith('/admin') ? 'admin' : 'vendor'} className="mb-4" /><Outlet /></main>
       </div>
     </div>
   );

@@ -33,14 +33,24 @@ export async function sendEmail({ to, subject, html }) {
   }
 }
 
+/** Alerts that must not be missed: they stay on screen until tapped (the device's own sound plays for every alert) */
+const URGENT = new Set(['wallet_low', 'supplier_wait', 'payment_failed']);
+/** Alerts with their own ring while the panel is open (public/serious-strike-533.mp3, opening-message-tone.mp3): see lib/sound.js */
+const RING = new Set(['wallet_low', 'new_booking']);
+
 /** Where tapping the push takes the recipient */
-const linkFor = (type, data) => (type !== 'user' ? `/${type}/notifications` : data?.bookingId ? `/booking/${data.bookingId}` : '/account/notifications');
+const linkFor = (type, data) => {
+  if (data?.link && String(data.link).startsWith('/')) return data.link; // the sender says exactly where it should open
+  if (type === 'user') return data?.bookingId ? `/booking/${data.bookingId}` : '/account/notifications';
+  return data?.bookingId ? `/${type}/bookings` : `/${type}/notifications`;
+};
 
 /** In-app notification + push to the recipient's devices (+ optional email). */
-export async function notify({ recipientType, recipient, title, body, type, data, email }) {
-  await Notification.create({ recipientType, recipient, title, body, type, data }).catch(() => {});
+export async function notify({ recipientType, recipient, title, body, type, data, email, masterOnly }) {
+  // data.link (a path on this site) is where tapping the alert opens; it is kept with the in-app notification too
+  await Notification.create({ recipientType, recipient, title, body, type, data, ...(masterOnly && { masterOnly: true }) }).catch(() => {});
   // not awaited: a slow push service must never delay a booking
-  sendPush({ recipientType, recipient, title, body, link: linkFor(recipientType, data) }).catch((e) => console.error('[push]', e.message));
+  sendPush({ recipientType, recipient, title, body, link: linkFor(recipientType, data), urgent: URGENT.has(type), ring: RING.has(type), masterOnly }).catch((e) => console.error('[push]', e.message));
   if (email) await sendEmail({ to: email, subject: title, html: `<p>${body}</p>` });
 }
 
