@@ -1,4 +1,4 @@
-import { api } from './api';
+import { api, tokens } from './api';
 
 /**
  * Rings for the few alerts that must not be missed, played while the vendor or admin panel is open.
@@ -34,8 +34,10 @@ export function createRinger(endpoint) {
   let primed = false;
   return async function check() {
     if (document.visibilityState !== 'visible') return;
+    const role = endpoint.startsWith('/admin') ? 'admin' : 'vendor';
+    if (!tokens.get(role)) return; // signed out (here or in another tab): nothing to ask, and no error to show
     let items;
-    try { items = (await api.get(endpoint)).data; } catch { return; }
+    try { items = (await api.get(endpoint, undefined, { _silentAuth: true })).data; } catch { return; }
     if (!Array.isArray(items)) return;
     const fresh = items.filter((n) => !seen.has(n._id));
     items.forEach((n) => seen.add(n._id));
