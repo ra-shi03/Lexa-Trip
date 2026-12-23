@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { Plane, Luggage, Check, ArrowRight, Info, Repeat } from 'lucide-react';
+import { Plane, Luggage, Check, ArrowRight, Info, Repeat, Search as SearchIcon } from 'lucide-react';
 import { Container } from '../Container';
 import { FlightSearchForm } from '@/components/search/SearchForms';
 import { PaymentStep } from '@/components/travel/PaymentStep';
@@ -12,7 +12,7 @@ import { useApi } from '@/hooks/useApi';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
-import { money, time, duration, dateFull, cx, titleCase, today } from '@/lib/format';
+import { money, time, duration, dateFull, dateLabel, cx, titleCase, today } from '@/lib/format';
 import { validGstin } from '@/lib/gstin';
 
 const stopsLabel = (leg) => (leg.stops ? leg.stopover || `${leg.stops} stop` : 'Non-stop');
@@ -76,6 +76,7 @@ export function FlightsPage() {
   const round = Boolean(q.returnDate);
   const { data, meta, loading, error, reload } = useApi(() => api.get('/public/flights/search', q), [sp.toString()], { enabled: Boolean(has), refreshWhile: (m) => m.searching, refreshEvery: (m) => m.retryIn, refreshLimit: 60 });
   const waiting = loading || Boolean(meta?.searching && !data?.outbound?.length);
+  const [editing, setEditing] = useState(false); // the search collapses into a summary pill once results show
   const [sort, setSort] = useState('price');
   const [nonStop, setNonStop] = useState(false);
   const [airline, setAirline] = useState('');
@@ -118,9 +119,23 @@ export function FlightsPage() {
   return (
     <div className="pb-10">
       <title>Flights | LexaTrip</title>
-      <section className="border-b border-line bg-gradient-to-b from-primary-soft/50 to-bg py-8">
-        <Container>{!has && <h1 className="mb-6 text-3xl font-extrabold">Search cheap flights</h1>}<FlightSearchForm initial={q} /></Container>
-      </section>
+      {has ? (
+        <div className="sticky below-header z-20 border-b border-line bg-bg/95 px-4 py-3 backdrop-blur">
+          <button type="button" onClick={() => setEditing((v) => !v)} aria-expanded={editing} className="flex w-full items-center gap-3 rounded-full border border-line bg-card px-4 py-2.5 text-left shadow-sm transition active:scale-[.99]">
+            <SearchIcon size={20} className="flex-none text-primary" />
+            <span className="min-w-0 flex-1 leading-tight">
+              <span className="block truncate text-base font-bold">{q.from} → {q.to}</span>
+              <span className="block truncate text-[13px] text-muted">{dateLabel(q.date)}{q.returnDate ? ` – ${dateLabel(q.returnDate)}` : ''} · {Number(q.adults || 1) + Number(q.children || 0) + Number(q.infants || 0)} traveller(s) · {titleCase(q.cabin || 'economy')}</span>
+            </span>
+            <span className="rounded-full bg-primary-soft px-3 py-1 text-[13px] font-bold text-primary">{editing ? 'Close' : 'Edit'}</span>
+          </button>
+          {editing && <div className="animate-fade-up mt-3"><FlightSearchForm initial={q} onSearch={() => setEditing(false)} /></div>}
+        </div>
+      ) : (
+        <section className="border-b border-line bg-gradient-to-b from-primary-soft/50 to-bg py-8">
+          <Container><h1 className="mb-6 text-3xl font-extrabold">Search cheap flights</h1><FlightSearchForm initial={q} /></Container>
+        </section>
+      )}
       {has && (
         <Container className="pt-6">
           {round && data && <Tabs className="mb-4" value={tab} onChange={setLeg} tabs={tabs} />}

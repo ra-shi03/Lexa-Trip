@@ -60,7 +60,7 @@ export function StaySearchForm({ initial, compact, onSearch }) {
   );
 }
 
-export function BusSearchForm({ initial = {} }) {
+export function BusSearchForm({ initial = {}, onSearch }) {
   const [from, setFrom] = useState(initial.from || '');
   const [to, setTo] = useState(initial.to || '');
   const [date, setDate] = useState(initial.date || isoDate(addDays(new Date(), 1)));
@@ -72,6 +72,7 @@ export function BusSearchForm({ initial = {} }) {
     if (!from || !to) return toast.error('Enter both source and destination');
     if (from.toLowerCase() === to.toLowerCase()) return toast.error('Source and destination must be different');
     navigate(`/bus?${new URLSearchParams({ from, to, date })}`);
+    onSearch?.();
   };
   return (
     <form onSubmit={submit} className="search-bar">
@@ -85,7 +86,7 @@ export function BusSearchForm({ initial = {} }) {
   );
 }
 
-export function FlightSearchForm({ initial = {} }) {
+export function FlightSearchForm({ initial = {}, onSearch }) {
   const [trip, setTrip] = useState(initial.returnDate ? 'round' : 'oneway');
   const [from, setFrom] = useState(initial.from || 'DEL');
   const [to, setTo] = useState(initial.to || '');
@@ -103,6 +104,7 @@ export function FlightSearchForm({ initial = {} }) {
     const p = new URLSearchParams({ from, to, date, adults: pax.adults, children: pax.children, infants: pax.infants, cabin });
     if (trip === 'round') p.set('returnDate', returnDate);
     navigate(`/flights?${p}`);
+    onSearch?.();
   };
   return (
     <div>
