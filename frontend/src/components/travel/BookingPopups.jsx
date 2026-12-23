@@ -144,7 +144,7 @@ export function CancelPopup({ open, booking: b, preview, onClose, onCancelled })
           <div className="stagger mt-3 flex items-center justify-between rounded-2xl border border-line px-4 py-3" style={{ '--i': 1 }}>
             <span className="text-sm text-muted">{refund !== undefined ? 'You’ll get back' : 'Refund'}</span>
             {refund !== undefined
-              ? <span className="text-right"><b className="text-lg text-success"><CountUp value={refund} /></b>{preview.penaltyAmount > 0 && <span className="block text-xs text-muted">Charge {money(preview.penaltyAmount, true)}</span>}</span>
+              ? <span className="text-right"><b className="text-lg text-success"><CountUp value={refund} /></b>{preview.penaltyAmount > 0 && <span className="block text-xs text-muted">Charge {money(preview.penaltyAmount, true)}{preview.rule ? ` · ${preview.rule}` : ''}</span>}</span>
               : <span className="text-right text-sm font-semibold">{preview?.note || 'As per the fare rules'}</span>}
           </div>
           <p className="stagger mb-2 mt-4 text-sm font-bold" style={{ '--i': 2 }}>Why are you cancelling?</p>

@@ -17,6 +17,7 @@ import { notify, sendEmail, bookingEmailHtml } from './notification/notification
 import { sellerLine } from './company.service.js';
 import { emitBookingEvent, emailsGuest } from './messaging/booking.events.js';
 import { snapshotFinancials } from './documents/snapshot.js';
+import { chargeFor, hoursToCheckIn } from './cancellationCharge.service.js';
 import { WalletShort } from './providers/hotel/flyshop.js';
 import { alertBookingWaiting } from './supplierWallet.service.js';
 import { ApiError } from '../utils/ApiError.js';
@@ -585,9 +586,11 @@ export async function computeHotelRefund(booking) {
   }
   if (booking.ratePlan?.refundable === false) return { refundAmount: round2(booking.pricing.taxes), penaltyAmount: round2(paid - booking.pricing.taxes) };
   const property = await Property.findById(booking.property).lean();
+  // the admin's own cancellation charges (when switched on) replace the property's policy for vendor stays
+  const custom = booking.provider ? null : await chargeFor(booking, property);
+  if (custom) return { refundAmount: round2(paid - custom.amount), penaltyAmount: custom.amount, chargePercent: custom.percent, rule: custom.rule };
   const policy = property?.cancellationPolicy || { type: 'free', freeCancellationHours: 24, penaltyPercent: 0 };
-  const checkInAt = new Date(toDay(booking.checkIn).getTime() + 14 * 3600000); // ≈ 14:00 check-in
-  const hoursLeft = (checkInAt - Date.now()) / 3600000;
+  const hoursLeft = hoursToCheckIn(booking, property); // the property's check-in time, in the platform timezone
   if (policy.type === 'non_refundable') return { refundAmount: 0, penaltyAmount: paid };
   if (hoursLeft >= (policy.freeCancellationHours ?? 24)) return { refundAmount: paid, penaltyAmount: 0 };
   const firstNight = booking.pricing.nightly?.[0]?.amount * booking.rooms || 0;
@@ -644,6 +647,7 @@ export async function cancelBooking(booking, { by, reason, forceFullRefund = fal
     reason,
     refundAmount: refund.refundAmount,
     penaltyAmount: refund.penaltyAmount,
+    ...(refund.rule && { chargeRule: refund.rule, chargePercent: refund.chargePercent }),
     refundStatus: refund.pending ? 'requested' : refund.refundAmount > 0 ? 'approved' : 'none',
     ...(refund.pending && { supplierPending: true, note: 'Waiting for the airline to confirm its cancellation charge. The refund follows.' }),
   };
@@ -678,6 +682,8 @@ export async function cancelBooking(booking, { by, reason, forceFullRefund = fal
   if (refunded) emitBookingEvent('booking.refund', booking);
 
   await notify({ recipientType: 'user', recipient: booking.user, title: `Booking cancelled · ${booking.bookingCode}`, body: refund.refundAmount ? `Refund of ₹${refund.refundAmount} initiated` : 'No refund applicable as per policy', type: 'booking_cancelled', data: { bookingId: booking._id } });
+  // the guest's cancellation reaches the admin: the bell, and the booking waits in Refunds if the money could not go back yet
+  if (by === 'user' && !unpaid) await notify({ recipientType: 'admin', title: `Guest cancelled · ${booking.bookingCode}`, body: `${booking.type === 'hotel' ? booking.snapshot?.propertyName : `${booking.trip?.from} → ${booking.trip?.to}`}.${booking.cancellation.chargeRule ? ` ${booking.cancellation.chargeRule}.` : ''} ${booking.cancellation.refundStatus === 'processed' ? 'Refund sent.' : booking.cancellation.refundStatus === 'requested' ? 'Waiting for the supplier’s charge.' : booking.cancellation.refundAmount ? 'Refund needs attention in Refunds.' : 'No refund due.'}`, type: 'booking_cancelled', data: { bookingId: booking._id } }).catch(() => {});
   if (booking.vendor) await notify({ recipientType: 'vendor', recipient: booking.vendor, title: `Booking cancelled · ${booking.bookingCode}`, body: reason || '', type: 'booking_cancelled', data: { bookingId: booking._id } });
   return booking;
 }

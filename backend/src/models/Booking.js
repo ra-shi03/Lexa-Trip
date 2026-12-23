@@ -101,6 +101,8 @@ const bookingSchema = new mongoose.Schema(
       refundStatus: { type: String, enum: ['none', 'requested', 'approved', 'processed', 'rejected'], default: 'none' },
       processedAt: Date,
       note: String,
+      chargeRule: String, // which of the admin's cancellation conditions applied (shown to the guest)
+      chargePercent: Number,
       supplierPending: Boolean, // the supplier has not told its cancellation charge yet; refundAmount is filled in later
     },
     channelBookingRef: String,

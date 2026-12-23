@@ -20,6 +20,7 @@ import { cleanCompany, cleanSupport } from '../../services/company.service.js';
 import { removePrivateFile } from '../../services/privateStorage.service.js';
 import { availableFrom, gatewayByName, REAL_GATEWAYS } from '../../services/payment/gateway.js';
 import { audit } from '../../services/audit.service.js';
+import { cleanCharges, withLabels } from '../../services/cancellationCharge.service.js';
 import { walletOverview } from '../../services/supplierWallet.service.js';
 import { retrySupplierHolds } from '../../services/booking.service.js';
 import { env } from '../../config/env.js';
@@ -81,6 +82,8 @@ export async function updateSettings(req, res) {
   if (req.admin.role !== 'master' && ['finance', 'commission'].includes(perm)) throw ApiError.forbidden('Restricted to the master admin');
   // who may publish is the master admin's choice: a sub-admin's save keeps it as it is
   if (section === 'seo' && req.admin.role !== 'master') req.body = { ...req.body, publishing: (await getSettings()).seo.publishing };
+  // the cancellation charges change only on their own page (master admin)
+  if (section === 'booking') req.body = { ...req.body, cancellationCharges: (await getSettings({ fresh: true })).booking.cancellationCharges };
   // Platform timezone changes what "today" means for every booking and deal → master admin only, valid IANA zone only
   if (section === 'regional') {
     if (req.admin.role !== 'master') throw ApiError.forbidden('Only the master admin can change the platform timezone');
@@ -457,4 +460,17 @@ export async function walletRetry(req, res) {
   const done = await retrySupplierHolds({ id: req.body?.id });
   audit(req, 'wallet.retry', 'Booking', req.body?.id || null, { confirmed: done });
   ok(res, { confirmed: done, ...(await walletPage(true)) }, undefined, done ? `${done} booking(s) confirmed` : 'Tried again: nothing could be confirmed yet');
+}
+
+// ── Settings → Cancellation charges (master only) ──
+export async function cancellationChargesGet(_req, res) {
+  ok(res, withLabels((await getSettings({ fresh: true })).booking.cancellationCharges));
+}
+
+export async function cancellationChargesSave(req, res) {
+  const booking = (await getSettings({ fresh: true })).booking;
+  const rules = cleanCharges(req.body, booking.cancellationCharges);
+  await updateSettingsSection('booking', { ...booking, cancellationCharges: rules }, req.admin._id);
+  audit(req, 'cancellation.charges', 'Setting', null, { enabled: rules.enabled, basis: rules.basis, tiers: rules.tiers.filter((t) => t.enabled).map((t) => `${t.key}:${t.percent}%`) });
+  ok(res, withLabels(rules), undefined, 'Saved');
 }

@@ -150,7 +150,7 @@ export default function BookingDetail() {
         onConfirm={doCancel}
         loading={busy}
         title="Cancel this booking?"
-        message={preview?.refundAmount !== undefined ? `As per the cancellation policy you’ll receive a refund of ${money(preview.refundAmount, true)}${preview.penaltyAmount ? ` (cancellation charge ${money(preview.penaltyAmount, true)})` : ''}.` : preview?.note || 'Refund will be calculated as per the fare rules.'}
+        message={preview?.refundAmount !== undefined ? `As per the cancellation policy you’ll receive a refund of ${money(preview.refundAmount, true)}${preview.penaltyAmount ? ` (cancellation charge ${money(preview.penaltyAmount, true)})` : ''}.${preview.rule ? ` ${preview.rule}.` : ''}` : preview?.note || 'Refund will be calculated as per the fare rules.'}
         confirmLabel="Cancel booking"
         withReason
         reasonLabel="Why are you cancelling?"

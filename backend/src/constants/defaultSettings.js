@@ -156,6 +156,19 @@ export const DEFAULT_SETTINGS = {
     maxCashAmount: 0, // largest booking that may be paid at the property (0 = no limit)
     convenienceFee: 0,
     currency: 'INR',
+    /** Charge when a guest cancels a vendor stay late — Admin → Settings → Cancellation charges. Off = each property's own policy. */
+    cancellationCharges: {
+      enabled: false,
+      basis: 'total', // total | first_night: what the percentage is taken from
+      graceMinutes: { enabled: true, minutes: 60 }, // free cancellation soon after booking
+      tiers: [ // hours before check-in; fromHours null = any time before; the admin ticks which apply
+        { key: 'h48', enabled: false, fromHours: 48, toHours: 72, percent: 10 },
+        { key: 'h24', enabled: true, fromHours: 24, toHours: 48, percent: 25 },
+        { key: 'h6', enabled: true, fromHours: 6, toHours: 24, percent: 50 },
+        { key: 'h0', enabled: true, fromHours: 0, toHours: 6, percent: 75 },
+        { key: 'late', enabled: true, fromHours: null, toHours: 0, percent: 100 }, // after the check-in time
+      ],
+    },
   },
   /** India GST slabs for accommodation (configurable — verify current rates with your CA) */
   tax: {

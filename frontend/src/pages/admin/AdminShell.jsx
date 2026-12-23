@@ -108,6 +108,7 @@ export function AdminShell() {
       { to: '/admin/subadmins', label: 'Sub-admins', icon: UserCog, master: true },
       { to: '/admin/audit', label: 'Audit log', icon: ScrollText, master: true },
       { to: '/admin/settings/region', label: 'Region & time', icon: Globe2, master: true },
+      { to: '/admin/settings/cancellation-charges', label: 'Cancellation charges', icon: CircleX, master: true },
     ] },
     { section: 'Developer', items: [
       { to: '/admin/settings/env', label: 'Env management', icon: Database, master: true },
