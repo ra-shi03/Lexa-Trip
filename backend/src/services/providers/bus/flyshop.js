@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { env } from '../../../config/env.js';
 import { ApiError } from '../../../utils/ApiError.js';
 import { encodeId, decodeId } from '../seeded.js';
-import { call, walletAuth, SupplierError } from '../hotel/flyshop.js';
+import { call, walletAuth, takesRealMoney, SupplierError } from '../hotel/flyshop.js';
 
 /**
  * FlyShop bus API ("Client 2.0 Bus"). Flow: Bus_CityList → Bus_Search → Bus_SeatMap → Bus_TempBooking (holds the
@@ -25,7 +25,15 @@ function cached(key, fn, ms) {
   return value;
 }
 
-const busCall = (method, body, opts) => call(`${env.flyshop.busUrl}/${method}`, { Auth_Header: walletAuth(), ...body }, opts);
+/** The bus login when one is set, else the login shared with hotels and flights */
+const busAuth = () => {
+  const { busUserId: userId, busPassword: password } = env.flyshop;
+  return walletAuth(userId && password ? { userId, password } : undefined);
+};
+const tradeUrl = () => env.flyshop.busTradeUrl || env.flyshop.tradeUrl;
+/** Read only: the wallet of the bus login (for scripts/checkFlyshopBus.js) */
+export const busWallet = () => call(`${tradeUrl()}/GetBalance`, { Auth_Header: busAuth() });
+const busCall = (method, body, opts) => call(`${env.flyshop.busUrl}/${method}`, { Auth_Header: busAuth(), ...body }, opts);
 const num = (v) => Number(String(v ?? '').replace(/,/g, '')) || 0;
 const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim();
 
@@ -225,10 +233,11 @@ export const flyshop = {
     if (stage === 'paying') throw new SupplierError(`the wallet payment for ${refNo} had no answer. Check it with FlyShop; it will not be paid again`, true);
 
     if (stage === 'held') {
+      if (!this.sandbox && !takesRealMoney()) throw new SupplierError('live bus ticketing is off while payments are in test mode: save the live payment keys first', true);
       await save({ stage: 'paying', refNo });
       let paid;
       try {
-        paid = await call(`${env.flyshop.tradeUrl}/AddPayment`, { Auth_Header: walletAuth(), ClientRefNo: reference, RefNo: refNo, TransactionType: 0, ProductId: WALLET_PRODUCT });
+        paid = await call(`${tradeUrl()}/AddPayment`, { Auth_Header: busAuth(), ClientRefNo: reference, RefNo: refNo, TransactionType: 0, ProductId: WALLET_PRODUCT });
       } catch (e) {
         if (e.answered) await save({ stage: 'held' }); // refused: nothing was taken
         throw e;

@@ -42,6 +42,8 @@ const requestId = () => `${Date.now()}${Math.floor(Math.random() * 900 + 100)}`;
 const auth = () => ({ IPAddress: env.flyshop.ipAddress, Password: env.flyshop.password, RequestId: requestId(), UserId: env.flyshop.userId });
 
 /** The `Auth_Header` spelling used by the wallet (trade) and bus services */
+/** A live ticket is paid from the platform's wallet, so the guest's payment must be real too */
+export const takesRealMoney = () => (env.payment.provider === 'razorpay' && String(env.payment.razorpayKeyId).startsWith('rzp_live_')) || (env.payment.provider === 'phonepe' && env.payment.phonepeEnv === 'live');
 export const walletAuth = (login = env.flyshop) => ({ IP_Address: env.flyshop.ipAddress, Password: login.password, Request_Id: requestId(), UserId: login.userId, IMEI_Number: '' });
 
 export async function call(url, body, { timeout = 45000 } = {}) {

@@ -171,6 +171,10 @@ function build(source) {
     // flights may have their own login (FlyShop issues live flight access separately); used only when both are set
     flightUserId: source.FLYSHOP_FLIGHT_USER_ID || '',
     flightPassword: source.FLYSHOP_FLIGHT_PASSWORD || '',
+    // buses may have their own login (FlyShop issues live bus access separately); used only when both are set
+    busUserId: source.FLYSHOP_BUS_USER_ID || '',
+    busPassword: source.FLYSHOP_BUS_PASSWORD || '',
+    busTradeUrl: (source.FLYSHOP_BUS_TRADE_URL || '').replace(/\/+$/, ''), // wallet of that login; empty = tradeUrl
     flightTradeUrl: (source.FLYSHOP_FLIGHT_TRADE_URL || '').replace(/\/+$/, ''), // wallet of that login; empty = tradeUrl
   },
   busProvider: source.BUS_PROVIDER || 'mock',

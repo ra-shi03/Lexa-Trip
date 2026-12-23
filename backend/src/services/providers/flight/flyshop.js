@@ -4,7 +4,7 @@ import { env } from '../../../config/env.js';
 import { ApiError } from '../../../utils/ApiError.js';
 import { round2 } from '../../../utils/helpers.js';
 import { encodeId, decodeId } from '../seeded.js';
-import { call, walletAuth, SupplierError } from '../hotel/flyshop.js';
+import { call, walletAuth, takesRealMoney, SupplierError } from '../hotel/flyshop.js';
 
 /**
  * FlyShop flight API ("Client 2.0 Air"). Flow: Air_Search → Air_Reprice (live fare + what each passenger must give)
@@ -71,8 +71,6 @@ const airCall = (method, body, opts) => logged(`${env.flyshop.airUrl}/${method}`
 /** Read only: the wallet of the flight login (for scripts/checkFlyshopFlight.js) */
 export const flightWallet = () => call(`${tradeUrl()}/GetBalance`, { Auth_Header: flightAuth() });
 
-/** A live ticket is paid from the platform's wallet, so the guest's payment must be real too */
-const takesRealMoney = () => (env.payment.provider === 'razorpay' && String(env.payment.razorpayKeyId).startsWith('rzp_live_')) || (env.payment.provider === 'phonepe' && env.payment.phonepeEnv === 'live');
 const num = (v) => Number(String(v ?? '').replace(/,/g, '')) || 0;
 const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim();
 const titleCase = (s) => clean(s).toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
