@@ -36,6 +36,13 @@ const select = (key, label, options, extra = {}) => text(key, label, {
   type: 'select', options, check: (v) => (options.some((o) => o.value === v) ? v : bad('Choose one of the options')), ...extra,
 });
 
+/** What guests get from a travel API right now, for the badge on its card */
+function apiStatus(provider, url, what) {
+  if (!provider || provider === 'none') return { label: 'Off', tone: 'neutral' };
+  if (provider === 'mock') return { label: `Sandbox: made-up ${what}`, tone: 'neutral' };
+  return /\buat\./.test(url || '') ? { label: 'FlyShop test server', tone: 'warning' } : { label: 'FlyShop live', tone: 'success' };
+}
+
 export const ENV_GROUPS = [
   { title: 'Website', fields: [
     text('SITE_URL', 'Website address', { check: webAddress, hint: 'Used in links, emails and the sitemap', current: () => env.siteUrl }),
@@ -102,24 +109,32 @@ export const ENV_GROUPS = [
     secret('OPENAI_API_KEY', 'OpenAI API key'),
     secret('ANTHROPIC_API_KEY', 'Anthropic (Claude) API key'),
   ] }, // which company and model is used: Admin → Developer → AI model
-  { title: 'Travel and channel APIs', fields: [
-    select('HOTEL_PROVIDER', 'Hotel API', [{ value: 'none', label: 'None (vendor hotels only)' }, { value: 'flyshop', label: 'FlyShop' }, { value: 'mock', label: 'Sandbox (made-up hotels, testing only)' }]),
-    select('BUS_PROVIDER', 'Bus API', [{ value: 'mock', label: 'Sandbox (made-up buses, testing only)' }, { value: 'flyshop', label: 'FlyShop' }]),
-    select('FLIGHT_PROVIDER', 'Flight API', [{ value: 'mock', label: 'Sandbox (made-up flights, testing only)' }, { value: 'flyshop', label: 'FlyShop' }]),
-    text('FLYSHOP_USER_ID', 'FlyShop user id', { hint: 'One login for hotels, buses and flights' }),
+  { title: 'FlyShop login and wallet', note: 'One login and wallet for hotels, and for buses and flights unless they have their own login below. Give FlyShop the server IP so it can be whitelisted (at most 3 addresses).', fields: [
+    text('FLYSHOP_USER_ID', 'FlyShop user id'),
     secret('FLYSHOP_PASSWORD', 'FlyShop password'),
     text('FLYSHOP_IP_ADDRESS', 'FlyShop IP address', { hint: 'The server IP registered with FlyShop' }),
+    text('FLYSHOP_TRADE_URL', 'FlyShop trade API address', { hint: 'Wallet. Empty = test server', check: match(/^https?:\/\/\S+$/, 'Enter a web address') }),
+  ] },
+  { title: 'Hotel API', status: () => apiStatus(env.hotelProvider, env.flyshop.hotelUrl, 'hotels'), fields: [
+    select('HOTEL_PROVIDER', 'Hotel API', [{ value: 'none', label: 'None (vendor hotels only)' }, { value: 'flyshop', label: 'FlyShop' }, { value: 'mock', label: 'Sandbox (made-up hotels, testing only)' }]),
     text('FLYSHOP_HOTEL_URL', 'FlyShop hotel API address', { hint: 'Empty = test server', check: match(/^https?:\/\/\S+$/, 'Enter a web address') }),
-    text('FLYSHOP_FLIGHT_URL', 'FlyShop flight API address', { hint: 'Empty = test server', check: match(/^https?:\/\/\S+$/, 'Enter a web address') }),
-    text('FLYSHOP_FLIGHT_USER_ID', 'FlyShop flight user id', { hint: 'Only if flights have their own login. Empty = the login above' }),
-    secret('FLYSHOP_FLIGHT_PASSWORD', 'FlyShop flight password', { hint: 'Used only together with the flight user id' }),
-    text('FLYSHOP_FLIGHT_TRADE_URL', 'FlyShop flight wallet (trade) address', { hint: 'Empty = the trade address below', check: match(/^https?:\/\/\S+$/, 'Enter a web address') }),
-    text('FLYSHOP_BUS_URL', 'FlyShop bus API address', { hint: 'Empty = test server', check: match(/^https?:\/\/\S+$/, 'Enter a web address') }),
-    text('FLYSHOP_BUS_USER_ID', 'FlyShop bus user id', { hint: 'Only if buses have their own login. Empty = the login above' }),
-    secret('FLYSHOP_BUS_PASSWORD', 'FlyShop bus password', { hint: 'Used only together with the bus user id' }),
-    text('FLYSHOP_BUS_TRADE_URL', 'FlyShop bus wallet (trade) address', { hint: 'Empty = the trade address below', check: match(/^https?:\/\/\S+$/, 'Enter a web address') }),
-    text('FLYSHOP_TRADE_URL', 'FlyShop trade API address', { hint: 'Empty = test server', check: match(/^https?:\/\/\S+$/, 'Enter a web address') }),
     number('FLYSHOP_MAX_HOTELS', 'Hotels per destination', 1, 100, { current: () => env.flyshop.maxHotels }),
+  ] },
+  { title: 'Bus API', status: () => apiStatus(env.busProvider, env.flyshop.busUrl, 'buses'), fields: [
+    select('BUS_PROVIDER', 'Bus API', [{ value: 'mock', label: 'Sandbox (made-up buses, testing only)' }, { value: 'flyshop', label: 'FlyShop' }]),
+    text('FLYSHOP_BUS_URL', 'FlyShop bus API address', { hint: 'Empty = test server', check: match(/^https?:\/\/\S+$/, 'Enter a web address') }),
+    text('FLYSHOP_BUS_USER_ID', 'FlyShop bus user id', { heading: 'Own login for buses (optional)', hint: 'Leave all three empty to use the shared FlyShop login' }),
+    secret('FLYSHOP_BUS_PASSWORD', 'FlyShop bus password', { hint: 'Used only together with the bus user id' }),
+    text('FLYSHOP_BUS_TRADE_URL', 'FlyShop bus wallet (trade) address', { hint: 'Empty = the shared wallet address', check: match(/^https?:\/\/\S+$/, 'Enter a web address') }),
+  ] },
+  { title: 'Flight API', status: () => apiStatus(env.flightProvider, env.flyshop.airUrl, 'flights'), fields: [
+    select('FLIGHT_PROVIDER', 'Flight API', [{ value: 'mock', label: 'Sandbox (made-up flights, testing only)' }, { value: 'flyshop', label: 'FlyShop' }]),
+    text('FLYSHOP_FLIGHT_URL', 'FlyShop flight API address', { hint: 'Empty = test server', check: match(/^https?:\/\/\S+$/, 'Enter a web address') }),
+    text('FLYSHOP_FLIGHT_USER_ID', 'FlyShop flight user id', { heading: 'Own login for flights (optional)', hint: 'Leave all three empty to use the shared FlyShop login' }),
+    secret('FLYSHOP_FLIGHT_PASSWORD', 'FlyShop flight password', { hint: 'Used only together with the flight user id' }),
+    text('FLYSHOP_FLIGHT_TRADE_URL', 'FlyShop flight wallet (trade) address', { hint: 'Empty = the shared wallet address', check: match(/^https?:\/\/\S+$/, 'Enter a web address') }),
+  ] },
+  { title: 'Channel manager', fields: [
     secret('CHANNEL_WEBHOOK_SECRET', 'Channel manager webhook secret', { check: match(/^\S{16,200}$/, 'At least 16 characters, no spaces') }),
   ] },
   { title: 'Google Search Console', fields: [
@@ -227,6 +242,8 @@ export async function describeEnvSettings() {
   const rows = new Map((await EnvSetting.find().lean()).map((r) => [r.key, r]));
   return ENV_GROUPS.map((g) => ({
     title: g.title,
+    note: g.note,
+    status: g.status?.(),
     fields: g.fields.map(({ check, current, ...f }) => {
       const row = rows.get(f.key);
       const saved = row ? decrypt(row.value) : null;

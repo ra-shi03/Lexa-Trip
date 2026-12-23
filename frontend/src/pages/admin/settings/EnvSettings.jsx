@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Save, Info, RotateCcw } from 'lucide-react';
 import { PageHeader, Button, Input, Select, Textarea, Badge, ConfirmDialog, PageLoader, ErrorState } from '../../../components/ui';
 import { useApi } from '../../../hooks/useApi';
@@ -97,10 +97,17 @@ export function EnvSettings() {
       <div className="space-y-5">
         {groups.map((g) => (
           <section key={g.title} className="card card-pad">
-            <h2 className="mb-4 font-extrabold">{g.title}</h2>
+            <div className="mb-4 flex flex-wrap items-center gap-2">
+              <h2 className="font-extrabold">{g.title}</h2>
+              {g.status && <Badge tone={g.status.tone}>{g.status.label}</Badge>}
+            </div>
+            {g.note && <p className="-mt-2 mb-4 max-w-3xl text-sm text-muted">{g.note}</p>}
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {g.fields.map((f) => (
-                <EnvField key={f.key} field={f} value={changes[f.key]} onChange={(v) => setChanges((c) => ({ ...c, [f.key]: v }))} onReset={() => setConfirm(f)} />
+                <Fragment key={f.key}>
+                  {f.heading && <p className="border-t border-line pt-4 text-xs font-extrabold uppercase tracking-wide text-muted md:col-span-2 xl:col-span-3">{f.heading}</p>}
+                  <EnvField field={f} value={changes[f.key]} onChange={(v) => setChanges((c) => ({ ...c, [f.key]: v }))} onReset={() => setConfirm(f)} />
+                </Fragment>
               ))}
             </div>
           </section>
