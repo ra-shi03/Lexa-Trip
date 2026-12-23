@@ -34,14 +34,18 @@ export async function refunds(req, res) {
 /** Retry / manually process a refund that failed at the gateway */
 export async function processRefund(req, res) {
   const b = await Booking.findById(req.params.bookingId);
-  if (!b?.cancellation?.refundAmount) throw ApiError.badRequest('No refund due on this booking');
+  if (!b?.cancellation) throw ApiError.notFound('Booking not found');
   if (b.cancellation.refundStatus === 'processed') throw ApiError.conflict('Refund already processed');
+  // Rejecting needs no amount: it is also how a ₹0 request (airline charge never arrived) is closed
   if (req.body.action === 'reject') {
     b.cancellation.refundStatus = 'rejected';
-    b.cancellation.note = req.body.note;
+    b.cancellation.supplierPending = false; // nothing more to wait for: the scheduler stops asking the airline
+    b.cancellation.note = req.body.note || 'Closed by the admin';
     await b.save();
+    audit(req, 'refund.reject', 'Booking', b._id, {});
     return ok(res, b, undefined, 'Refund rejected');
   }
+  if (!b.cancellation.refundAmount) throw ApiError.badRequest('No refund due on this booking');
   const payment = await Payment.findOne({ booking: b._id, status: { $in: ['success', 'partially_refunded'] } });
   if (!payment) throw ApiError.badRequest('No successful payment found for this booking');
   const r = await gatewayByName(payment.gateway).refund({ paymentId: payment.gatewayPaymentId, orderId: payment.gatewayOrderId, amount: b.cancellation.refundAmount });

@@ -714,7 +714,8 @@ export async function applyChannelEvent(property, evt) {
  * written down (approved) for the admin's Refunds page. Moves no money and is safe to run again.
  */
 export async function settleSupplierCharges() {
-  const waiting = await Booking.find({ type: 'flight', status: 'cancelled', 'cancellation.supplierPending': true }).limit(20);
+  // a refund the admin already rejected or processed is no longer waiting for the airline
+  const waiting = await Booking.find({ type: 'flight', status: 'cancelled', 'cancellation.supplierPending': true, 'cancellation.refundStatus': 'requested' }).limit(20);
   let settled = 0;
   for (const b of waiting) {
     const provider = flightProviderNamed(b.provider);
