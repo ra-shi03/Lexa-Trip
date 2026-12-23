@@ -81,10 +81,14 @@ export function freeUntilParts(b, property) {
   return { short: `${until.getUTCDate()} ${MONTHS[until.getUTCMonth()]}`, full: `${WEEKDAYS[until.getUTCDay()].slice(0, 3)}, ${until.getUTCDate()} ${MONTHS[until.getUTCMonth()]} ${until.getUTCFullYear()}, ${clockLabel(hhmm)}`, time: clockLabel(hhmm) };
 }
 
-/** A Google Maps link: exact point when the hotel has one, otherwise a search for it */
+/** A Google Maps link that opens the hotel by name and address (a place, not bare coordinates); coordinates only when nothing else is known */
 export function directionsUrl(property, snapshot = {}) {
+  const a = property?.address || {};
+  const text = (v) => (typeof v === 'string' ? v : v?.name);
+  const parts = [snapshot.propertyName || property?.name, a.line1, a.area, snapshot.address, text(snapshot.city), text(a.city), text(a.state), a.pincode];
+  const seen = new Set();
+  const q = parts.map((x) => String(x || '').trim()).filter((x) => x && !seen.has(x.toLowerCase()) && seen.add(x.toLowerCase())).join(', ');
+  if (q) return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
   const { lat, lng } = property?.geo || {};
-  if (Number.isFinite(lat) && Number.isFinite(lng)) return `https://maps.google.com/maps?q=${lat},${lng}`;
-  const q = [snapshot.propertyName, snapshot.address || snapshot.city].filter(Boolean).join(', ');
-  return q ? `https://maps.google.com/maps?q=${encodeURIComponent(q)}` : '';
+  return Number.isFinite(lat) && Number.isFinite(lng) ? `https://www.google.com/maps/search/?api=1&query=${lat},${lng}` : '';
 }
