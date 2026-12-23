@@ -94,9 +94,8 @@ export function PaymentStep({ booking, onPaid, onLeave }) {
         const { data, message } = await api.post('/me/payments/mock', { orderId: order.orderId, outcome, method });
         if (data?.status === 'pending') toast.info(message);
         else done(data);
-      } else if (order.gateway === 'phonepe') {
-        if (!order.redirectUrl) throw new Error('PhonePe could not start. Please try again.');
-        window.location.assign(order.redirectUrl); // PhonePe's page, then back to /payment/return
+      } else if (order.redirectUrl) {
+        window.location.assign(order.redirectUrl); // the gateway's own page (PhonePe, Easebuzz …), then back to /payment/return
         return;
       } else {
         await loadScript('https://checkout.razorpay.com/v1/checkout.js');
@@ -167,14 +166,14 @@ export function PaymentStep({ booking, onPaid, onLeave }) {
       ) : online && (
         <>
       {gateways.length > 1 && (
-        <div className="grid grid-cols-2 gap-2 rounded-brand bg-surface p-1" role="group" aria-label="Pay with">
+        <div className={cx('grid gap-2 rounded-brand bg-surface p-1', gateways.length > 2 ? 'grid-cols-3' : 'grid-cols-2')} role="group" aria-label="Pay with">
           {gateways.map((g) => (
             <button key={g.id} type="button" aria-pressed={chosen === g.id} onClick={() => setGatewayId(g.id)} className={cx('h-11 rounded-brand text-sm font-bold transition', chosen === g.id ? 'bg-card text-primary shadow-card' : 'text-muted')}>{g.label}</button>
           ))}
         </div>
       )}
-      {order?.gateway === 'phonepe' ? (
-        <Alert tone="info" title="Pay with PhonePe">You will go to PhonePe to pay by UPI, card or net banking, then come straight back here.</Alert>
+      {order?.redirectUrl ? (
+        <Alert tone="info" title={`Pay with ${gateways.find((g) => g.id === order.gateway)?.label || 'the gateway'}`}>You will go to the secure payment page to pay by UPI, card or net banking, then come straight back here.</Alert>
       ) : (
       <div className="grid gap-3 sm:grid-cols-2">
         {methods.map((m) => {

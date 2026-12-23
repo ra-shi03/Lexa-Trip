@@ -374,10 +374,8 @@ export async function aiSave(req, res) {
 
 
 // ── Developer → Payment gateways (master only) ──
-const GATEWAY_KEYS = {
-  razorpay: ['RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET'],
-  phonepe: ['PHONEPE_CLIENT_ID', 'PHONEPE_CLIENT_SECRET', 'PHONEPE_CLIENT_VERSION', 'PHONEPE_ENV', 'PHONEPE_WEBHOOK_USERNAME', 'PHONEPE_WEBHOOK_PASSWORD'],
-};
+// the keys, help text and webhook address of each gateway come from its adapter (services/payment/gateway.js)
+const GATEWAY_KEYS = Object.fromEntries(REAL_GATEWAYS.map((id) => [id, gatewayByName(id).fields]));
 
 async function gatewaysOverview() {
   const [settings, groups] = await Promise.all([getSettings({ fresh: true }), describeEnvSettings()]);
@@ -388,6 +386,8 @@ async function gatewaysOverview() {
     gateways: REAL_GATEWAYS.map((id) => ({
       id,
       label: gatewayByName(id).label,
+      help: gatewayByName(id).help,
+      redirect: Boolean(gatewayByName(id).redirect),
       enabled: on[id] === true,
       configured: gatewayByName(id).configured(),
       showing: open.includes(id), // switched on AND keys present: guests can pay with it
@@ -397,10 +397,7 @@ async function gatewaysOverview() {
       }),
     })),
     sandbox: open.includes('mock'),
-    webhooks: {
-      razorpay: `${env.publicUrl}/api/v1/webhooks/razorpay`,
-      phonepe: `${env.publicUrl}/api/v1/webhooks/phonepe`,
-    },
+    webhooks: Object.fromEntries(REAL_GATEWAYS.map((id) => [id, `${env.publicUrl}/api/v1${gatewayByName(id).webhook}`])),
   };
 }
 

@@ -115,7 +115,9 @@ function build(source) {
         ? 'razorpay'
         : (source.PHONEPE_CLIENT_ID && source.PHONEPE_CLIENT_SECRET)
           ? 'phonepe'
-          : 'mock',
+          : (source.EASEBUZZ_KEY && source.EASEBUZZ_SALT)
+            ? 'easebuzz'
+            : 'mock',
     razorpayKeyId: source.RAZORPAY_KEY_ID,
     razorpayKeySecret: source.RAZORPAY_KEY_SECRET,
     razorpayWebhookSecret: source.RAZORPAY_WEBHOOK_SECRET,
@@ -126,6 +128,10 @@ function build(source) {
     phonepeEnv: source.PHONEPE_ENV === 'live' ? 'live' : 'sandbox',
     phonepeWebhookUser: source.PHONEPE_WEBHOOK_USERNAME,
     phonepeWebhookPass: source.PHONEPE_WEBHOOK_PASSWORD,
+    /** Easebuzz (hosted checkout). Test or live is chosen in Admin → Developer → Payment gateways */
+    easebuzzKey: source.EASEBUZZ_KEY,
+    easebuzzSalt: source.EASEBUZZ_SALT,
+    easebuzzEnv: source.EASEBUZZ_ENV === 'live' ? 'live' : 'test',
   },
 
   ai: {

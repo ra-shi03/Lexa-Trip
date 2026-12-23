@@ -2,7 +2,7 @@ import { getSettings } from '../../services/settings.service.js';
 import crypto from 'node:crypto';
 import Booking from '../../models/Booking.js';
 import { Payment } from '../../models/Finance.js';
-import { availableFrom, gatewayByName } from '../../services/payment/gateway.js';
+import { availableFrom, gatewayByName, REAL_GATEWAYS } from '../../services/payment/gateway.js';
 import { confirmBooking, failBooking, payAtProperty, enforceSingleOfferOnPending } from '../../services/booking.service.js';
 import { ok } from '../../utils/response.js';
 import { ApiError } from '../../utils/ApiError.js';
@@ -26,9 +26,9 @@ export async function createOrder(req, res) {
   const gw = asked ? open.find((g) => g.name === asked) : open[0];
   if (!gw) throw ApiError.badRequest('That payment method is not available right now. Please choose another.');
 
-  // Re-use an open order only if gateway and amount still match (a PhonePe page expires, so an old one is replaced)
+  // Re-use an open order only if gateway and amount still match (a redirect gateway's page expires, so an old one is replaced)
   let payment = await Payment.findOne({ booking: booking._id, status: 'created' });
-  const stale = payment && gw.name === 'phonepe' && Date.now() - new Date(payment.createdAt).getTime() > 10 * 60_000;
+  const stale = payment && gw.redirect && Date.now() - new Date(payment.createdAt).getTime() > 10 * 60_000;
   if (payment && (stale || payment.gateway !== gw.name || Math.abs(payment.amount - booking.pricing.totalAmount) > 0.01)) {
     payment.status = 'failed';
     payment.failureReason = 'Order superseded by updated gateway or amount';
@@ -39,8 +39,9 @@ export async function createOrder(req, res) {
     const order = await gw.createOrder({
       amount: booking.pricing.totalAmount, currency: booking.pricing.currency, receipt: booking.bookingCode, notes: { bookingId: String(booking._id) },
       returnUrl: `${env.siteUrl}/payment/return`, // redirect gateways bring the guest back here
+      customer: { name: booking.primaryGuest?.name || req.user.name, email: booking.primaryGuest?.email || req.user.email || `guest@${new URL(env.siteUrl).hostname}`, phone: booking.primaryGuest?.phone || req.user.phone },
     });
-    payment = await Payment.create({ booking: booking._id, user: req.user._id, gateway: gw.name, gatewayOrderId: order.orderId, amount: booking.pricing.totalAmount, currency: booking.pricing.currency, ...(order.redirectUrl && { raw: { redirectUrl: order.redirectUrl } }) });
+    payment = await Payment.create({ booking: booking._id, user: req.user._id, gateway: gw.name, gatewayOrderId: order.orderId, amount: booking.pricing.totalAmount, currency: booking.pricing.currency, ...(order.redirectUrl && { raw: { redirectUrl: order.redirectUrl, ...order.raw } }) });
   }
   ok(res, {
     gateway: payment.gateway,
@@ -48,7 +49,7 @@ export async function createOrder(req, res) {
     amount: payment.amount,
     currency: payment.currency,
     keyId: payment.gateway === 'razorpay' ? env.payment.razorpayKeyId : payment.gateway,
-    ...(payment.gateway === 'phonepe' && { redirectUrl: payment.raw?.redirectUrl }),
+    ...(gw.redirect && { redirectUrl: payment.raw?.redirectUrl }),
     bookingCode: booking.bookingCode,
     holdExpiresAt: booking.holdExpiresAt,
     prefill: booking.primaryGuest,
@@ -71,7 +72,7 @@ export async function verify(req, res) {
   const booking = await Booking.findById(payment.booking);
 
   if (payment.status === 'success') return ok(res, booking, undefined, 'Already confirmed');
-  if (payment.gateway === 'phonepe') throw ApiError.badRequest('Use the confirm step for this payment');
+  if (gatewayByName(payment.gateway).redirect) throw ApiError.badRequest('Use the confirm step for this payment');
 
   const valid = await gatewayByName(payment.gateway).verifyPayment({ orderId, paymentId, signature });
   if (!valid) {
@@ -129,6 +130,33 @@ export async function phonepeWebhook(req, res) {
   const payment = orderId && (await Payment.findOne({ gatewayOrderId: String(orderId), gateway: 'phonepe' }));
   if (payment && payment.status !== 'success') await settleFromGateway(payment).catch((e) => console.error('[phonepe webhook]', e.message));
   res.json({ success: true });
+}
+
+const REDIRECT_WEBHOOKS = (name) => {
+  const gw = gatewayByName(name);
+  return REAL_GATEWAYS.includes(name) && gw.redirect && typeof gw.verifyWebhook === 'function' ? gw : null;
+};
+const orderOf = (gw, body) => (gw.verifyWebhook(body) ? String(body.txnid || '') : '');
+
+/** Redirect gateway → server (Easebuzz …). The call must be genuinely signed, and it is only a nudge: the state is asked from the gateway. */
+export async function redirectGatewayWebhook(req, res) {
+  const gw = REDIRECT_WEBHOOKS(req.params.gateway);
+  if (!gw) return res.status(404).json({ success: false });
+  const orderId = orderOf(gw, req.body);
+  if (!orderId) return res.status(401).json({ success: false });
+  const payment = await Payment.findOne({ gatewayOrderId: orderId, gateway: gw.name });
+  if (payment && payment.status !== 'success') await settleFromGateway(payment).catch((e) => console.error(`[${gw.name} webhook]`, e.message));
+  res.json({ success: true });
+}
+
+/** The guest's browser is posted back here by a redirect gateway: settle if it is genuine, then send the guest on to the site */
+export async function redirectGatewayReturn(req, res) {
+  const gw = REDIRECT_WEBHOOKS(req.params.gateway);
+  if (!gw) return res.status(404).end();
+  const orderId = orderOf(gw, req.body) || String(req.body?.txnid || '').replace(/[^\w-]/g, '').slice(0, 60);
+  const payment = orderId && (await Payment.findOne({ gatewayOrderId: orderId, gateway: gw.name }));
+  if (payment && payment.status !== 'success') await settleFromGateway(payment).catch((e) => console.error(`[${gw.name} return]`, e.message));
+  res.redirect(303, `${env.siteUrl}/payment/return?order=${encodeURIComponent(orderId)}`); // the page asks the server again; nothing here is trusted
 }
 
 /** Sandbox checkout (PAYMENT_PROVIDER=mock): simulates success / failure / pending */

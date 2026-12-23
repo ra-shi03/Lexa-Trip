@@ -48,7 +48,7 @@ export const ENV_GROUPS = [
     text('SITE_URL', 'Website address', { check: webAddress, hint: 'Used in links, emails and the sitemap', current: () => env.siteUrl }),
   ] },
   { title: 'Payment (Razorpay)', fields: [
-    select('PAYMENT_PROVIDER', 'Payment provider', [{ value: 'mock', label: 'Automatic' }, { value: 'razorpay', label: 'Razorpay' }, { value: 'phonepe', label: 'PhonePe' }], { hint: 'Automatic is right for almost everyone. Which gateways guests see is set in Payment gateways' }),
+    select('PAYMENT_PROVIDER', 'Payment provider', [{ value: 'mock', label: 'Automatic' }, { value: 'razorpay', label: 'Razorpay' }, { value: 'phonepe', label: 'PhonePe' }, { value: 'easebuzz', label: 'Easebuzz' }], { hint: 'Automatic is right for almost everyone. Which gateways guests see is set in Payment gateways' }),
     secret('RAZORPAY_KEY_ID', 'Key ID'),
     secret('RAZORPAY_KEY_SECRET', 'Key secret'),
     secret('RAZORPAY_WEBHOOK_SECRET', 'Webhook secret'),
@@ -60,6 +60,11 @@ export const ENV_GROUPS = [
     select('PHONEPE_ENV', 'Environment', [{ value: 'sandbox', label: 'Sandbox (testing)' }, { value: 'live', label: 'Live (real money)' }], { current: () => env.payment.phonepeEnv }),
     secret('PHONEPE_WEBHOOK_USERNAME', 'Webhook username', { check: match(/^[\w.-]{4,40}$/, '4 to 40 letters, numbers, . _ -'), hint: 'The same username you set for the webhook on the PhonePe dashboard' }),
     secret('PHONEPE_WEBHOOK_PASSWORD', 'Webhook password', { check: match(/^[\w.-]{8,40}$/, '8 to 40 letters, numbers, . _ -') }),
+  ] },
+  { title: 'Payment (Easebuzz)', fields: [
+    secret('EASEBUZZ_KEY', 'Merchant key', { check: match(/^[A-Za-z0-9]{6,40}$/, 'Letters and numbers only, as shown on the Easebuzz dashboard') }),
+    secret('EASEBUZZ_SALT', 'Salt', { check: match(/^[A-Za-z0-9]{6,80}$/, 'Letters and numbers only, as shown on the Easebuzz dashboard') }),
+    select('EASEBUZZ_ENV', 'Environment', [{ value: 'test', label: 'Test (testing, no real money)' }, { value: 'live', label: 'Live (real money)' }], { current: () => env.payment.easebuzzEnv, hint: 'Test keys and live keys are different: use the pair that matches' }),
   ] },
   { title: 'Email (SMTP)', fields: [
     text('SMTP_HOST', 'Host'),

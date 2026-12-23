@@ -192,7 +192,7 @@ export const DEFAULT_SETTINGS = {
     ],
   },
   integrations: {
-    payment: { provider: 'mock', enabledMethods: ['card', 'upi', 'netbanking', 'wallet'], gateways: { razorpay: true, phonepe: false } }, // gateways: which ones guests may pay with (keys: Admin → Developer → Payment gateways)
+    payment: { provider: 'mock', enabledMethods: ['card', 'upi', 'netbanking', 'wallet'], gateways: { razorpay: true, phonepe: false, easebuzz: false } }, // gateways: which ones guests may pay with (keys: Admin → Developer → Payment gateways)
     wallet: { lowBalance: 10000 }, // FlyShop wallet: the team is warned below this amount (₹)
     sms: { provider: 'console' },
     email: { provider: 'smtp' },

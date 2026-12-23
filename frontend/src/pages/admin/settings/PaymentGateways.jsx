@@ -6,11 +6,6 @@ import { api } from '../../../lib/api';
 import { useSettings } from '../../../context/SettingsContext';
 import { useToast } from '../../../context/ToastContext';
 
-const HELP = {
-  razorpay: 'Razorpay Dashboard → Account & Settings → API keys. Webhook: Settings → Webhooks, event payment.captured and payment.failed.',
-  phonepe: 'PhonePe Business dashboard → Developer settings → API keys. Webhook: add the address below with the username and password saved here.',
-};
-
 function GatewayCard({ g, enabled, onToggle, values, onValue, webhook }) {
   const copy = () => navigator.clipboard?.writeText(webhook);
   return (
@@ -22,7 +17,7 @@ function GatewayCard({ g, enabled, onToggle, values, onValue, webhook }) {
         </div>
         <Toggle checked={enabled} onChange={onToggle} label={enabled ? 'On' : 'Off'} />
       </div>
-      <p className="text-sm text-muted">{HELP[g.id]}</p>
+      <p className="text-sm text-muted">{g.help}</p>
       <div className="grid gap-4 md:grid-cols-2">
         {g.fields.map((f) => {
           const common = { label: f.label, hint: f.hint, name: f.key, value: values[f.key] ?? f.value ?? '', onChange: (e) => onValue(f.key, e.target.value), autoComplete: 'off', spellCheck: false };
@@ -72,7 +67,7 @@ export function PaymentGatewaySettings() {
       <PageHeader title="Payment gateways" subtitle="Choose which gateways guests can pay with, and keep their keys here" />
       {data.sandbox && <Alert tone="info" title="Sandbox payments">No gateway has keys yet, so guests pay with the test sandbox (no real money).</Alert>}
       {!data.sandbox && !showing.length && <Alert tone="danger" title="Guests cannot pay online right now">Switch on at least one gateway that has its keys saved.</Alert>}
-      {showing.length > 1 && <Alert tone="success">Both gateways are on: guests choose Razorpay or PhonePe at payment. Switch one off if it stops working.</Alert>}
+      {showing.length > 1 && <Alert tone="success">More than one gateway is on: guests choose at payment. Switch one off if it stops working.</Alert>}
       <div className="grid gap-5 xl:grid-cols-2">
         {data.gateways.map((g) => (
           <GatewayCard key={g.id} g={g} enabled={isOn(g)} onToggle={(v) => setEnabled((e) => ({ ...e, [g.id]: v }))} values={values} onValue={(k, v) => setValues((s) => ({ ...s, [k]: v }))} webhook={data.webhooks[g.id]} />

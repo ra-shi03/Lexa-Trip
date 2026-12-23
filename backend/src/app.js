@@ -19,7 +19,7 @@ import userRoutes from './routes/user.routes.js';
 import vendorRoutes from './routes/vendor.routes.js';
 import adminRoutes from './routes/admin.routes.js';
 import ssrRoutes from './routes/ssr.routes.js';
-import { webhook as paymentWebhook, phonepeWebhook } from './controllers/user/payment.controller.js';
+import { webhook as paymentWebhook, phonepeWebhook, redirectGatewayWebhook, redirectGatewayReturn } from './controllers/user/payment.controller.js';
 import { whatsappWebhook } from './controllers/public/whatsappWebhook.controller.js';
 import { webhookLimiter } from './middlewares/security.js';
 import { channelManager } from './services/channelManager/index.js';
@@ -108,6 +108,8 @@ export function createApp() {
   api.use('/admin', adminRoutes);
   api.post('/webhooks/razorpay', paymentWebhook);
   api.post('/webhooks/phonepe', phonepeWebhook);
+  api.post('/webhooks/:gateway/return', redirectGatewayReturn); // redirect gateways (Easebuzz …): the guest's browser comes back here
+  api.post('/webhooks/:gateway', redirectGatewayWebhook);
   api.post('/webhooks/channel/:provider', async (req, res) => {
     // closed unless a secret is configured: this route creates and cancels bookings without a login
     if (!env.channelWebhookSecret) return res.status(503).json({ success: false, message: 'Channel webhook is not configured' });

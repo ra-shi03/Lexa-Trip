@@ -3,7 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { Button, Alert, Spinner } from '../../components/ui';
 
-/** Where a redirect gateway (PhonePe) brings the guest back: ask the server what happened, then show the booking. */
+/** Where a redirect gateway (PhonePe, Easebuzz …) brings the guest back: ask the server what happened, then show the booking. */
 export default function PaymentReturn() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
