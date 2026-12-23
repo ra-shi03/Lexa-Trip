@@ -1,6 +1,6 @@
 /* LexaTrip service worker — app-shell caching + offline fallback. API calls are never cached. */
-const CACHE = 'lexatrip-shell-v1';
-self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/', '/manifest.webmanifest', '/icon-192.png'])).then(() => self.skipWaiting())); });
+const CACHE = 'lexatrip-shell-v2'; // bumped: v1 kept pages and pieces of an older build that no longer exist
+self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/manifest.webmanifest', '/icon-192.png'])).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 // ── Push notifications (Firebase Cloud Messaging data messages) ──
 self.addEventListener('push', (e) => {
@@ -31,10 +31,13 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET' || url.origin !== location.origin) return;
   if (/^\/(api|uploads|hotels|blog|sitemap|sitemaps|robots)/.test(url.pathname)) return; // server-owned, always live
   if (req.mode === 'navigate') { // SPA pages: network first, cached shell when offline
-    e.respondWith(fetch(req).catch(() => caches.match('/')));
+    // 'no-cache' = always ask the server whether the page changed, so an old index.html (naming pieces that were
+    // replaced by a newer deploy) is never reused from the browser's own cache
+    e.respondWith(fetch(req, { cache: 'no-cache' }).then((res) => { if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put('/', copy)); } return res; }).catch(() => caches.match('/')));
     return;
   }
+  // (only real files are kept: a missing file is answered with the home page, which must never be cached as a script)
   if (/\/assets\/|\.(png|jpg|svg|webp|woff2?)$/.test(url.pathname)) { // hashed assets & images: cache first
-    e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); return res; })));
+    e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => { if (res.ok && !/text\/html/.test(res.headers.get('content-type') || '')) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); } return res; })));
   }
 });
