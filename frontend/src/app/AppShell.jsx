@@ -43,7 +43,8 @@ export function AppShell() {
           </div>
         </header>
       )}
-      {user && isRoot && <div className="px-4 pt-3"><PushPrompt role="user" /></div>}
+      {/* spacing lives on the prompt itself: a wrapper would leave an empty gap above the home hero when it renders nothing */}
+      {user && isRoot && <PushPrompt role="user" className="mx-4 mt-3" />}
       <main><Outlet /></main>
       {isRoot && <FloatingNav tabs={tabs} activeIdx={activeIdx} />}
     </div>

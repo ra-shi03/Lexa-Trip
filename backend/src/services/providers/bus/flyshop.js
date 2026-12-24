@@ -2,6 +2,8 @@ import crypto from 'node:crypto';
 import { env } from '../../../config/env.js';
 import { ApiError } from '../../../utils/ApiError.js';
 import { encodeId, decodeId } from '../seeded.js';
+import { City } from '../../../models/Location.js';
+import { escapeRegex } from '../../../utils/helpers.js';
 import { call, walletAuth, takesRealMoney, ensureFunds, WalletShort, walletRefused, SupplierError } from '../hotel/flyshop.js';
 
 /**
@@ -40,13 +42,42 @@ const num = (v) => Number(String(v ?? '').replace(/,/g, '')) || 0;
 const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim();
 
 // ── cities ──
+// FlyShop names many cities with their state or district, e.g. "Jaipur (Rajasthan)", "Udaipur (Rajasthan)" beside
+// "Udaipur (Chhattisgarh)"; guests pick plain names from our own city list.
 const plain = (s) => clean(s).toLowerCase();
+const letters = (s) => String(s || '').toLowerCase().replace(/[^a-z]/g, '');
 const cities = () => cached(`cities|${env.flyshop.busUrl}`, async () => {
   const { CityDetails: list } = await busCall('Bus_CityList', {});
-  const byName = new Map();
-  for (const c of list || []) if (!byName.has(plain(c.CityName))) byName.set(plain(c.CityName), String(c.CityID));
-  return byName;
+  const exact = new Map();
+  const qualified = new Map(); // "udaipur" → [{ id, notes: ['rajasthan'] }, …], oldest (lowest) id first
+  for (const c of list || []) {
+    const name = plain(c.CityName);
+    if (!exact.has(name)) exact.set(name, String(c.CityID));
+    const m = /^(.+?)\s*\((.+)\)$/.exec(name);
+    if (!m) continue;
+    if (!qualified.has(m[1])) qualified.set(m[1], []);
+    qualified.get(m[1]).push({ id: String(c.CityID), n: num(c.CityID), notes: m[2].split(',').map(letters) });
+  }
+  for (const options of qualified.values()) options.sort((a, b) => a.n - b.n);
+  return { exact, qualified };
 }, CITIES_MS);
+
+/** The state of one of our cities, to choose between FlyShop cities of the same name */
+async function stateOf(name) {
+  const city = await City.findOne({ name: new RegExp(`^${escapeRegex(clean(name))}$`, 'i') }).select('state').populate('state', 'name').lean().catch(() => null);
+  return letters(city?.state?.name);
+}
+
+async function cityId(list, name) {
+  const wanted = plain(name);
+  if (list.exact.has(wanted)) return list.exact.get(wanted);
+  const options = list.qualified.get(wanted);
+  if (!options?.length) return null;
+  if (options.length === 1) return options[0].id;
+  const state = (await stateOf(name)).slice(0, 6); // a prefix, as FlyShop misspells some ("Maharastra")
+  const same = state && options.find((o) => o.notes.some((n) => n.startsWith(state)));
+  return (same || options[0]).id; // else the oldest entry, which is the well-known city
+}
 
 // ── times: FlyShop sends India time as "09:01 PM" and a "05:29:00" duration ──
 function at(date, clock) {
@@ -178,7 +209,7 @@ export const flyshop = {
   async search({ from, to, date }) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) throw ApiError.badRequest('Choose a journey date');
     const list = await cities();
-    const [f, t] = [from, to].map((n) => list.get(plain(n)));
+    const [f, t] = await Promise.all([from, to].map((n) => cityId(list, n)));
     if (!f || !t) return [];
     const { buses } = await search(f, t, date);
     return [...buses.entries()]
