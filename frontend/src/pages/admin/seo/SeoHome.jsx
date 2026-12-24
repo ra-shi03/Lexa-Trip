@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { Globe, Hotel, Route, FileText, FolderOpen, Folder, ChevronRight, ChevronDown, Plus, MapPin, Layers, Sparkles, AlertTriangle, ExternalLink, Search, Wand2, Landmark } from 'lucide-react';
-import { PageHeader, StatCard, Button, DataTable, StatusBadge, Tabs, EmptyState, PageLoader, Badge, Alert, Select } from '../../../components/ui';
+import { PageHeader, StatCard, Button, DataTable, StatusBadge, Tabs, EmptyState, PageLoader, Badge, Alert, Select, SearchSelect } from '../../../components/ui';
 import { useApi, useDebounce } from '../../../hooks/useApi';
 import { api } from '../../../lib/api';
 import { useToast } from '../../../context/ToastContext';
@@ -54,6 +54,7 @@ export function SeoExplorer() {
   const { data: tree, loading, reload } = useApi(() => api.get('/admin/seo/tree'), []);
   const [sp, setSp] = useSearchParams();
   const [openStates, setOpenStates] = useState({});
+  const [find, setFind] = useState('');
   const { can } = useAuth();
   const sel = { state: sp.get('state'), city: sp.get('city'), category: sp.get('category') };
   const select = (o) => setSp(Object.fromEntries(Object.entries(o).filter(([, v]) => v)), { replace: true });
@@ -61,6 +62,13 @@ export function SeoExplorer() {
   const city = state?.cities.find((c) => c._id === sel.city);
   useEffect(() => { if (sel.state) setOpenStates((o) => ({ ...o, [sel.state]: true })); }, [sel.state]);
 
+  const needle = find.trim().toLowerCase();
+  const visibleStates = (tree?.states || []).flatMap((s) => {
+    if (!needle) return [s];
+    const stateHit = s.name.toLowerCase().includes(needle);
+    const cities = stateHit ? s.cities : s.cities.filter((c) => c.name.toLowerCase().includes(needle));
+    return stateHit || cities.length ? [{ ...s, cities }] : [];
+  });
   if (loading && !tree) return <PageLoader />; // not on a reload: it would throw away the open tab
   return (
     <div>
@@ -69,13 +77,15 @@ export function SeoExplorer() {
         <aside className="card h-fit p-2 lg:sticky lg:top-20 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto">
           <button onClick={() => select({})} className={cx('flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm font-bold', !sel.state && 'bg-primary-soft text-primary')}><Globe size={16} />All countries</button>
           {/* grouped by country; the heading shows once there is more than one */}
-          {[...tree.states].sort((a, b) => (b.country === 'India') - (a.country === 'India') || a.country.localeCompare(b.country)).map((s, i, list) => (
+          <div className="relative my-2 px-1"><Search size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-muted" /><input className="input input-sm pl-8" placeholder="Search state or city" value={find} onChange={(e) => setFind(e.target.value)} /></div>
+          {visibleStates.length === 0 && <p className="px-3 py-2 text-sm text-muted">No match</p>}
+          {visibleStates.sort((a, b) => (b.country === 'India') - (a.country === 'India') || a.country.localeCompare(b.country)).map((s, i, list) => (
             <div key={s._id} className="ml-2">
               {list.some((x) => x.country !== 'India') && s.country !== list[i - 1]?.country && <p className="px-2 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wide text-muted">{s.country}</p>}
               <button onClick={() => { setOpenStates((o) => ({ ...o, [s._id]: !o[s._id] })); select({ state: s._id }); }} className={cx('flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm font-semibold', sel.state === s._id && !sel.city && 'bg-primary-soft text-primary')}>
-                {openStates[s._id] ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{openStates[s._id] ? <FolderOpen size={15} /> : <Folder size={15} />}<span className="flex-1 truncate text-left">{s.name}</span><span className="text-[11px] text-muted">{s.cities.reduce((a, c) => a + c.hotelCount, 0)}</span>
+                {openStates[s._id] || needle ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{openStates[s._id] || needle ? <FolderOpen size={15} /> : <Folder size={15} />}<span className="flex-1 truncate text-left">{s.name}</span><span className="text-[11px] text-muted">{s.cities.reduce((a, c) => a + c.hotelCount, 0)}</span>
               </button>
-              {openStates[s._id] && s.cities.map((c) => (
+              {(openStates[s._id] || needle) && s.cities.map((c) => (
                 <div key={c._id} className="ml-5">
                   <button onClick={() => select({ state: s._id, city: c._id })} className={cx('flex w-full items-center gap-1.5 rounded-lg px-2 py-1.5 text-sm', sel.city === c._id && !sel.category ? 'bg-primary-soft font-semibold text-primary' : 'text-ink')}>
                     <MapPin size={14} /><span className="flex-1 truncate text-left">{c.name}</span><span className="text-[11px] text-muted">{c.hotelCount}</span>
@@ -145,10 +155,19 @@ const itineraryCols = [
 ];
 
 export function AttractionList() {
+  const [stateId, setStateId] = useState('');
+  const [cityId, setCityId] = useState('');
+  const { states, cities } = useLocations(stateId, { allCities: true });
   return (
     <div>
       <PageHeader title="Tourist attractions" subtitle="Places to see in each destination" actions={<Button icon={Plus} to="/admin/seo/attractions/new">New attraction</Button>} />
-      <div className="card card-pad"><ContentList endpoint="/admin/seo/attractions" params={{}} columns={attractionCols} editPath="/admin/seo/attractions" empty={<EmptyState icon={Landmark} title="No attractions yet" />} /></div>
+      <div className="card card-pad">
+        <div className="mb-3 grid gap-2 sm:grid-cols-2">
+          <SearchSelect placeholder="All states" value={stateId} onChange={(e) => { setStateId(e.target.value); setCityId(''); }} options={states.map((x) => ({ value: x._id, label: x.name }))} />
+          <SearchSelect placeholder="All cities" value={cityId} onChange={(e) => setCityId(e.target.value)} options={cities.map((c) => ({ value: c._id, label: c.name }))} />
+        </div>
+        <ContentList key={`${stateId}-${cityId}`} endpoint="/admin/seo/attractions" params={{ state: stateId || undefined, city: cityId || undefined }} columns={attractionCols} editPath="/admin/seo/attractions" empty={<EmptyState icon={Landmark} title="No attractions yet" />} />
+      </div>
     </div>
   );
 }

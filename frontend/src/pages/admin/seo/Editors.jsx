@@ -9,7 +9,7 @@ import { Repeater } from '../../../components/editor/Repeater';
 import { RichText } from '../../../components/editor/RichText';
 import { useDoc } from '../../../components/editor/useDoc';
 import { ImageUploader, SingleImage } from '../../../components/panel/ImageUploader';
-import { Tabs, Input, Textarea, Select, TagInput, PageLoader, ErrorState, Button, StatusBadge, Alert, Checkbox, Badge } from '../../../components/ui';
+import { Tabs, Input, Textarea, Select, SearchSelect, TagInput, PageLoader, ErrorState, Button, StatusBadge, Alert, Checkbox, Badge } from '../../../components/ui';
 import { useApi } from '../../../hooks/useApi';
 import { useAuth } from '../../../context/AuthContext';
 import { api } from '../../../lib/api';
@@ -34,8 +34,8 @@ function LocationPicker({ doc, set, withCity = true, required }) {
   const { states, cities } = useLocations(idOf(doc.state), { allCities: withCity });
   return (
     <>
-      <Select label="State" required={required} placeholder="Select state" value={idOf(doc.state) || ''} onChange={(e) => set({ state: e.target.value, city: withCity ? '' : doc.city })} options={states.map((s) => ({ value: s._id, label: s.name }))} />
-      {withCity && <Select label="City" required={required} placeholder={required ? 'Select city' : 'State-level (no city)'} value={idOf(doc.city) || ''} onChange={(e) => { const c = cities.find((x) => x._id === e.target.value); set({ city: e.target.value || null, ...(c && !idOf(doc.state) ? { state: idOf(c.state) } : {}) }); }} options={cities.map((c) => ({ value: c._id, label: idOf(doc.state) || !c.state?.name ? c.name : `${c.name}, ${c.state.name}` }))} />}
+      <SearchSelect label="State" required={required} placeholder="Select state" value={idOf(doc.state) || ''} onChange={(e) => set({ state: e.target.value, city: withCity ? '' : doc.city })} options={states.map((s) => ({ value: s._id, label: s.name }))} />
+      {withCity && <SearchSelect label="City" required={required} placeholder={required ? 'Select city' : 'State-level (no city)'} value={idOf(doc.city) || ''} onChange={(e) => { const c = cities.find((x) => x._id === e.target.value); set({ city: e.target.value || null, ...(c && !idOf(doc.state) ? { state: idOf(c.state) } : {}) }); }} options={cities.map((c) => ({ value: c._id, label: idOf(doc.state) || !c.state?.name ? c.name : `${c.name}, ${c.state.name}` }))} />}
     </>
   );
 }

@@ -1,5 +1,5 @@
-import { useId, useState } from 'react';
-import { X, Minus, Plus, Eye, EyeOff } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { X, Minus, Plus, Eye, EyeOff, ChevronDown, Search } from 'lucide-react';
 import { cx } from '../../lib/format';
 
 /** Label + control + hint/error wrapper */
@@ -52,6 +52,43 @@ export function Select({ label, hint, error, required, className, options = [], 
           return <option key={opt.value} value={opt.value}>{opt.label}</option>;
         })}
       </select>
+    </Field>
+  );
+}
+
+/** Select with a type-to-filter box. Same props as Select; onChange gets { target: { value } }. */
+export function SearchSelect({ label, hint, error, required, className, options = [], placeholder = 'Select', value = '', onChange, disabled }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState('');
+  const box = useRef(null);
+  const opts = options.map((o) => (typeof o === 'object' ? o : { value: o, label: o }));
+  const current = opts.find((o) => String(o.value) === String(value));
+  const shown = opts.filter((o) => String(o.label).toLowerCase().includes(q.trim().toLowerCase()));
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (e) => { if (!box.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener('mousedown', away);
+    return () => document.removeEventListener('mousedown', away);
+  }, [open]);
+  const pick = (v) => { onChange?.({ target: { value: v } }); setOpen(false); setQ(''); };
+  return (
+    <Field label={label} hint={hint} error={error} required={required} className={className} htmlFor={id}>
+      <div className="relative" ref={box}>
+        <button id={id} type="button" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-invalid={Boolean(error)} onClick={() => setOpen((o) => !o)} className={cx('input flex items-center justify-between gap-2 text-left', !current && 'text-muted')}>
+          <span className="truncate">{current ? current.label : placeholder}</span><ChevronDown size={16} className="shrink-0 text-muted" />
+        </button>
+        {open && (
+          <div className="absolute z-30 mt-1 w-full rounded-brand border border-line bg-card shadow-card">
+            <div className="relative border-b border-line p-2"><Search size={14} className="absolute left-4 top-1/2 -translate-y-1/2 text-muted" /><input autoFocus className="input input-sm pl-8" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setOpen(false); if (e.key === 'Enter') { e.preventDefault(); if (shown[0]) pick(shown[0].value); } }} /></div>
+            <ul role="listbox" className="max-h-60 overflow-y-auto py-1 text-sm">
+              <li><button type="button" className="w-full px-3 py-2 text-left text-muted hover:bg-surface" onClick={() => pick('')}>{placeholder}</button></li>
+              {shown.map((o) => <li key={o.value}><button type="button" role="option" aria-selected={String(o.value) === String(value)} className={cx('w-full px-3 py-2 text-left hover:bg-surface', String(o.value) === String(value) && 'font-semibold text-primary')} onClick={() => pick(o.value)}>{o.label}</button></li>)}
+              {!shown.length && <li className="px-3 py-2 text-muted">No match</li>}
+            </ul>
+          </div>
+        )}
+      </div>
     </Field>
   );
 }
