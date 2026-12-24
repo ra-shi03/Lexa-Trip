@@ -31,11 +31,11 @@ function EditorHeader({ back, title, subtitle }) {
 }
 
 function LocationPicker({ doc, set, withCity = true, required }) {
-  const { states, cities } = useLocations(idOf(doc.state));
+  const { states, cities } = useLocations(idOf(doc.state), { allCities: withCity });
   return (
     <>
       <Select label="State" required={required} placeholder="Select state" value={idOf(doc.state) || ''} onChange={(e) => set({ state: e.target.value, city: withCity ? '' : doc.city })} options={states.map((s) => ({ value: s._id, label: s.name }))} />
-      {withCity && <Select label="City" required={required} placeholder={required ? 'Select city' : 'State-level (no city)'} value={idOf(doc.city) || ''} onChange={(e) => set({ city: e.target.value || null })} options={cities.map((c) => ({ value: c._id, label: c.name }))} />}
+      {withCity && <Select label="City" required={required} placeholder={required ? 'Select city' : 'State-level (no city)'} value={idOf(doc.city) || ''} onChange={(e) => { const c = cities.find((x) => x._id === e.target.value); set({ city: e.target.value || null, ...(c && !idOf(doc.state) ? { state: idOf(c.state) } : {}) }); }} options={cities.map((c) => ({ value: c._id, label: idOf(doc.state) || !c.state?.name ? c.name : `${c.name}, ${c.state.name}` }))} />}
     </>
   );
 }
@@ -84,8 +84,6 @@ export function HotelEditor() {
             <Input label="Area" value={doc.address?.area || ''} onChange={(e) => setIn('address', { area: e.target.value })} />
             <Input label="Pincode" value={doc.address?.pincode || ''} onChange={(e) => setIn('address', { pincode: e.target.value })} />
             <Input label="Full address (display)" className="sm:col-span-2" value={doc.address?.full || ''} onChange={(e) => setIn('address', { full: e.target.value })} />
-            <Input label="Latitude" type="number" value={doc.geo?.lat ?? ''} onChange={(e) => setIn('geo', { lat: e.target.value ? Number(e.target.value) : undefined })} />
-            <Input label="Longitude" type="number" value={doc.geo?.lng ?? ''} onChange={(e) => setIn('geo', { lng: e.target.value ? Number(e.target.value) : undefined })} />
             <Input label="Phone" value={doc.contact?.phone || ''} onChange={(e) => setIn('contact', { phone: e.target.value })} />
             <Input label="Email" value={doc.contact?.email || ''} onChange={(e) => setIn('contact', { email: e.target.value })} />
             <Input label="Website" className="sm:col-span-2" value={doc.contact?.website || ''} onChange={(e) => setIn('contact', { website: e.target.value })} />

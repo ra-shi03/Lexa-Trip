@@ -212,8 +212,8 @@ function CityPanel({ state, city, categoryId, onChanged }) {
   );
 }
 
-export function useLocations(stateId) {
+export function useLocations(stateId, { allCities = false } = {}) {
   const { data: states } = useApi(() => api.get('/admin/seo/states', { limit: 200, sort: 'name' }), []);
-  const { data: cities } = useApi(() => api.get('/admin/seo/cities', { limit: 200, state: stateId, sort: 'name' }), [stateId], { enabled: Boolean(stateId) });
-  return useMemo(() => ({ states: states || [], cities: stateId ? cities || [] : [] }), [states, cities, stateId]);
+  const { data: cities } = useApi(() => api.get('/admin/seo/cities', { limit: 200, state: stateId || undefined, isActive: true, sort: 'name' }), [stateId, allCities], { enabled: allCities || Boolean(stateId) });
+  return useMemo(() => ({ states: states || [], cities: allCities || stateId ? cities || [] : [] }), [states, cities, stateId, allCities]);
 }
