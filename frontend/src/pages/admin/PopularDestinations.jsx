@@ -84,7 +84,7 @@ export function PopularDestinations() {
 
       {hiddenByLayout && <Alert tone="warning" title="Hidden by the home page layout">“Popular destinations” is switched off in Settings → Home page content, so guests don’t see it even when it is on here.</Alert>}
 
-      <div className="mt-4 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="mt-4 grid grid-cols-[minmax(0,1fr)] items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-6">
           <section className="card card-pad space-y-4">
             <Toggle label="Show this section" description="Turn off to hide the whole row from the home screen." checked={form.enabled} onChange={(enabled) => set({ enabled })} />
@@ -105,11 +105,11 @@ export function PopularDestinations() {
               {items.map((item, i) => {
                 const city = byId[item.city];
                 return (
-                  <li key={item.city} className="flex items-center gap-3 py-2">
+                  <li key={item.city} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2">
                     <SortOrder position={i + 1} count={items.length} label={`Sort order of ${city?.name}`} onMove={(n) => moveTo(i, n - 1)} />
                     <SquareImage compact size={48} aspect={1.25} value={photo(item)} uploadUrl="/admin/uploads/images"
                       onChange={(image) => set({ items: items.map((x, n) => (n === i ? { ...x, image } : x)) })} />
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-[8rem] flex-1"> {/* wraps under the photo on a phone so the name is never cut to "J…" */}
                       <p className="truncate font-bold">{city?.name}</p>
                       <p className="truncate text-xs text-muted">{stateLabel(city?.state)}</p>
                       <div className="mt-1 flex flex-wrap gap-1.5">
@@ -117,7 +117,7 @@ export function PopularDestinations() {
                         {item.image && <Badge tone="primary">Custom photo</Badge>}
                       </div>
                     </div>
-                    <div className="flex flex-none items-center">
+                    <div className="ml-auto flex flex-none items-center">
                       <IconButton icon={ChevronUp} label="Move up" disabled={i === 0} className="disabled:opacity-30" onClick={() => moveTo(i, i - 1)} />
                       <IconButton icon={ChevronDown} label="Move down" disabled={i === items.length - 1} className="disabled:opacity-30" onClick={() => moveTo(i, i + 1)} />
                       <IconButton icon={Trash2} label={`Remove ${city?.name}`} className="hover:text-danger" onClick={() => set({ items: items.filter((_, n) => n !== i) })} />
@@ -148,7 +148,7 @@ export function PopularDestinations() {
           </section>
         </div>
 
-        <aside className="card card-pad xl:sticky xl:top-20">
+        <aside className="card card-pad min-w-0 xl:sticky xl:top-20">
           <h2 className="font-extrabold">App preview</h2>
           {form.enabled && !hiddenByLayout && items.some((i) => byId[i.city]?.isActive) ? (
             <div className="mt-3">

@@ -87,3 +87,7 @@ html:has(.auth-screen), html:has(.auth-screen) body { height: 100%; overflow: hi
 .papp-main .stat-card:last-child:nth-child(odd) { grid-column: span 2; }
 /* stacked badges in a card row hug the right edge instead of stretching */
 .papp-main .table td[data-label] > .flex-col, .papp-main .table td[data-label] > .grid { align-items: flex-end; justify-items: end; }
+
+/* A grid without its own columns is one auto column; a wide child (a scrolling preview row, a long table) would stretch it past the phone.
+   Let every grid child shrink so wide content scrolls inside its own card instead of pushing the page sideways. */
+.papp-main .grid > * { min-width: 0; }
