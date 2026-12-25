@@ -1,7 +1,7 @@
 import { useSettings } from '../../context/SettingsContext';
 import { PartnerTermsLink } from '../../components/panel/PartnerTermsLink';
 import { useState } from 'react';
-import { Link, Navigate, useNavigate, useParams } from 'react-router';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { LayoutDashboard, Building2, CalendarDays, CalendarCheck, Wallet, BarChart3, User, Plus, Clock, LogIn, LogOut as LogOutIcon, Percent, Receipt, Bell, Upload, QrCode, CheckCircle2, AlertCircle, X } from 'lucide-react';
 import { PanelLayout } from '../../components/layout/PanelLayout';
 import { Logo } from '../../components/layout/Logo';
@@ -15,6 +15,8 @@ import { InventoryPage } from '../../components/panel/InventoryGrid';
 import { DealsPage } from '../../components/panel/DealsPage';
 import { BookingsPanel } from '../../components/panel/BookingsPanel';
 import { ReportsView } from '../../components/panel/ReportsView';
+import { PanelLoading } from '../../components/panel/PanelLoading';
+import { DeleteVendorAccount } from '../../components/panel/DeleteVendorAccount';
 import { Button, Input, Select, Textarea, Modal, PageHeader, StatCard, DataTable, StatusBadge, Badge, Alert, PageLoader, Img, Tabs, EmptyState } from '../../components/ui';
 import { useApi } from '../../hooks/useApi';
 import { api } from '../../lib/api';
@@ -22,6 +24,7 @@ import { compressForUpload } from '../../lib/compressImage';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { money, dateLabel, dateTime, titleCase, timeAgo } from '../../lib/format';
+import { switchVendorMode } from '../../lib/mode';
 
 // ───────────── Auth ─────────────
 export function VendorAuth({ mode = 'login' }) {
@@ -87,7 +90,7 @@ export function VendorShell() {
   // everything except the account section stays locked until the admin approves
   const locked = vendor.status !== 'approved';
   const menu = locked ? nav.map((g) => (g.section === 'Account' ? g : { ...g, items: g.items.map((i) => ({ ...i, locked: true })) })) : nav;
-  return <PanelLayout nav={menu} account={vendor} roleLabel="Partner" homeTo="/vendor" notificationsTo="/vendor/notifications" onLogout={() => { logout('vendor'); navigate('/vendor/login'); }} />;
+  return <PanelLayout nav={menu} account={vendor} roleLabel="Partner" homeTo="/vendor" notificationsTo="/vendor/notifications" onAppView={() => switchVendorMode('app')} onLogout={() => { logout('vendor'); navigate('/vendor/login'); }} />;
 }
 
 // ───────────── Dashboard ─────────────
@@ -226,7 +229,7 @@ export function VendorEarnings() {
   const [bankForm, setBankForm] = useState(null);
   const [note, setNote] = useState('');
 
-  if (loading) return <PageLoader />;
+  if (loading) return <PanelLoading kind="stats" />;
 
   const s = data.settlement || { online: {}, cash: {}, netAmount: 0, totalVendorShare: 0, totalGross: 0, bookingCount: 0 };
   const online = s.online || {};
@@ -436,7 +439,8 @@ export function VendorEarnings() {
 export function VendorProfile() {
   const { vendor, refresh } = useAuth();
   const toast = useToast();
-  const [tab, setTab] = useState('business');
+  const [sp] = useSearchParams();
+  const [tab, setTab] = useState(['business', 'bank', 'docs', 'security'].includes(sp.get('tab')) ? sp.get('tab') : 'business'); // ?tab=security from the partner app
   const [biz, setBiz] = useState({ name: vendor.name, phone: vendor.phone, businessName: vendor.businessName || '', businessType: vendor.businessType || '', gstin: vendor.gstin || '', pan: vendor.pan || '', address: vendor.address || {} });
   const [bank, setBank] = useState(vendor.bank || {});
   const [pw, setPw] = useState({ currentPassword: '', newPassword: '' });
@@ -500,6 +504,7 @@ export function VendorProfile() {
           <Button onClick={changePw}>Update password</Button>
         </div>
       )}
+      {tab === 'security' && <DeleteVendorAccount className="mt-6 max-w-md" />}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { Send, RotateCcw, Trash2, Eye, Radio } from 'lucide-react';
-import { PageHeader, Button, DataTable, Badge, PageLoader, ErrorState, Tabs, Alert, Toggle, Select, Modal, ConfirmDialog, Img, EmptyState, Textarea } from '../../../components/ui';
+import { Send, RotateCcw, Trash2, Eye, Radio, X, Pencil } from 'lucide-react';
+import { PageHeader, Button, DataTable, Badge, PageLoader, ErrorState, Tabs, Alert, Toggle, Select, SearchSelect, Modal, ConfirmDialog, Img, EmptyState, Textarea } from '../../../components/ui';
 import { useApi } from '../../../hooks/useApi';
 import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../context/ToastContext';
@@ -123,13 +123,22 @@ function Inbox() {
   );
 }
 
+function ChannelName({ c, canEdit, onSave }) {
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState('');
+  const done = () => { setEditing(false); if (name.trim() !== (c.label || c.title || '')) onSave(name.trim()); };
+  if (!editing) return <p className="flex items-center gap-2 font-extrabold">{c.label || c.title}{canEdit && <button type="button" aria-label="Rename channel" className="text-muted hover:text-ink" onClick={() => { setName(c.label || c.title || ''); setEditing(true); }}><Pencil size={14} /></button>}</p>;
+  return <input autoFocus className="input input-sm w-64" maxLength={80} value={name} placeholder={c.title} onChange={(e) => setName(e.target.value)} onBlur={done} onKeyDown={(e) => { if (e.key === 'Enter') done(); if (e.key === 'Escape') setEditing(false); }} />;
+}
+
 function Channels({ s, reload }) {
   const { isMaster } = useAuth();
   const toast = useToast();
   const { data: cities } = useApi(() => api.get('/admin/seo/cities', { limit: 200, sort: 'name' }), []);
   const run = async (fn, quiet) => { try { const { message } = await fn(); if (!quiet) toast.success(message); reload(); } catch (e) { toast.error(e); } };
   const save = (chat, patch) => run(() => api.put(`/admin/seo/telegram/chats/${chat._id}`, patch), true);
-  const options = [{ value: '', label: 'Choose a destination' }, ...(cities || []).map((c) => ({ value: c._id, label: c.name }))];
+  const names = Object.fromEntries((cities || []).map((c) => [c._id, c.name]));
+  const chosen = (c) => (c.cities?.length ? c.cities : c.city ? [c.city] : []).map(String);
   return (
     <div className="space-y-4">
       {!isMaster && <Alert>Only the master admin can change these.</Alert>}
@@ -137,13 +146,27 @@ function Channels({ s, reload }) {
       {s.chats.map((c) => (
         <div key={c._id} className="card card-pad space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div><p className="font-extrabold">{c.title}</p><p className="text-xs text-muted">{c.kind === 'channel' ? 'Channel' : c.kind === 'private' ? 'Direct chat with the bot' : 'Group'}</p></div>
+            <div><ChannelName c={c} canEdit={isMaster} onSave={(label) => save(c, { label })} /><p className="text-xs text-muted">{c.kind === 'channel' ? 'Channel' : c.kind === 'private' ? 'Direct chat with the bot' : 'Group'}</p></div>
             {isMaster && <Button size="xs" variant="ghost" icon={Trash2} className="text-danger" onClick={() => run(() => api.del(`/admin/seo/telegram/chats/${c._id}`))}>Remove</Button>}
           </div>
           {c.kind === 'channel' && <Toggle label="Publish from this channel" description="Switch on only for your own channel: everything posted there goes to your website." checked={c.authorised} disabled={!isMaster} onChange={(v) => save(c, { authorised: v })} />}
           {c.authorised && (
             <>
-              <Select label="Destination" hint="Used when a post has no “City:” line" className="max-w-sm" value={c.city || ''} disabled={!isMaster} onChange={(e) => save(c, { city: e.target.value || null })} options={options} />
+              <div className="max-w-xl">
+                <p className="field-label">Destinations</p>
+                <div className="mb-2 flex flex-wrap gap-2">
+                  {chosen(c).map((id) => <span key={id} className="inline-flex items-center gap-1 rounded-full bg-primary-soft px-3 py-1 text-sm font-semibold text-primary">{names[id] || 'City'}{isMaster && <button type="button" aria-label="Remove" onClick={() => save(c, { cities: chosen(c).filter((x) => x !== id) })}><X size={14} /></button>}</span>)}
+                  {!chosen(c).length && <span className="text-sm text-muted">None chosen</span>}
+                </div>
+                <SearchSelect placeholder="Add a destination" value="" disabled={!isMaster} onChange={(e) => e.target.value && save(c, { cities: [...chosen(c), e.target.value] })} options={(cities || []).filter((x) => !chosen(c).includes(x._id)).map((x) => ({ value: x._id, label: x.name }))} />
+                {isMaster && (
+                  <div className="mt-2 flex gap-2">
+                    <Button size="xs" variant="outline" disabled={chosen(c).length === (cities || []).length} onClick={() => save(c, { cities: (cities || []).map((x) => x._id) })}>Add all destinations</Button>
+                    <Button size="xs" variant="ghost" disabled={!chosen(c).length} onClick={() => save(c, { cities: [] })}>Clear all</Button>
+                  </div>
+                )}
+                <p className="field-hint">One destination: used when a post has no “City:” line. Several: every post needs a “City:” line naming one of them.</p>
+              </div>
               <div>
                 <p className="field-label">Publish immediately</p>
                 <p className="mb-2 text-xs text-muted">Types that are off are saved for you to check and publish.</p>
@@ -196,7 +219,7 @@ function SendMessage({ s }) {
   return (
     <div className="card card-pad max-w-2xl space-y-4">
       <p className="text-sm text-muted">For announcements to your readers. A message sent from here does not create a page.</p>
-      <Select label="Send to" value={chat._id} onChange={(e) => setChatId(e.target.value)} options={s.chats.map((c) => ({ value: c._id, label: c.title }))} />
+      <Select label="Send to" value={chat._id} onChange={(e) => setChatId(e.target.value)} options={s.chats.map((c) => ({ value: c._id, label: c.label || c.title }))} />
       <div className="grid gap-3 sm:grid-cols-2">
         <Select label="Write it from a page (optional)" value={type} onChange={(e) => setType(e.target.value)} options={Object.entries(TYPES).map(([value, t]) => ({ value, label: t.plural }))} />
         <Select label="Published page" value="" onChange={(e) => fill(e.target.value)} options={[{ value: '', label: pages?.length ? 'Choose a page' : 'No published page yet' }, ...(pages || []).map((p) => ({ value: p._id, label: p.name || p.title }))]} />
@@ -204,7 +227,7 @@ function SendMessage({ s }) {
       {!s.publicSite && <p className="text-xs text-muted">The page link is added on the live website only.</p>}
       <Textarea label="Message" rows={8} maxLength={4000} value={text} onChange={(e) => setText(e.target.value)} placeholder="Type your message, or choose a page above and edit the text" />
       <Button icon={Send} disabled={!text.trim()} onClick={() => setAsking(true)}>Send</Button>
-      <ConfirmDialog open={asking} onClose={() => setAsking(false)} title={`Send to ${chat.title}?`} message="Everyone there will see this message now." confirmLabel="Send" tone="primary" loading={sending} onConfirm={send} />
+      <ConfirmDialog open={asking} onClose={() => setAsking(false)} title={`Send to ${(chat.label || chat.title)}?`} message="Everyone there will see this message now." confirmLabel="Send" tone="primary" loading={sending} onConfirm={send} />
     </div>
   );
 }

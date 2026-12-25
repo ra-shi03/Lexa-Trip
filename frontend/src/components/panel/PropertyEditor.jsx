@@ -6,7 +6,8 @@ import { ImageUploader } from './ImageUploader';
 import { PROPERTY_PHOTO_HINT, ROOM_PHOTO_HINT } from '../../lib/imageSizes';
 import { RequestBox, OptionPicker } from './VendorRequests';
 import { PolicyPoints, policyPoints } from '../stay/PolicyPoints';
-import { Button, Input, Textarea, Select, Tabs, TagInput, Toggle, Checkbox, Modal, StatusBadge, PageLoader, DataTable, Badge, Alert, ConfirmDialog } from '../ui';
+import { Button, Input, Textarea, Select, Tabs, TagInput, Toggle, Checkbox, Modal, StatusBadge, DataTable, Badge, Alert, ConfirmDialog } from '../ui';
+import { PanelLoading } from './PanelLoading';
 import { api } from '../../lib/api';
 import { useApi } from '../../hooks/useApi';
 import { useToast } from '../../context/ToastContext';
@@ -65,7 +66,7 @@ export function PropertyEditor({ apiBase, id, listPath, admin }) {
   useEffect(() => { if (!isNew) load().catch((e) => toast.error(e)); /* eslint-disable-next-line */ }, [id]);
   // the submit checklist needs to know about rooms added in the Rooms tab
   const refreshRooms = () => api.get(`${apiBase}/properties/${id}`).then(({ data }) => setP((s) => ({ ...s, rooms: data.rooms, change: data.change }))).catch(() => {});
-  if (!p) return <PageLoader />;
+  if (!p) return <PanelLoading kind="form" />;
 
   // read-only for the owner while the admin is deciding (the server refuses edits too)
   const locked = !admin && !isNew && (p.status === 'pending' || p.change?.status === 'pending');
@@ -481,7 +482,7 @@ function ChannelManager({ apiBase, propertyId }) {
     setDirty(false);
   }, [data]);
 
-  if (!cfg) return <PageLoader />;
+  if (!cfg) return <PanelLoading kind="form" />;
   const patch = (next) => { setCfg(next); setDirty(true); };
 
   const persist = async () => {

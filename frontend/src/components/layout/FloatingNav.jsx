@@ -2,7 +2,16 @@ import { Link } from 'react-router';
 import { DynIcon } from '../stay/StayComponents';
 import { cx } from '../../lib/format';
 
-/** Floating curved-wave capsule navbar shared by the customer app and mobile web view. */
+/** A tab icon is a lucide icon name (admin-configured navbar) or a lucide component (partner app) */
+function TabIcon({ icon: Icon, ...rest }) {
+  if (typeof Icon === 'string' || !Icon) return <DynIcon name={Icon} {...rest} />;
+  return <Icon {...rest} />;
+}
+
+/**
+ * Floating curved-wave capsule navbar shared by the customer app, mobile web view and the partner app.
+ * tabs: [{ to, label, icon, image?, spotlight?, external?, outline? }] — `outline` keeps the active icon unfilled.
+ */
 export function FloatingNav({ tabs, activeIdx, className }) {
   if (!tabs.length) return null;
   const spotIdx = tabs.findIndex((t) => t.spotlight);
@@ -21,19 +30,19 @@ export function FloatingNav({ tabs, activeIdx, className }) {
       <ul>
         {tabs.map((t, idx) => {
           const active = idx === activeIdx;
-          const cls = cx('float-nav-item', active && 'is-active');
+          const cls = cx('float-nav-item', active && 'is-active', t.outline && 'is-outline');
           const inner = t.spotlight ? (
             <span className="float-nav-spotlight" title={t.label}>
               {t.image
                 ? <img src={t.image} alt="" className="float-nav-spotlight-img" />
-                : <DynIcon name={t.icon} size={26} strokeWidth={active ? 2.2 : 1.9} fill={active ? 'currentColor' : 'none'} />}
+                : <TabIcon icon={t.icon} size={26} strokeWidth={active ? 2.2 : 1.9} fill={active && !t.outline ? 'currentColor' : 'none'} />}
             </span>
           ) : (
             <>
               <span className="float-nav-icon">
                 {t.image
                   ? <img src={t.image} alt="" className="float-nav-img" />
-                  : <DynIcon name={t.icon} size={21} strokeWidth={active ? 2.1 : 1.75} fill={active ? 'currentColor' : 'none'} />}
+                  : <TabIcon icon={t.icon} size={21} strokeWidth={active ? 2.1 : 1.75} fill={active && !t.outline ? 'currentColor' : 'none'} />}
               </span>
               <span className="float-nav-dot" aria-hidden="true" />
             </>

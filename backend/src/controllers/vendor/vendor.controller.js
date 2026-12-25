@@ -4,6 +4,8 @@ import { onboarding, vendorView, publicDocuments, isProfileLocked, missingProfil
 import { notify } from '../../services/notification/notification.service.js';
 import { eligiblePayoutMatch, summarizeBookings } from '../../services/payout.service.js';
 import { publish } from '../../services/live.service.js';
+import { deletionBlockers, deleteVendorAccount, DELETE_WORD } from '../../services/vendorAccount.service.js';
+import { audit } from '../../services/audit.service.js';
 import Property from '../../models/Property.js';
 import Booking from '../../models/Booking.js';
 import { Payout } from '../../models/Finance.js';
@@ -307,4 +309,16 @@ export async function notifications(req, res) {
 export async function markRead(req, res) {
   await Notification.updateMany({ recipientType: 'vendor', recipient: req.vendor._id }, { read: true });
   ok(res, null);
+}
+
+// ── Delete account (permanent; see services/vendorAccount.service.js) ──
+/** GET /vendor/account/deletion — can this account be deleted now, and the word to type */
+export async function deletionCheck(req, res) {
+  ok(res, { word: DELETE_WORD, suspended: req.vendor.status === 'suspended', blockers: await deletionBlockers(req.vendor._id) });
+}
+/** DELETE /vendor/account { password, confirm: 'DELETE' } */
+export async function deleteAccount(req, res) {
+  const done = await deleteVendorAccount(req.vendor._id, { password: req.body?.password, confirm: req.body?.confirm });
+  audit(req, 'vendor.account_delete', 'Vendor', req.vendor._id, { businessName: done.businessName, properties: done.properties });
+  ok(res, { deleted: true }, null, 'Your partner account has been deleted');
 }

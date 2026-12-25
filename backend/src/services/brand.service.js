@@ -39,10 +39,26 @@ export async function brandIcon(size) {
   return buf;
 }
 
-export async function webManifest() {
+/** `app: 'vendor'` = the partner app (frontend/src/vendor-app), installed on its own, scoped to /vendor/ */
+export async function webManifest({ app } = {}) {
   const s = await getSettings();
   const v = Math.floor(new Date(s.updatedAt || 0).getTime() / 1000) || 1; // cache-bust icons when branding changes
   const icon = (size, purpose = 'any') => ({ src: `/api/v1/public/brand/icon/${size}.png?v=${v}`, sizes: `${size}x${size}`, type: 'image/png', purpose });
+  if (app === 'vendor') {
+    return {
+      id: '/vendor/',
+      name: `${s.brand.appName} Partner`,
+      short_name: `${s.brand.appName} Partner`,
+      description: `Manage your properties, rates, inventory and bookings on ${s.brand.appName}.`,
+      start_url: '/vendor/',
+      scope: '/vendor/',
+      display: 'standalone',
+      orientation: 'portrait',
+      background_color: s.theme.background || '#ffffff',
+      theme_color: s.theme.primary || '#F26B1D',
+      icons: [icon(192), icon(512), icon(512, 'maskable')],
+    };
+  }
   return {
     name: `${s.brand.appName} — ${s.brand.tagline}`,
     short_name: s.brand.appName,

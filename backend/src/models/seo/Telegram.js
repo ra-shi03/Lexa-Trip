@@ -7,10 +7,12 @@ export const INTAKE_TYPES = ['SeoHotel', 'SeoAttraction', 'Itinerary', 'SeoArtic
 const chatSchema = new mongoose.Schema(
   {
     chatId: { type: String, required: true, unique: true },
-    title: String,
+    title: String, // Telegram's own name: refreshed whenever the bot sees the chat
+    label: String, // the name the team chose here: shown instead of `title` and never overwritten
     kind: String, // channel | group | supergroup | private
     authorised: { type: Boolean, default: false },
-    city: { type: ObjectId, ref: 'City' }, // the destination this channel publishes for
+    city: { type: ObjectId, ref: 'City' }, // older single destination: read through `destinationsOf`, kept in step with cities[0]
+    cities: [{ type: ObjectId, ref: 'City' }], // the destinations this channel publishes for
     autoPublish: [{ type: String, enum: INTAKE_TYPES }], // other types wait for approval
     alerts: { type: Boolean, default: false },
     lastSeenAt: Date,

@@ -1,0 +1,80 @@
+/* Partner (vendor) app stylesheet — loaded ONLY in the partner app (never on the website, guest app or panels).
+   Same design tokens & components as everywhere else, with phone-first overrides like app/app.css. */
+@import "../styles/index.css";
+
+/* Desktop breakpoints never apply: every shared panel screen renders its phone layout at any window size
+   (on large screens the app sits in a 480px "phone" column). */
+@theme {
+  --breakpoint-sm: 99999px;
+  --breakpoint-md: 99999px;
+  --breakpoint-lg: 99999px;
+  --breakpoint-xl: 99999px;
+  --breakpoint-2xl: 99999px;
+}
+
+html, body { overflow-x: clip; overscroll-behavior: none; max-width: 100%; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* iOS Safari zooms the page when a field with text under 16px gets focus */
+input, select, textarea, .input { font-size: 16px; }
+
+.vapp-frame { position: relative; margin: 0 auto; width: 100%; max-width: 480px; min-height: 100dvh; overflow-x: clip; background: var(--lt-surface); }
+@media (min-width: 481px) {
+  body { background: color-mix(in srgb, var(--lt-secondary) 8%, #e9ebf0); }
+  .vapp-frame { box-shadow: 0 0 60px rgb(20 33 61 / .14); }
+  [role="dialog"] > .relative, [role="dialog"] > aside { max-width: 480px; }
+  [role="dialog"] > aside { margin-inline: auto; } /* drawers (booking details) open over the phone column */
+}
+.vapp-header { position: sticky; top: 0; padding-top: var(--safe-top); }
+.pt-safe { padding-top: var(--safe-top); }
+
+/* Sign-in is pinned like the guest app's: the page can't be pulled down, a tall form scrolls inside */
+html:has(.auth-screen), html:has(.auth-screen) body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+.auth-screen { position: fixed; inset: 0; overflow-y: auto; overscroll-behavior: none; }
+
+/* Screen titles live in the app's top bar: the panel screens' own big heading is not repeated under it */
+.vapp-main .page-header h1 { display: none; }
+.vapp-main .page-header { margin-bottom: 1rem; }
+.vapp-main .page-header > div:last-child:not(:first-child) > * { flex: 1 1 auto; }
+
+/* Lists: every panel table (DataTable) becomes a stack of cards — first column is the card title,
+   the others are "label  value" lines; a column without a label (row actions) sits at the bottom right. */
+.vapp-main .table-wrap { overflow: visible; }
+.vapp-main .table thead { display: none; }
+.vapp-main .table, .vapp-main .table tbody, .vapp-main .table tr { display: block; width: 100%; }
+.vapp-main .table tr { padding: .85rem 1rem; border-bottom: 1px solid var(--lt-border); }
+.vapp-main .table tr:last-child { border-bottom: 0; }
+.vapp-main .table tr.cursor-pointer:active { background: var(--lt-surface); }
+.vapp-main .table tbody tr:hover td { background: transparent; }
+.vapp-main .table td { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: .28rem 0; border: 0; text-align: right; }
+.vapp-main .table td > * { min-width: 0; max-width: 72%; }
+.vapp-main .table td::before { content: attr(data-label); flex: none; padding-top: .1rem; font-size: .75rem; font-weight: 600; color: var(--lt-muted); text-align: left; }
+.vapp-main .table td:not([data-label])::before { content: none; }
+.vapp-main .table td:not([data-label]) { justify-content: flex-end; }
+.vapp-main .table td:first-child { display: block; padding: 0 0 .45rem; text-align: left; font-size: .95rem; }
+.vapp-main .table td:first-child > * { max-width: none; }
+.vapp-main .table td:first-child::before { content: none; }
+
+/* Inventory calendar: narrow room column so several days fit beside it — room name on its own line, plan picker under
+   it, photos hidden — and the grid scrolls sideways. Filters two to a row; the help cards (same actions as the toolbar) hidden. */
+.vapp-main .inv-grid { min-width: max-content !important; }
+.vapp-main .inv-grid tr > :first-child { width: 150px !important; min-width: 150px !important; max-width: 150px; padding-left: .5rem !important; padding-right: .5rem !important; }
+.vapp-main .inv-grid td:first-child > div { flex-wrap: wrap; row-gap: .35rem; }
+.vapp-main .inv-grid td:first-child > div > :first-child { flex-basis: 100%; }
+.vapp-main .inv-grid .inv-thumb { display: none; }
+.vapp-main .inv-toolbar { grid-template-columns: 1fr 1fr; }
+.vapp-main .inv-toolbar > :first-child { grid-column: 1 / -1; }
+.vapp-main .inv-help { display: none; }
+
+/* Bottom sheets clear the home indicator */
+.safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+
+.sheet-up { animation: sheet-up .32s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+.chip-pop { animation: chip-pop .5s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes chip-pop { from { opacity: 0; transform: translateY(12px) scale(.9); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sheet-up, .chip-pop { animation: none; } }
+
+/* Feels native: the app chrome (header, tabs, home tiles) can't be selected or long-press saved. Fields stay editable. */
+.vapp-header, .float-nav, .vapp-tile { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.vapp-tile { transition: transform .15s ease, border-color .2s ease; -webkit-tap-highlight-color: transparent; }
+.vapp-tile:active { transform: scale(.96); }

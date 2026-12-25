@@ -282,7 +282,7 @@ export function InventoryGrid({ apiBase, propertyId, property, onSynced }) {
         </div>
 
         {/* Search & Filter Toolbar (Images 1, 2, 3) */}
-        <div className="grid items-center gap-2.5 border-t border-line pt-3 sm:grid-cols-2 lg:grid-cols-[1.2fr_1fr_1fr_0.9fr_auto_auto]">
+        <div className="inv-toolbar grid items-center gap-2.5 border-t border-line pt-3 sm:grid-cols-2 lg:grid-cols-[1.2fr_1fr_1fr_0.9fr_auto_auto]">
           <div className="relative">
             <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted" />
             <input
@@ -421,7 +421,7 @@ export function InventoryGrid({ apiBase, propertyId, property, onSynced }) {
           />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1220px] border-collapse text-sm">
+            <table className="inv-grid w-full min-w-[1220px] border-collapse text-sm">
               <thead>
                 <tr className="border-b border-line bg-surface">
                   {/* Dark Navy Date Picker Cell (Image 2 & 3) */}
@@ -553,7 +553,7 @@ export function InventoryGrid({ apiBase, propertyId, property, onSynced }) {
       </div>
 
       {/* Bottom 4 Feature / Quick-Action Cards (existing business logic preserved) */}
-      <div className="grid gap-4 pt-1 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="inv-help grid gap-4 pt-1 sm:grid-cols-2 xl:grid-cols-4">
         <FeatureCard
           icon={Utensils}
           title="Meal Plan (Rate Type) – Codes"
@@ -830,9 +830,9 @@ function RoomRowGroup({
                 <ChevronDown size={14} />
               </span>
               {rt.image ? (
-                <Img src={rt.image} alt={rt.name} className="h-9 w-11 flex-none rounded-md object-cover" />
+                <Img src={rt.image} alt={rt.name} className="inv-thumb h-9 w-11 flex-none rounded-md object-cover" />
               ) : (
-                <span className="grid h-9 w-11 flex-none place-items-center rounded-md bg-surface text-muted">
+                <span className="inv-thumb grid h-9 w-11 flex-none place-items-center rounded-md bg-surface text-muted">
                   <BedDouble size={16} />
                 </span>
               )}
@@ -910,9 +910,9 @@ function RoomRowGroup({
                 <ChevronUp size={14} />
               </span>
               {rt.image ? (
-                <Img src={rt.image} alt={rt.name} className="h-9 w-11 flex-none rounded-md object-cover" />
+                <Img src={rt.image} alt={rt.name} className="inv-thumb h-9 w-11 flex-none rounded-md object-cover" />
               ) : (
-                <span className="grid h-9 w-11 flex-none place-items-center rounded-md bg-card text-muted">
+                <span className="inv-thumb grid h-9 w-11 flex-none place-items-center rounded-md bg-card text-muted">
                   <BedDouble size={16} />
                 </span>
               )}

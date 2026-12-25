@@ -108,14 +108,21 @@ export async function alert(text) {
 }
 
 // ── processing ──
+/** The destinations a channel is set to: the list, or the older single one */
+export const destinationsOf = (chat) => (chat.cities?.length ? chat.cities : chat.city ? [chat.city] : []).map(String);
+
 async function destinationFor(chat, named) {
+  const mine = destinationsOf(chat);
   if (named) {
     const re = new RegExp(`^${escapeRegex(named.split(',')[0].trim())}$`, 'i');
     const city = await City.findOne({ $or: [{ name: re }, { slug: re }, { aliases: re }] }).sort({ createdAt: 1 }).lean();
     if (!city) throw ApiError.badRequest(`The city "${named}" is not in the CMS. Add it under Destinations, or correct the City line.`);
+    // a channel set to several destinations publishes for those only
+    if (mine.length > 1 && !mine.includes(String(city._id))) throw ApiError.badRequest(`"${city.name}" is not one of this channel's destinations. Add it in Telegram publishing → Channels, or correct the City line.`);
     return city;
   }
-  const city = chat.city && (await City.findById(chat.city).lean());
+  if (mine.length > 1) throw ApiError.badRequest('This channel has several destinations, so every post needs a "City: …" line.');
+  const city = mine[0] && (await City.findById(mine[0]).lean());
   if (!city) throw ApiError.badRequest('This channel has no destination. Choose one in Admin → SEO CMS → Telegram publishing, or add a "City: …" line.');
   return city;
 }
@@ -227,7 +234,7 @@ async function publishPack(job) {
   const text = [...job.texts].sort((a, b) => a.messageId - b.messageId).map((t) => t.text).join('\n\n');
   const pack = parsePack(text);
   if (pack.fields.review) throw ApiError.badRequest('Reviews can’t be published from Telegram yet');
-  const city = text.trim() || chat.city ? await destinationFor(chat, pack.fields.city) : null;
+  const city = text.trim() || destinationsOf(chat).length ? await destinationFor(chat, pack.fields.city) : null;
 
   for (const file of job.files.slice(0, MAX_FILES)) {
     if (file.url || file.skipped) continue;

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Download, BedDouble, Bus, Plane, Banknote, CheckCircle2 } from 'lucide-react';
+import { Download, BedDouble, Bus, Plane, Banknote, CheckCircle2, SlidersHorizontal } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useApi } from '../../hooks/useApi';
 import { useToast } from '../../context/ToastContext';
@@ -25,13 +25,15 @@ const vendorShareOf = (b) => (
 export function BookingsPanel({ apiBase, admin, showRevenue }) {
   const [sp] = useSearchParams();
   const empty = { q: '', tab: sp.get('tab') || '', type: '', paymentStatus: '', dateField: '', from: '', to: '' };
-  const f = useFilters(empty);
+  const f = useFilters({ ...empty, q: sp.get('q') || '' }); // ?q=<booking code> opens the list on one booking (partner app home)
   const v = f.values;
   const toast = useToast();
   const { data, meta, loading, error, reload } = useApi(() => api.get(`${apiBase}/bookings`, f.params), f.deps, { live: 'booking' });
   const [open, setOpen] = useState(null);
   const [exporting, setExporting] = useState(false);
   const filtered = Boolean(v.q || v.type || v.paymentStatus || v.dateField || v.from || v.to);
+  const activeFilters = [v.type, v.paymentStatus, v.dateField, v.from || v.to].filter(Boolean).length;
+  const [showFilters, setShowFilters] = useState(false);
 
   // Export everything that matches the filters, not just the page on screen
   const exportCsv = async () => {
@@ -56,9 +58,11 @@ export function BookingsPanel({ apiBase, admin, showRevenue }) {
         <div className="flex flex-wrap items-center gap-3">
           <SearchField value={v.q} onChange={(q) => f.set({ q })} busy={f.typing} placeholder={admin ? 'Booking ID, guest, phone, email, property, PNR' : 'Booking ID, guest, phone, email, property'} />
           <ClearFilters show={filtered} onClear={() => f.set({ ...empty, tab: v.tab })} />
+          {/* phones (and the partner app, where md: never applies): the filters fold away behind this button */}
+          <Button variant="outline" icon={SlidersHorizontal} className="md:hidden" aria-expanded={showFilters} onClick={() => setShowFilters((x) => !x)}>Filters{activeFilters ? ` (${activeFilters})` : ''}</Button>
           <Button variant="outline" icon={Download} loading={exporting} disabled={!meta?.total} onClick={exportCsv}>Export{meta?.total ? ` ${meta.total}` : ''}</Button>
         </div>
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
+        <div className={`${showFilters ? 'grid' : 'hidden'} grid-cols-2 gap-3 md:grid md:grid-cols-3 2xl:grid-cols-6`}>
           {admin && <FilterSelect label="Service" all="All services" value={v.type} onChange={(type) => f.set({ type })} options={[{ value: 'hotel', label: 'Hotels' }, { value: 'bus', label: 'Bus' }, { value: 'flight', label: 'Flights' }]} />}
           <FilterSelect label="Payment" all="Any payment" value={v.paymentStatus} onChange={(paymentStatus) => f.set({ paymentStatus })} options={['paid', 'pending', 'failed', 'refunded', 'partially_refunded'].map((x) => ({ value: x, label: titleCase(x) }))} />
           <FilterSelect label="Filter dates by" all="Booking date" value={v.dateField} onChange={(dateField) => f.set({ dateField })} options={[{ value: 'checkin', label: admin ? 'Check-in / departure' : 'Check-in date' }, { value: 'checkout', label: 'Check-out date' }]} />

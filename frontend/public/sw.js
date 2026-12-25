@@ -22,8 +22,11 @@ self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const url = new URL(e.notification.data?.link || '/', self.location.origin);
   if (url.origin !== self.location.origin) return;
+  // Open it in a window of the same part (guest app/website, partner app/vendor panel, admin): a vendor alert never
+  // takes over the guest app's window, and the installed partner app gets its own links
+  const area = (path) => (path.startsWith('/vendor') ? 'vendor' : path.startsWith('/admin') ? 'admin' : 'guest');
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (list) => {
-    const open = list.find((c) => 'navigate' in c);
+    const open = list.find((c) => 'navigate' in c && area(new URL(c.url).pathname) === area(url.pathname));
     if (!open) return self.clients.openWindow(url.href);
     await open.focus();
     return open.navigate(url.href).catch(() => self.clients.openWindow(url.href));

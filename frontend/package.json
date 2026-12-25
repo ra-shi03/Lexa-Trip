@@ -8,7 +8,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "dev:app": "VITE_APP_MODE=true vite --port 5174",
-    "build:app": "VITE_APP_MODE=true vite build --outDir dist-app"
+    "build:app": "VITE_APP_MODE=true vite build --outDir dist-app",
+    "dev:vendor": "VITE_APP_MODE=vendor vite --port 5175",
+    "build:vendor": "VITE_APP_MODE=vendor vite build --outDir dist-vendor"
   },
   "dependencies": {
     "@tiptap/pm": "^3.35.0",

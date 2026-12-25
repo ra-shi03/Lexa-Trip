@@ -38,7 +38,7 @@ export async function status(_req, res) {
 }
 
 export async function saveChat(req, res) {
-  const { authorised, alerts, city, autoPublish } = req.body;
+  const { authorised, alerts, city, cities, autoPublish, label } = req.body;
   const patch = {};
   if (typeof authorised === 'boolean') patch.authorised = authorised;
   if (typeof alerts === 'boolean') patch.alerts = alerts;
@@ -46,20 +46,30 @@ export async function saveChat(req, res) {
     if (city && !(await City.exists({ _id: String(city) }))) throw ApiError.badRequest('Choose a city');
     patch.city = city || null;
   }
+  if (label !== undefined) {
+    const name = String(label ?? '').trim().slice(0, 80);
+    patch.label = name; // empty = go back to Telegram's own name
+  }
+  if (Array.isArray(cities)) {
+    const ids = [...new Set(cities.map(String))];
+    if (ids.length && (await City.countDocuments({ _id: { $in: ids } })) !== ids.length) throw ApiError.badRequest('Choose cities that exist');
+    patch.cities = ids;
+    patch.city = ids[0] || null;
+  }
   if (Array.isArray(autoPublish)) patch.autoPublish = INTAKE_TYPES.filter((t) => autoPublish.includes(t));
   const chat = await TelegramChat.findById(req.params.id);
   if (!chat) throw ApiError.notFound('Chat not found');
   if (patch.authorised && chat.kind !== 'channel') throw ApiError.badRequest('Content is read from channels only');
   chat.set(patch);
   await chat.save();
-  audit(req, 'seo.telegram.channel', 'TelegramChat', chat._id, { title: chat.title, ...patch });
+  audit(req, 'seo.telegram.channel', 'TelegramChat', chat._id, { title: chat.label || chat.title, ...patch });
   ok(res, chat, undefined, 'Saved');
 }
 
 export async function removeChat(req, res) {
   const chat = await TelegramChat.findByIdAndDelete(req.params.id);
   if (!chat) throw ApiError.notFound('Chat not found');
-  audit(req, 'seo.telegram.channel.remove', 'TelegramChat', chat._id, { title: chat.title });
+  audit(req, 'seo.telegram.channel.remove', 'TelegramChat', chat._id, { title: chat.label || chat.title });
   ok(res, null, undefined, 'Removed from the list');
 }
 
@@ -85,8 +95,8 @@ export async function send(req, res) {
   if (!chat) throw ApiError.notFound('Chat not found');
   const text = String(req.body.text || '').trim();
   await sendMessage(chat.chatId, text);
-  audit(req, 'seo.telegram.send', 'TelegramChat', chat._id, { title: chat.title, text: text.slice(0, 200) });
-  ok(res, null, undefined, `Sent to ${chat.title}`);
+  audit(req, 'seo.telegram.send', 'TelegramChat', chat._id, { title: chat.label || chat.title, text: text.slice(0, 200) });
+  ok(res, null, undefined, `Sent to ${chat.label || chat.title}`);
 }
 
 export async function intakes(req, res) {
@@ -95,7 +105,7 @@ export async function intakes(req, res) {
     ContentIntake.find(filter).select('-keys -files.fileId -files.thumbId').sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
     ContentIntake.countDocuments(filter),
   ]);
-  const chats = Object.fromEntries((await TelegramChat.find().select('chatId title').lean()).map((c) => [c.chatId, c.title]));
+  const chats = Object.fromEntries((await TelegramChat.find().select('chatId title label').lean()).map((c) => [c.chatId, c.label || c.title]));
   // what the page is now: it may have been approved, edited or deleted since
   for (const type of INTAKE_TYPES) {
     const mine = items.filter((i) => i.contentType === type && i.contentId);

@@ -1,4 +1,4 @@
-import { isAppMode } from './lib/mode';
+import { isAppMode, isVendorAppMode } from './lib/mode';
 
 /**
  * After a new deploy the file names of the page's pieces change. A tab that was opened before still asks for the old
@@ -20,6 +20,7 @@ window.addEventListener('unhandledrejection', (e) => {
   if (/Failed to fetch dynamically imported module|Importing a module script failed|error loading dynamically imported module/i.test(String(e.reason?.message || e.reason))) reloadForNewVersion();
 });
 
-// One project, two experiences. Only the chosen one (and its CSS) is downloaded.
-if (isAppMode()) import('./app/entry.jsx');
+// One project, three experiences. Only the chosen one (and its CSS) is downloaded.
+if (isVendorAppMode()) import('./vendor-app/entry.jsx');
+else if (isAppMode()) import('./app/entry.jsx');
 else import('./entry-web.jsx');

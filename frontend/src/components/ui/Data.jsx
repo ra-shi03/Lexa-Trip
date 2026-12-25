@@ -4,9 +4,12 @@ import { cx } from '../../lib/format';
 import { Skeleton, EmptyState, ErrorState } from './Feedback';
 import { Pagination } from './Navigation';
 
+const labelOf = (c) => (typeof c.label === 'string' && c.label ? c.label : undefined);
+
 /**
  * columns: [{ key, label, render?(row), className?, align? }]
- * Used by every admin/vendor list (consistent look, horizontal scroll on mobile).
+ * Used by every admin/vendor list (consistent look, horizontal scroll on mobile). `data-label` lets the partner app
+ * (src/vendor-app) draw each row as a card with labelled lines.
  */
 export function DataTable({ columns, rows, loading, error, onRetry, empty, meta, onPage, onRowClick, rowKey = '_id' }) {
   return (
@@ -19,11 +22,11 @@ export function DataTable({ columns, rows, loading, error, onRetry, empty, meta,
           <tbody>
             {loading && !rows?.length
               ? Array.from({ length: 5 }).map((_, i) => (
-                <tr key={i}>{columns.map((c) => <td key={c.key}><Skeleton className="h-4 w-full max-w-[160px]" /></td>)}</tr>
+                <tr key={i}>{columns.map((c) => <td key={c.key} data-label={labelOf(c)}><Skeleton className="h-4 w-full max-w-[160px]" /></td>)}</tr>
               ))
               : rows?.map((r) => (
                 <tr key={r[rowKey]} onClick={onRowClick ? () => onRowClick(r) : undefined} className={onRowClick ? 'cursor-pointer' : ''}>
-                  {columns.map((c) => <td key={c.key} className={cx(c.align === 'right' && 'text-right', c.className)}>{c.render ? c.render(r) : r[c.key] ?? '—'}</td>)}
+                  {columns.map((c) => <td key={c.key} data-label={labelOf(c)} className={cx(c.align === 'right' && 'text-right', c.className)}>{c.render ? c.render(r) : r[c.key] ?? '—'}</td>)}
                 </tr>
               ))}
           </tbody>
@@ -38,7 +41,7 @@ export function DataTable({ columns, rows, loading, error, onRetry, empty, meta,
 
 export function PageHeader({ title, subtitle, actions, back }) {
   return (
-    <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div className="page-header mb-6 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
         {back}
         <h1 className="text-2xl font-extrabold sm:text-[26px]">{title}</h1>

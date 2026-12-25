@@ -64,11 +64,16 @@ function applyBrand(data) {
   const fav = data.brand?.faviconUrl || data.brand?.markUrl;
   if (fav) ensure('icon', { href: fav });
   ensure('apple-touch-icon', { href: `/api/v1/public/brand/icon/180.png${v}` });
-  ensure('manifest', { href: `/api/v1/public/manifest${v}` });
+  // the partner app (src/vendor-app) installs as its own app: <html data-app="vendor">
+  const partner = document.documentElement.dataset.app === 'vendor';
+  ensure('manifest', { href: `/api/v1/public/manifest${v}${partner ? `${v ? '&' : '?'}app=vendor` : ''}` });
   let meta = head.querySelector('meta[name="theme-color"]');
   if (!meta) { meta = document.createElement('meta'); meta.name = 'theme-color'; head.appendChild(meta); }
   meta.content = data.theme?.primary || '#F26B1D';
-  if (data.brand?.appName && !document.title.includes('|') && /^LexaTrip|^[^|]*$/.test(document.title)) document.title = `${data.brand.appName} — ${data.brand.tagline || ''}`.trim();
+  if (partner && data.brand?.appName) {
+    document.title = `${data.brand.appName} Partner`;
+    head.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', document.title);
+  } else if (data.brand?.appName && !document.title.includes('|') && /^LexaTrip|^[^|]*$/.test(document.title)) document.title = `${data.brand.appName} — ${data.brand.tagline || ''}`.trim();
 }
 
 const Ctx = createContext({ ...FALLBACK, loading: true, reload: () => {} });

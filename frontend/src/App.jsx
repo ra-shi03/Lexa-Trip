@@ -130,6 +130,7 @@ const router = createBrowserRouter([
       { path: '*', element: <NotFound /> },
     ],
   },
+  { path: '/vendor/web', element: <Navigate to="/vendor" replace /> }, // desktop panel chosen (src/lib/mode.js#isVendorAppMode)
   { path: '/vendor/login', element: S(<GuestOnly role="vendor" to="/vendor"><VendorAuth mode="login" /></GuestOnly>) },
   { path: '/vendor/register', element: S(<GuestOnly role="vendor" to="/vendor"><VendorAuth mode="register" /></GuestOnly>) },
   {

@@ -14,7 +14,7 @@ const refreshTokenSchema = new mongoose.Schema(
     family: { type: String, required: true },
     expiresAt: { type: Date, required: true },
     revokedAt: { type: Date, default: null },
-    revokedReason: { type: String, enum: ['rotated', 'logout', 'logout_all', 'reuse', 'password_change', null], default: null },
+    revokedReason: { type: String, enum: ['rotated', 'logout', 'logout_all', 'reuse', 'password_change', 'account_deleted', null], default: null },
     replacedBy: { type: String, default: null },
     client: { type: String, enum: ['web', 'app'], default: 'web' },
     userAgent: { type: String, maxlength: 300 },

@@ -325,6 +325,7 @@ html.edge-to-edge { --safe-top: env(safe-area-inset-top, 0px); }
 .float-nav-item.is-active { color: var(--lt-primary); }
 .float-nav-item.is-active .float-nav-icon { transform: translateY(-4px); }
 .float-nav-item.is-active .float-nav-icon svg { fill: currentColor; }
+.float-nav-item.is-outline.is-active svg { fill: none; } /* line icons that turn into blobs when filled (calendar, wallet…) */
 .float-nav-item.is-active .float-nav-img { box-shadow: 0 0 0 2px var(--lt-primary); }
 .float-nav-item.is-active .float-nav-dot { opacity: 1; transform: scale(1); }
 
@@ -350,6 +351,7 @@ html.edge-to-edge { --safe-top: env(safe-area-inset-top, 0px); }
   transform: scale(1.05);
 }
 .float-nav-item.is-active .float-nav-spotlight svg { fill: currentColor; }
+.float-nav-item.is-outline.is-active .float-nav-spotlight svg { fill: none; }
 @media (prefers-reduced-motion: reduce) {
   .float-nav-bump, .float-nav-item, .float-nav-icon, .float-nav-img, .float-nav-dot, .float-nav-spotlight { transition: none !important; }
 }

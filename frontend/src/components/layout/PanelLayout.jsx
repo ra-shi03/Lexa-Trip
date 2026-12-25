@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { PushPrompt } from '../panel/PushPrompt';
 import { createRinger } from '../../lib/sound';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { Menu, X, LogOut, Bell, ExternalLink, ChevronDown, Lock, Search, KeyRound } from 'lucide-react';
+import { Menu, X, LogOut, Bell, ExternalLink, ChevronDown, Lock, Search, KeyRound, Smartphone } from 'lucide-react';
 import { Logo } from './Logo';
 import { Avatar } from '../ui';
 import { cx } from '../../lib/format';
@@ -95,16 +95,8 @@ function SidebarNav({ nav }) {
   );
 }
 
-/**
- * Shared shell for the Vendor panel and the Master/Sub-admin panel.
- * nav: [{ section?, items: [{ to, label, icon, end?, badge?, locked? }] }]
- */
-export function PanelLayout({ nav, account, roleLabel, onLogout, homeTo, notificationsTo, passwordTo }) {
-  const [open, setOpen] = useState(false);
-  const { pathname } = useLocation();
-  const navigate = useNavigate();
-  useEffect(() => setOpen(false), [pathname]);
-  // rings (wallet low for the admin, new booking for a vendor) while the panel is open: checked every 20 s and right after a push
+/** Rings (wallet low for the admin, new booking for a vendor) while a panel is open: checked every 20 s and right after a push. Also used by the partner app. */
+export function usePanelRinger(notificationsTo) {
   useEffect(() => {
     if (!notificationsTo) return undefined;
     const check = createRinger(`${notificationsTo}`);
@@ -115,6 +107,19 @@ export function PanelLayout({ nav, account, roleLabel, onLogout, homeTo, notific
     document.addEventListener('visibilitychange', check);
     return () => { clearInterval(t); navigator.serviceWorker?.removeEventListener('message', onPush); document.removeEventListener('visibilitychange', check); };
   }, [notificationsTo]);
+}
+
+/**
+ * Shared shell for the Vendor panel and the Master/Sub-admin panel.
+ * nav: [{ section?, items: [{ to, label, icon, end?, badge?, locked? }] }]
+ * onAppView: optional "Switch to app view" in the account menu (vendor panel → partner app).
+ */
+export function PanelLayout({ nav, account, roleLabel, onLogout, homeTo, notificationsTo, passwordTo, onAppView }) {
+  const [open, setOpen] = useState(false);
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  useEffect(() => setOpen(false), [pathname]);
+  usePanelRinger(notificationsTo);
 
   const sidebar = (
     <div className="flex h-full flex-col bg-secondary text-white">
@@ -155,6 +160,7 @@ export function PanelLayout({ nav, account, roleLabel, onLogout, homeTo, notific
               <div className="absolute right-0 mt-2 w-52 rounded-brand border border-line bg-card py-1.5 shadow-pop">
                 <p className="truncate px-4 py-2 text-xs text-muted">{account?.email}</p>
                 {passwordTo && <button onClick={(e) => { e.currentTarget.closest('details')?.removeAttribute('open'); navigate(passwordTo); }} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium hover:bg-surface"><KeyRound size={16} />Change password</button>}
+                {onAppView && <button onClick={onAppView} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium hover:bg-surface"><Smartphone size={16} />Switch to app view</button>}
                 <button onClick={onLogout} className="flex w-full items-center gap-2.5 px-4 py-2.5 text-sm font-medium text-danger hover:bg-surface"><LogOut size={16} />Sign out</button>
               </div>
             </details>
