@@ -1,5 +1,6 @@
 /**
- * Read-only check of the FlyShop HOTEL API that writes a log file to send to FlyShop. Books and pays nothing.
+ * Check of the FlyShop HOTEL API that writes a log file to send to FlyShop. Step 5 asks FlyShop to HOLD a room (HotelTempBooking) with
+ * made-up guests; nothing is paid and no wallet money moves, and the hold is never ticketed.
  * Uses the settings in force (Env management, then .env). The password is never written to the log.
  *   node src/scripts/checkFlyshopHotel.js [City] [daysAhead] [nights]      e.g. Goa 30 1
  * Log: backend/logs/flyshop-hotel-check-<time>.log
@@ -9,6 +10,8 @@ import path from 'node:path';
 import mongoose from 'mongoose';
 import { env } from '../config/env.js';
 import { loadEnvSettings } from '../services/envSettings.service.js';
+import { getSettings } from '../services/settings.service.js';
+import { parseOffers, tempBooking } from '../services/providers/hotel/flyshop.js';
 
 const [city = 'Goa', ahead = '30', nights = '1'] = process.argv.slice(2);
 const dir = path.resolve('logs');
@@ -53,6 +56,7 @@ async function step(name, url, body, timeout = 60000) {
 
 await mongoose.connect(env.mongoUri);
 await loadEnvSettings();
+const { company } = await getSettings();
 await mongoose.disconnect();
 
 const f = env.flyshop;
@@ -91,8 +95,19 @@ else { log('\nStep 3 skipped: the destination search failed.'); results.push(['3
 
 const first = hotels?.HotelDetails?.[0];
 if (hotels) log(`\nHotels in the first answer: ${(hotels.HotelDetails || []).length}, MoreHotels: ${hotels.MoreHotels}`);
-if (first) await step('4. Hotel details & rates (HotelDetails)', `${f.hotelUrl}/HotelDetails`, { ...auth(), HotelKey: first.HotelKey, SearchKey: hotels.SearchKey }, 60000);
+let step4 = null;
+if (first) step4 = await step('4. Hotel details & rates (HotelDetails)', `${f.hotelUrl}/HotelDetails`, { ...auth(), HotelKey: first.HotelKey, SearchKey: hotels.SearchKey }, 60000);
 else { log('\nStep 4 skipped: no hotel to ask details for.'); results.push(['4. Hotel details & rates (HotelDetails)', 'SKIPPED  step 3 gave no hotel']); }
+
+// 5. HOLD one room with made-up guests, exactly as the booking page does (needs the company address and PIN code from Business setup)
+const details = step4;
+const offer = details && parseOffers(details, 1)[0];
+if (offer) {
+  const key = { s: hotels.SearchKey, h: details.HotelKey || first.HotelKey, r: offer.rateplanId, c: offer.recommendationId };
+  const body = { AuthHeader: auth().AuthHeader, ...tempBooking(key, { reference: 'LEXA-API-CHECK', rooms: 1, adults: 2, guest: { title: 'Mr', name: 'Test Guest', phone: '9999999999', email: 'test@example.com' }, otherGuests: [{ title: 'Mrs', name: 'Test Guestb' }], agency: { address: company?.address, pincode: company?.pincode } }) };
+  log(`\nRoom chosen for the hold: ${offer.roomName} / ${offer.planName}, total Rs ${offer.total} (booked by ${offer.recommendationId ? 'RecommendationID' : 'RateplanId'})`);
+  await step('5. Hold a room (HotelTempBooking)', `${f.hotelUrl}/HotelTempBooking`, body, 60000);
+} else { log('\nStep 5 skipped: no sellable room found.'); results.push(['5. Hold a room (HotelTempBooking)', 'SKIPPED  step 4 gave no room']); }
 
 log('\n===== SUMMARY =====');
 results.forEach(([n, v]) => log(`${v.startsWith('OK') ? 'OK     ' : v.startsWith('SKIPPED') ? 'SKIPPED' : 'FAIL   '} ${n}${v === 'OK' ? '' : ` — ${v.replace(/^(FAIL|SKIPPED)\s+/, '')}`}`));
