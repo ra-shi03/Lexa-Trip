@@ -2,12 +2,13 @@ import { stateLabel } from '../../lib/place';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { Save, Plus, Trash2, ChevronUp, ChevronDown, Search, MapPin, EyeOff } from 'lucide-react';
-import { PageHeader, Button, Input, Toggle, PageLoader, Badge, Alert, IconButton, EmptyState, Img } from '../../components/ui';
+import { PageHeader, Button, Input, Toggle, Badge, Alert, IconButton, EmptyState, Img } from '../../components/ui';
 import { SquareImage } from '../../components/panel/ImageUploader';
 import { SortOrder } from '../../components/editor/SortOrder';
 import { api } from '../../lib/api';
 import { useSettings } from '../../context/SettingsContext';
 import { useToast } from '../../context/ToastContext';
+import { PanelLoading } from '../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 const MAX = 12; // same limit as the server
 
@@ -41,7 +42,7 @@ export function PopularDestinations() {
   }, []);
 
   const byId = useMemo(() => Object.fromEntries(cities.map((c) => [c._id, c])), [cities]);
-  if (!form) return <PageLoader />;
+  if (!form) return <PanelLoading kind="form" />;
 
   const dirty = JSON.stringify(form) !== JSON.stringify(saved);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));

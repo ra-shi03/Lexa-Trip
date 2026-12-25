@@ -27,6 +27,7 @@ export function setPushConfig(push) {
 }
 const BASE = { user: '/me', vendor: '/vendor', admin: '/admin' };
 export const pushKey = (role) => `lt_push_${role}`; // token registered for this audience on this browser
+const offKey = (role) => `lt_push_off_${role}`; // the account chose "Turn off" here: never register it again on its own
 
 export const pushSupported = () => Boolean(CONFIG.apiKey && CONFIG.appId && VAPID) && window.isSecureContext && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 export const pushEnabled = (role) => pushSupported() && Notification.permission === 'granted' && Boolean(localStorage.getItem(pushKey(role)));
@@ -52,6 +53,7 @@ async function register(role) {
 export async function enablePush(role) {
   const permission = await Notification.requestPermission();
   if (permission !== 'granted') throw new Error('Notifications are blocked. Allow them in your browser’s site settings.');
+  localStorage.removeItem(offKey(role));
   await register(role);
 }
 
@@ -59,9 +61,18 @@ export async function disablePush(role) {
   const token = localStorage.getItem(pushKey(role));
   if (token) await api.del(`${BASE[role]}/push-token`, { data: { token } });
   localStorage.removeItem(pushKey(role));
+  localStorage.setItem(offKey(role), '1');
 }
 
-/** On app start for a signed-in account that turned push on: tokens can rotate, so register again */
+/**
+ * Keeps this browser's token saved for a signed-in account: on app start and right after sign-in.
+ * Permission is per site, not per account, so a browser that already allowed notifications (say as a guest) registers
+ * a vendor or admin sign-in by itself, with no second prompt. A browser that never allowed them still gets the
+ * PushPrompt invitation (it needs a click). Tokens can rotate, so an already-registered browser registers again.
+ */
 export function syncPush(role) {
-  settingsReady.then(() => { if (pushEnabled(role)) return register(role); }).catch(() => {});
+  settingsReady.then(() => {
+    if (!pushSupported() || Notification.permission !== 'granted' || localStorage.getItem(offKey(role))) return undefined;
+    return register(role);
+  }).catch(() => {});
 }

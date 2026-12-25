@@ -39,19 +39,25 @@ export async function brandIcon(size) {
   return buf;
 }
 
-/** `app: 'vendor'` = the partner app (frontend/src/vendor-app), installed on its own, scoped to /vendor/ */
+/** Installed panel apps: `vendor` = partner app (frontend/src/vendor-app), `admin` = admin app (frontend/src/admin-app); each scoped to its panel */
+const PANEL_APPS = {
+  vendor: { suffix: 'Partner', about: (name) => `Manage your properties, rates, inventory and bookings on ${name}.` },
+  admin: { suffix: 'Admin', about: (name) => `Run ${name}: bookings, vendors, content and settings.` },
+};
+
 export async function webManifest({ app } = {}) {
   const s = await getSettings();
   const v = Math.floor(new Date(s.updatedAt || 0).getTime() / 1000) || 1; // cache-bust icons when branding changes
   const icon = (size, purpose = 'any') => ({ src: `/api/v1/public/brand/icon/${size}.png?v=${v}`, sizes: `${size}x${size}`, type: 'image/png', purpose });
-  if (app === 'vendor') {
+  if (PANEL_APPS[app]) {
+    const { suffix, about } = PANEL_APPS[app];
     return {
-      id: '/vendor/',
-      name: `${s.brand.appName} Partner`,
-      short_name: `${s.brand.appName} Partner`,
-      description: `Manage your properties, rates, inventory and bookings on ${s.brand.appName}.`,
-      start_url: '/vendor/',
-      scope: '/vendor/',
+      id: `/${app}/`,
+      name: `${s.brand.appName} ${suffix}`,
+      short_name: `${s.brand.appName} ${suffix}`,
+      description: about(s.brand.appName),
+      start_url: `/${app}/`,
+      scope: `/${app}/`,
       display: 'standalone',
       orientation: 'portrait',
       background_color: s.theme.background || '#ffffff',

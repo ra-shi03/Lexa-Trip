@@ -1,7 +1,7 @@
 import { DESTINATION_PHOTO } from '../../../lib/imageSizes';
 import { useRef, useState } from 'react';
 import { Upload, Copy, Trash2, Download, FileSpreadsheet, CheckCircle2, XCircle, AlertTriangle, RefreshCw, Send, ExternalLink, Plus, Pencil, Search, Save, Star, Globe2 } from 'lucide-react';
-import { PageHeader, Button, DataTable, Input, Select, Toggle, Alert, Badge, StatCard, Modal, PageLoader, Img, Tabs, Textarea, ConfirmDialog, StatusBadge } from '../../../components/ui';
+import { PageHeader, Button, DataTable, Input, Select, Toggle, Alert, Badge, StatCard, Modal, Img, Tabs, Textarea, ConfirmDialog, StatusBadge } from '../../../components/ui';
 import { Repeater } from '../../../components/editor/Repeater';
 import { SingleImage } from '../../../components/panel/ImageUploader';
 import { compressForUpload } from '../../../lib/compressImage';
@@ -11,6 +11,7 @@ import { useToast } from '../../../context/ToastContext';
 import { useSettings } from '../../../context/SettingsContext';
 import { useAuth } from '../../../context/AuthContext';
 import { dateTime, num, timeAgo, cx } from '../../../lib/format';
+import { PanelLoading } from '../../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 // ───────────── Media library ─────────────
 export function MediaLibrary() {
@@ -120,7 +121,7 @@ export function SitemapPage() {
   const { reload: reloadPublic } = useSettings();
   const { isMaster } = useAuth();
   const s = seo || settings?.seo;
-  if (loading || !s) return <PageLoader />;
+  if (loading || !s) return <PanelLoading kind="list" />;
   const submit = async () => { const { data: r } = await api.post('/admin/seo/sitemap/submit'); toast[r.ok ? 'success' : 'error'](r.message); reload(); };
   const saveSeo = async () => { try { await api.put('/admin/settings/seo', s); toast.success('SEO settings saved'); setSeo(null); reloadSettings(); reloadPublic(); } catch (e) { toast.error(e); } };
   return (

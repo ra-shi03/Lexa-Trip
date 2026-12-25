@@ -35,7 +35,7 @@ function Hero({ vendor, unread }) {
 const Tile = ({ to, icon: Icon, label, value, tone = 'primary' }) => {
   const tones = { primary: 'bg-primary-soft text-primary', navy: 'bg-secondary/10 text-secondary', success: 'bg-success/10 text-success', warning: 'bg-warning/10 text-warning' };
   return (
-    <Link to={to} className="vapp-tile card flex flex-col gap-3 p-4">
+    <Link to={to} className="papp-tile card flex flex-col gap-3 p-4">
       <span className={cx('grid h-9 w-9 place-items-center rounded-xl', tones[tone])}><Icon size={18} /></span>
       <span><span className="block text-2xl font-extrabold leading-none text-ink">{value}</span><span className="mt-1 block text-xs font-semibold text-muted">{label}</span></span>
     </Link>
@@ -43,7 +43,7 @@ const Tile = ({ to, icon: Icon, label, value, tone = 'primary' }) => {
 };
 
 const Action = ({ to, icon: Icon, label }) => (
-  <Link to={to} className="vapp-tile flex flex-col items-center gap-1.5 text-center">
+  <Link to={to} className="papp-tile flex flex-col items-center gap-1.5 text-center">
     <span className="grid h-14 w-14 place-items-center rounded-2xl border border-line bg-card text-primary shadow-card"><Icon size={22} /></span>
     <span className="text-[11.5px] font-semibold leading-tight text-ink">{label}</span>
   </Link>
@@ -58,7 +58,7 @@ function Dashboard() {
   return (
     <div className="-mt-12 space-y-5 px-4">
       {/* this month: what the partner earns, after commission */}
-      <Link to="/vendor/earnings" className="vapp-tile card block p-4 shadow-pop">
+      <Link to="/vendor/earnings" className="papp-tile card block p-4 shadow-pop">
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-xs font-semibold uppercase tracking-wide text-muted">Net earnings this month</p>
@@ -74,7 +74,7 @@ function Dashboard() {
       </Link>
 
       {today.pendingApproval > 0 && (
-        <Link to="/vendor/bookings?tab=approval" className="vapp-tile flex items-center gap-3 rounded-brand-lg border border-warning/30 bg-warning/10 p-3.5">
+        <Link to="/vendor/bookings?tab=approval" className="papp-tile flex items-center gap-3 rounded-brand-lg border border-warning/30 bg-warning/10 p-3.5">
           <AlertCircle size={20} className="flex-none text-warning" />
           <span className="min-w-0 flex-1 text-sm font-bold text-ink">{today.pendingApproval === 1 ? '1 booking request is' : `${today.pendingApproval} booking requests are`} waiting for your approval</span>
           <ChevronRight size={18} className="text-muted" />

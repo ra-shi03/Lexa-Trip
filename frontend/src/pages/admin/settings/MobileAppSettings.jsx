@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { Save, Plus, Trash2, ChevronUp, ChevronDown, Pencil, LayoutGrid, GalleryHorizontalEnd, ArrowUpRight, Undo2, Search, Bell, EyeOff, Images, PanelBottom, RotateCcw, GripVertical } from 'lucide-react';
-import { PageHeader, Button, Input, Textarea, Toggle, PageLoader, Badge, Tabs, IconButton, EmptyState } from '../../../components/ui';
+import { PageHeader, Button, Input, Textarea, Toggle, Badge, Tabs, IconButton, EmptyState } from '../../../components/ui';
 import { SquareImage } from '../../../components/panel/ImageUploader';
 import { IconPicker } from '../../../components/editor/IconPicker';
 import { SortOrder } from '../../../components/editor/SortOrder';
@@ -12,6 +12,7 @@ import { SERVICE_TYPES, serviceType, serviceOn, tileLabel, visibleServices } fro
 import { NAV_TYPES, DEFAULT_NAVBAR, navType, navItemOn, navItemLabel, visibleNavbar } from '../../../lib/navbar';
 import { useSettings } from '../../../context/SettingsContext';
 import { useToast } from '../../../context/ToastContext';
+import { PanelLoading } from '../../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 const MAX_TILES = 8;
 const MAX_NAV_ITEMS = 6;
@@ -61,7 +62,7 @@ export function MobileAppSettings() {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  if (!app) return <PageLoader />;
+  if (!app) return <PanelLoading kind="form" />;
 
   const tiles = app.quickServices || [];
   const navItems = Array.isArray(app.navbar) && app.navbar.length ? app.navbar : DEFAULT_NAVBAR;

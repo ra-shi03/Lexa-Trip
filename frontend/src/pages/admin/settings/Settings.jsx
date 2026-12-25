@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ArrowUp, ArrowDown, Save, RotateCcw, CheckCircle2, XCircle, Search, BedDouble, Sparkles, Star } from 'lucide-react';
-import { PageHeader, Button, Input, Select, Toggle, ColorField, PageLoader, Alert, Badge } from '../../../components/ui';
+import { PageHeader, Button, Input, Select, Toggle, ColorField, Alert, Badge } from '../../../components/ui';
 import { SingleImage } from '../../../components/panel/ImageUploader';
 import { Repeater } from '../../../components/editor/Repeater';
 import { Link } from 'react-router';
@@ -9,6 +9,7 @@ import { useSettings, applyTheme } from '../../../context/SettingsContext';
 import { useToast } from '../../../context/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
 import { titleCase, money } from '../../../lib/format';
+import { PanelLoading } from '../../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 function useAdminSettings() {
   const [s, setS] = useState(null);
@@ -32,7 +33,7 @@ export function AppearanceSettings() {
   const [s, setS] = useAdminSettings();
   const { reload } = useSettings();
   const toast = useToast();
-  if (!s) return <PageLoader />;
+  if (!s) return <PanelLoading kind="form" />;
   const theme = s.theme;
   const setTheme = (patch) => { const t = { ...theme, ...patch }; setS({ ...s, theme: t }); applyTheme(t); };
   const setBrand = (k, v) => setS({ ...s, brand: { ...s.brand, [k]: v } });
@@ -114,7 +115,7 @@ export function IntegrationSettings() {
   const [s, setS] = useAdminSettings();
   const { reload } = useSettings();
   const toast = useToast();
-  if (!s) return <PageLoader />;
+  if (!s) return <PanelLoading kind="form" />;
   const st = s.integrationStatus;
   const i = s.integrations;
   const setI = (k, patch) => setS({ ...s, integrations: { ...i, [k]: { ...i[k], ...patch } } });
@@ -157,7 +158,7 @@ export function BusinessSettings() {
   const { reload } = useSettings();
   const { isMaster } = useAuth();
   const toast = useToast();
-  if (!s) return <PageLoader />;
+  if (!s) return <PanelLoading kind="form" />;
   if (!isMaster) return <Alert tone="warning">Restricted to the master admin.</Alert>;
   const tax = s.tax;
   return (
@@ -206,7 +207,7 @@ export function HomeContentSettings() {
   const [s, setS] = useAdminSettings();
   const { reload } = useSettings();
   const toast = useToast();
-  if (!s) return <PageLoader />;
+  if (!s) return <PanelLoading kind="form" />;
   const home = s.home || {};
   const hero = home.hero || {};
   const setHero = (patch) => setS({ ...s, home: { ...home, hero: { ...hero, ...patch } } });
@@ -256,7 +257,7 @@ export function WebsiteContentSettings() {
   const [s, setS] = useAdminSettings();
   const { reload, feature, homeSections } = useSettings();
   const toast = useToast();
-  if (!s) return <PageLoader />;
+  if (!s) return <PanelLoading kind="form" />;
   const home = s.home || {};
   const banner = home.aiBanner || {};
   const setAi = (patch) => setS({ ...s, home: { ...home, aiBanner: { ...banner, ...patch } } });
@@ -288,7 +289,7 @@ export function LoginPageSettings() {
   const [s, setS] = useAdminSettings();
   const { reload } = useSettings();
   const toast = useToast();
-  if (!s) return <PageLoader />;
+  if (!s) return <PanelLoading kind="form" />;
   const a = s.auth || {};
   const set = (patch) => setS({ ...s, auth: { ...a, ...patch } });
   const T = ({ k, label, ...rest }) => <Input label={label} value={a[k] ?? ''} onChange={(e) => set({ [k]: e.target.value })} {...rest} />;

@@ -62,6 +62,7 @@ export function AuthProvider({ children }) {
   const login = useCallback((role, token, account) => {
     tokens.set(role, token);
     setState((s) => ({ ...s, [role]: account }));
+    syncPush(role); // a browser that already allowed notifications saves its device for this account at once
   }, []);
   const logout = useCallback((role) => {
     setState((s) => ({ ...s, [role]: null }));

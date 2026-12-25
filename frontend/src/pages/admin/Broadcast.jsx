@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Send, Trash2, Bell, Users, Store } from 'lucide-react';
-import { PageHeader, Button, Input, Select, Textarea, Badge, ConfirmDialog, PageLoader, ErrorState, EmptyState, Alert, IconButton } from '../../components/ui';
+import { PageHeader, Button, Input, Select, Textarea, Badge, ConfirmDialog, ErrorState, EmptyState, Alert, IconButton } from '../../components/ui';
 import { useApi } from '../../hooks/useApi';
 import { api } from '../../lib/api';
 import { useToast } from '../../context/ToastContext';
 import { dateTime, num } from '../../lib/format';
+import { PanelLoading } from '../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 const AUDIENCE = { all: 'All', users: 'Customers', vendors: 'Vendors' };
 const EMPTY = { title: '', audience: 'all', message: '' };
@@ -27,7 +28,7 @@ export function BroadcastNotification() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sending]);
 
-  if (loading && !data) return <PageLoader />;
+  if (loading && !data) return <PanelLoading kind="form" />;
   if (error && !data) return <ErrorState error={error} onRetry={reload} />;
   const { items, sizes, pushReady } = data;
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Save, Clock3, CalendarDays, Flame, Receipt, BarChart3, Mail, ShieldCheck, Smartphone, AlertTriangle } from 'lucide-react';
-import { PageHeader, Button, PageLoader, Alert, Badge } from '../../../components/ui';
+import { PageHeader, Button, Alert, Badge } from '../../../components/ui';
 import { TimezonePicker } from '../../../components/editor/TimezonePicker';
 import { api } from '../../../lib/api';
 import { cx, offsetName } from '../../../lib/format';
 import { useSettings } from '../../../context/SettingsContext';
 import { useToast } from '../../../context/ToastContext';
+import { PanelLoading } from '../../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 const QUICK = [
   ['Asia/Kolkata', 'India', 'IST'],
@@ -49,7 +50,7 @@ export function RegionSettings() {
   }, []);
   const clock = useClock(zone);
   const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (!zone) return <PageLoader />;
+  if (!zone) return <PanelLoading kind="form" />;
   const dirty = zone !== saved;
 
   const save = async () => {

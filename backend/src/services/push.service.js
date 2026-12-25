@@ -57,24 +57,50 @@ export async function sendPush({ recipientType, recipient, title, body, link, ur
   if (devices.length) await deliver(devices, { title, body, link, urgent, ring });
 }
 
-/** Express handlers for /push-token in the user, vendor and admin routers */
+/** Which kind of device a token is from. The app says so; without it an app request (X-Client: app) is a phone, a browser is "web". */
+function platformOf(req) {
+  const given = String(req.body?.platform || '').toLowerCase();
+  if (['android', 'ios', 'web'].includes(given)) return given;
+  if (String(req.get('x-client') || '').toLowerCase() !== 'app') return 'web';
+  return /iphone|ipad|ios|darwin/i.test(req.get('user-agent') || '') ? 'ios' : 'android'; // a phone token saved as "web" would get no notification block
+}
+
+/**
+ * Express handlers for /push-token in the user, vendor and admin routers:
+ *   POST   register this device (body { token, platform? } — the FCM registration token; `fcmToken` / `fcm_token` also accepted)
+ *   DELETE remove it (sign-out)
+ *   GET    the devices saved for this account (token tail only) — to check that a device really registered
+ *   POST /test  send a test notification to this account's own devices
+ */
 export function pushHandlers(recipientType, accountOf) {
   const read = (req) => {
-    const token = String(req.body?.token || '');
+    const token = String(req.body?.token || req.body?.fcmToken || req.body?.fcm_token || '').trim();
     if (token.length < 20 || token.length > 4096) throw ApiError.badRequest('Invalid device token');
     return token;
   };
   return {
     async register(req, res) {
       const token = read(req);
-      const platform = ['android', 'ios'].includes(req.body.platform) ? req.body.platform : 'web';
+      const platform = platformOf(req);
       const recipient = accountOf(req)._id;
       await PushToken.findOneAndUpdate({ token, recipientType }, { recipient, platform, updatedAt: new Date() }, { upsert: true });
-      res.json({ success: true, data: null });
+      res.json({ success: true, data: { platform } });
     },
     async remove(req, res) {
       await PushToken.deleteOne({ token: read(req), recipientType, recipient: accountOf(req)._id });
       res.json({ success: true, data: null });
+    },
+    async list(req, res) {
+      const devices = await PushToken.find({ recipientType, recipient: accountOf(req)._id }).sort({ updatedAt: -1 }).limit(MAX_DEVICES).lean();
+      res.json({ success: true, data: { configured: pushConfigured(), devices: devices.map((d) => ({ platform: d.platform, token: `…${d.token.slice(-8)}`, updatedAt: d.updatedAt })) } });
+    },
+    async test(req, res) {
+      if (!pushConfigured()) throw ApiError.badRequest('Push notifications are not set up on the server (Firebase service account missing).');
+      const devices = await PushToken.find({ recipientType, recipient: accountOf(req)._id }).sort({ updatedAt: -1 }).limit(MAX_DEVICES).lean();
+      if (!devices.length) throw ApiError.badRequest('No device is registered for this account yet. Register the FCM token first (POST /push-token).');
+      const link = { user: '/me/bookings', vendor: '/vendor/bookings', admin: '/admin' }[recipientType];
+      const r = await deliver(devices, { title: 'Test notification', body: 'Push notifications are working on this device.', link, ring: recipientType === 'vendor' });
+      res.json({ success: true, data: { devices: devices.length, sent: r.sent, failed: r.failed || null } });
     },
   };
 }

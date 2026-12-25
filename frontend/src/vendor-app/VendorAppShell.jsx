@@ -51,9 +51,9 @@ export function VendorAppShell() {
   const back = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate(parent, { replace: true }));
 
   return (
-    <div className={cx('vapp-frame', isRoot ? 'pb-32' : 'pb-10')}>
+    <div className={cx('papp-frame', isRoot ? 'pb-32' : 'pb-10')}>
       {!isHome && (
-        <header className="vapp-header z-30 border-b border-line bg-bg/95 backdrop-blur">
+        <header className="papp-header z-30 border-b border-line bg-bg/95 backdrop-blur">
           <div className="flex h-16 items-center gap-2 px-3">
             {isRoot
               ? <span className="w-1" />
@@ -69,7 +69,7 @@ export function VendorAppShell() {
         </header>
       )}
       {isRoot && !isHome && <PushPrompt role="vendor" className="mx-4 mt-3" />}
-      <main className="vapp-main"><Outlet context={{ unread }} /></main>
+      <main className="papp-main"><Outlet context={{ unread }} /></main>
       {isRoot && <FloatingNav tabs={tabs} activeIdx={activeIdx} />}
     </div>
   );

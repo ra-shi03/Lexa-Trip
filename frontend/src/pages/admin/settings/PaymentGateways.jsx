@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Save, Copy } from 'lucide-react';
-import { PageHeader, Button, Input, Select, Toggle, Alert, Badge, PageLoader, ErrorState } from '../../../components/ui';
+import { PageHeader, Button, Input, Select, Toggle, Alert, Badge, ErrorState } from '../../../components/ui';
 import { useApi } from '../../../hooks/useApi';
 import { api } from '../../../lib/api';
 import { useSettings } from '../../../context/SettingsContext';
 import { useToast } from '../../../context/ToastContext';
+import { PanelLoading } from '../../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 function GatewayCard({ g, enabled, onToggle, values, onValue, webhook }) {
   const copy = () => navigator.clipboard?.writeText(webhook);
@@ -45,7 +46,7 @@ export function PaymentGatewaySettings() {
   const [busy, setBusy] = useState(false);
 
   if (error && !data) return <ErrorState error={error} onRetry={reload} />;
-  if (!data) return <PageLoader />;
+  if (!data) return <PanelLoading kind="form" />;
 
   const isOn = (g) => enabled[g.id] ?? g.enabled;
   const dirty = Object.keys(enabled).length > 0 || Object.values(values).some((v) => String(v).trim());

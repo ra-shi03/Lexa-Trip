@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Save, Send, RefreshCw, MessageCircle, Mail, Eye, RotateCcw, Search } from 'lucide-react';
-import { PageHeader, Button, Input, Select, Toggle, Checkbox, TagInput, Badge, Alert, DataTable, ConfirmDialog, Modal, PageLoader, ErrorState } from '../../../components/ui';
+import { PageHeader, Button, Input, Select, Toggle, Checkbox, TagInput, Badge, Alert, DataTable, ConfirmDialog, Modal, ErrorState } from '../../../components/ui';
 import { useApi } from '../../../hooks/useApi';
 import { api } from '../../../lib/api';
 import { dateTime } from '../../../lib/format';
 import { useToast } from '../../../context/ToastContext';
+import { PanelLoading } from '../../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 const TONE = { sent: 'success', failed: 'danger', queued: 'warning', sending: 'warning', skipped: 'neutral' };
 const WHO = { customer: 'Guest', vendor: 'Hotel', admin: 'LexaTrip team' };
@@ -60,7 +61,7 @@ export function MessagingSettings() {
   }, [waiting, filter]);
 
   if (info.error && !info.data) return <ErrorState error={info.error} onRetry={info.reload} />;
-  if (!info.data || !form) return <PageLoader />;
+  if (!info.data || !form) return <PanelLoading kind="form" />;
   const { mode, whatsapp, email, templates, templateError, retentionDays, rules, testLocked } = info.data;
   const live = mode === 'live';
   const dirty = JSON.stringify(form) !== JSON.stringify(saved);
@@ -216,12 +217,13 @@ export function MessagingSettings() {
               {rules.map((r) => (
                 <tr key={`${r.event}:${r.role}`}>
                   <td>{r.label}</td>
-                  <td>{WHO[r.role]}</td>
+                  <td data-label="To">{WHO[r.role]}</td>
                   {['whatsapp', 'email'].map((channel) => {
                     const key = `${r.event}:${r.role}:${channel}`;
-                    if (channel === 'whatsapp' && !r.whatsapp) return <td key={channel} className="text-xs text-muted">No template</td>;
+                    const label = channel === 'whatsapp' ? 'WhatsApp' : 'Email'; // data-label: the phone apps show rows as cards
+                    if (channel === 'whatsapp' && !r.whatsapp) return <td key={channel} data-label={label} className="text-xs text-muted">No template</td>;
                     const off = form.disabled || [];
-                    return <td key={channel}><Checkbox label={<span className="sr-only">{`${r.label} to ${WHO[r.role]} by ${channel}`}</span>} checked={!off.includes(key)} onChange={(on) => set({ disabled: on ? off.filter((k) => k !== key) : [...off, key] })} /></td>;
+                    return <td key={channel} data-label={label}><Checkbox label={<span className="sr-only">{`${r.label} to ${WHO[r.role]} by ${channel}`}</span>} checked={!off.includes(key)} onChange={(on) => set({ disabled: on ? off.filter((k) => k !== key) : [...off, key] })} /></td>;
                   })}
                 </tr>
               ))}

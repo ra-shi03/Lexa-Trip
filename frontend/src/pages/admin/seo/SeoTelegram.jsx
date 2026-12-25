@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { Send, RotateCcw, Trash2, Eye, Radio, X, Pencil } from 'lucide-react';
-import { PageHeader, Button, DataTable, Badge, PageLoader, ErrorState, Tabs, Alert, Toggle, Select, SearchSelect, Modal, ConfirmDialog, Img, EmptyState, Textarea } from '../../../components/ui';
+import { PageHeader, Button, DataTable, Badge, ErrorState, Tabs, Alert, Toggle, Select, SearchSelect, Modal, ConfirmDialog, Img, EmptyState, Textarea } from '../../../components/ui';
 import { useApi } from '../../../hooks/useApi';
 import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../context/ToastContext';
 import { api } from '../../../lib/api';
 import { dateTime } from '../../../lib/format';
+import { PanelLoading } from '../../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 const TYPES = {
   SeoHotel: { label: 'Hotel', plural: 'Hotels', edit: '/admin/seo/hotels' },
@@ -29,7 +30,7 @@ export function SeoTelegram() {
   const [tab, setTab] = useState('inbox');
   const status = useApi(() => api.get('/admin/seo/telegram').then((r) => ({ ...r, meta: {} })), [], live);
   if (status.error) return <ErrorState error={status.error} onRetry={status.reload} />;
-  if (!status.data) return <PageLoader />;
+  if (!status.data) return <PanelLoading kind="form" />;
   const s = status.data;
   const authorised = s.chats.filter((c) => c.authorised).length;
   return (

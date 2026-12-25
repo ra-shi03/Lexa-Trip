@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { Save, Plus, Trash2, ChevronUp, ChevronDown, Search, BedDouble, EyeOff } from 'lucide-react';
-import { PageHeader, Button, Input, Toggle, PageLoader, Badge, Alert, IconButton, EmptyState, Img } from '../../components/ui';
+import { PageHeader, Button, Input, Toggle, Badge, Alert, IconButton, EmptyState, Img } from '../../components/ui';
 import { SortOrder } from '../../components/editor/SortOrder';
 import { api } from '../../lib/api';
 import { money } from '../../lib/format';
 import { useSettings } from '../../context/SettingsContext';
 import { useToast } from '../../context/ToastContext';
+import { PanelLoading } from '../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 const MAX = 12; // same limit as the server
 
@@ -58,7 +59,7 @@ export function HandpickedStays() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
 
-  if (!form) return <PageLoader />;
+  if (!form) return <PanelLoading kind="form" />;
 
   const dirty = JSON.stringify(form) !== JSON.stringify(saved);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));

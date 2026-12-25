@@ -3,11 +3,12 @@ import { Save, Info, RotateCcw, Upload, Trash2, FileText } from 'lucide-react';
 import { BrandImages } from '../../../components/panel/BrandImages';
 import { PartnerTermsLink } from '../../../components/panel/PartnerTermsLink';
 import { dateLabel } from '../../../lib/format';
-import { PageHeader, Button, Input, Select, Textarea, Field, PageLoader, Badge, Alert } from '../../../components/ui';
+import { PageHeader, Button, Input, Select, Textarea, Field, Badge, Alert } from '../../../components/ui';
 import { FormatInput } from '../../../components/panel/VendorFields';
 import { api } from '../../../lib/api';
 import { useSettings } from '../../../context/SettingsContext';
 import { useToast } from '../../../context/ToastContext';
+import { PanelLoading } from '../../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 const CODES = [['+91', 'IN'], ['+977', 'NP'], ['+975', 'BT'], ['+94', 'LK'], ['+880', 'BD'], ['+960', 'MV'], ['+971', 'AE'], ['+65', 'SG'], ['+66', 'TH'], ['+44', 'UK'], ['+1', 'US']];
 const SUPPORT = ['supportEmail', 'supportPhone', 'whatsapp', 'supportHours'];
@@ -69,7 +70,7 @@ export function BusinessSetup() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  if (!form) return <PageLoader />;
+  if (!form) return <PanelLoading kind="form" />;
   const c = form.company;
   const s = form.support;
   const dirty = JSON.stringify(form) !== JSON.stringify(saved);

@@ -1,17 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { Globe, Hotel, Route, FileText, FolderOpen, Folder, ChevronRight, ChevronDown, Plus, MapPin, Layers, Sparkles, AlertTriangle, ExternalLink, Search, Wand2, Landmark } from 'lucide-react';
-import { PageHeader, StatCard, Button, DataTable, StatusBadge, Tabs, EmptyState, PageLoader, Badge, Alert, Select, SearchSelect } from '../../../components/ui';
+import { PageHeader, StatCard, Button, DataTable, StatusBadge, Tabs, EmptyState, Badge, Alert, Select, SearchSelect } from '../../../components/ui';
 import { useApi, useDebounce } from '../../../hooks/useApi';
 import { api } from '../../../lib/api';
 import { useToast } from '../../../context/ToastContext';
 import { useAuth } from '../../../context/AuthContext';
 import { timeAgo, cx, titleCase } from '../../../lib/format';
+import { PanelLoading } from '../../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 export function SeoOverview() {
   const { data, loading } = useApi(() => api.get('/admin/seo/overview'), []);
   const { data: pilot } = useApi(() => api.get('/admin/seo/hotels', { q: 'bamboo', limit: 1 }), []);
-  if (loading) return <PageLoader />;
+  if (loading) return <PanelLoading kind="stats" />;
   const sum = (o = {}) => Object.values(o).reduce((a, b) => a + b, 0);
   return (
     <div>
@@ -69,7 +70,7 @@ export function SeoExplorer() {
     const cities = stateHit ? s.cities : s.cities.filter((c) => c.name.toLowerCase().includes(needle));
     return stateHit || cities.length ? [{ ...s, cities }] : [];
   });
-  if (loading && !tree) return <PageLoader />; // not on a reload: it would throw away the open tab
+  if (loading && !tree) return <PanelLoading kind="stats" />; // not on a reload: it would throw away the open tab
   return (
     <div>
       <PageHeader title="Content explorer" subtitle="Browse and manage SEO content by location" actions={can('catalog') && <Button variant="outline" icon={MapPin} to="/admin/catalog/destinations">Manage countries, states & cities</Button>} />

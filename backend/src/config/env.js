@@ -47,6 +47,7 @@ function build(source) {
     refreshMax: num('RATE_LIMIT_REFRESH_MAX', 60), // token refreshes per 15 min per IP
     liveMax: num('RATE_LIMIT_LIVE_MAX', 30), // live-update stream (re)connections per window per IP
     messageTestMax: num('RATE_LIMIT_MESSAGE_TEST', 10), // admin test WhatsApp / email per 10 min
+    pushTestMax: num('RATE_LIMIT_PUSH_TEST', 10), // "send me a test notification" per 10 min
     supportMax: num('RATE_LIMIT_SUPPORT_MAX', 5), // support requests without login per hour per IP
   },
   /** MongoDB connection pool & index behaviour */

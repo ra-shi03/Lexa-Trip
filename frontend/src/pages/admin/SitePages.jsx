@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router';
 import { Save, Plus, ExternalLink, X, ArrowUp, ArrowDown } from 'lucide-react';
-import { PageHeader, Button, Input, Textarea, Select, Toggle, PageLoader, Alert, Badge, IconButton, ErrorState } from '../../components/ui';
+import { PageHeader, Button, Input, Textarea, Select, Toggle, Alert, Badge, IconButton, ErrorState } from '../../components/ui';
 import { RichText } from '../../components/editor/RichText';
 import { IconPicker } from '../../components/editor/IconPicker';
 import { SingleImage } from '../../components/panel/ImageUploader';
@@ -9,6 +9,7 @@ import { FEATURE_TONES } from '../../components/pages/AboutContent';
 import { api } from '../../lib/api';
 import { useSettings } from '../../context/SettingsContext';
 import { useToast } from '../../context/ToastContext';
+import { PanelLoading } from '../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 const HEADINGS = {
   about: ['About Us', 'Manage your About page content'],
@@ -53,7 +54,7 @@ function Editor({ pageKey }) {
   }, []);
 
   if (error) return <ErrorState error={error} />;
-  if (!page) return <PageLoader />;
+  if (!page) return <PanelLoading kind="form" />;
   const set = (patch) => setPage((p) => ({ ...p, ...patch }));
   const setAbout = (patch) => setPage((p) => ({ ...p, about: { ...p.about, ...patch } }));
   const features = page.about?.features || [];

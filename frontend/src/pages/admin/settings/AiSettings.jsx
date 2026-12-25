@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { Save, PlugZap, ListRestart } from 'lucide-react';
-import { PageHeader, Button, Input, Select, Alert, Badge, PageLoader, ErrorState } from '../../../components/ui';
+import { PageHeader, Button, Input, Select, Alert, Badge, ErrorState } from '../../../components/ui';
 import { useApi } from '../../../hooks/useApi';
 import { api } from '../../../lib/api';
 import { useSettings } from '../../../context/SettingsContext';
 import { useToast } from '../../../context/ToastContext';
+import { PanelLoading } from '../../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 /** Admin → Developer → AI model (master only): which company and model answers as the assistant. */
 export function AiSettings() {
@@ -22,7 +23,7 @@ export function AiSettings() {
   }, [data, form]);
 
   if (error && !data) return <ErrorState error={error} onRetry={reload} />;
-  if (!data || !form) return <PageLoader />;
+  if (!data || !form) return <PanelLoading kind="form" />;
 
   const provider = data.providers.find((p) => p.id === form.provider); // undefined = switched off
   const set = (patch) => { setForm((f) => ({ ...f, ...patch })); setResult(null); };

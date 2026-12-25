@@ -64,14 +64,14 @@ function applyBrand(data) {
   const fav = data.brand?.faviconUrl || data.brand?.markUrl;
   if (fav) ensure('icon', { href: fav });
   ensure('apple-touch-icon', { href: `/api/v1/public/brand/icon/180.png${v}` });
-  // the partner app (src/vendor-app) installs as its own app: <html data-app="vendor">
-  const partner = document.documentElement.dataset.app === 'vendor';
-  ensure('manifest', { href: `/api/v1/public/manifest${v}${partner ? `${v ? '&' : '?'}app=vendor` : ''}` });
+  // the partner and admin apps (src/vendor-app, src/admin-app) install as their own apps: <html data-app="vendor|admin">
+  const panelApp = ['vendor', 'admin'].includes(document.documentElement.dataset.app) ? document.documentElement.dataset.app : '';
+  ensure('manifest', { href: `/api/v1/public/manifest${v}${panelApp ? `${v ? '&' : '?'}app=${panelApp}` : ''}` });
   let meta = head.querySelector('meta[name="theme-color"]');
   if (!meta) { meta = document.createElement('meta'); meta.name = 'theme-color'; head.appendChild(meta); }
   meta.content = data.theme?.primary || '#F26B1D';
-  if (partner && data.brand?.appName) {
-    document.title = `${data.brand.appName} Partner`;
+  if (panelApp && data.brand?.appName) {
+    document.title = `${data.brand.appName} ${panelApp === 'admin' ? 'Admin' : 'Partner'}`;
     head.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content', document.title);
   } else if (data.brand?.appName && !document.title.includes('|') && /^LexaTrip|^[^|]*$/.test(document.title)) document.title = `${data.brand.appName} — ${data.brand.tagline || ''}`.trim();
 }

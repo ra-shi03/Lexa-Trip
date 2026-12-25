@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Save } from 'lucide-react';
-import { PageHeader, Button, Input, Select, Toggle, Alert, PageLoader, ErrorState } from '../../../components/ui';
+import { PageHeader, Button, Input, Select, Toggle, Alert, ErrorState } from '../../../components/ui';
 import { useApi } from '../../../hooks/useApi';
 import { api } from '../../../lib/api';
 import { useToast } from '../../../context/ToastContext';
+import { PanelLoading } from '../../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 /** Admin → Settings → Cancellation charges (master only): tick the conditions that apply to a guest's late cancellation. */
 export function CancellationChargeSettings() {
@@ -13,7 +14,7 @@ export function CancellationChargeSettings() {
   const [busy, setBusy] = useState(false);
 
   if (error && !data) return <ErrorState error={error} onRetry={reload} />;
-  if (!data) return <PageLoader />;
+  if (!data) return <PanelLoading kind="form" />;
   const r = rules || data;
   const set = (patch) => setRules({ ...r, ...patch });
   const setTier = (key, patch) => set({ tiers: r.tiers.map((t) => (t.key === key ? { ...t, ...patch } : t)) });

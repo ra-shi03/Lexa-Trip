@@ -1,16 +1,17 @@
 import { Link } from 'react-router';
 import { Users, Store, Building2, CalendarCheck, Receipt, Percent, RotateCcw, BedDouble, Bus, Plane, ShieldAlert } from 'lucide-react';
-import { PageHeader, StatCard, PageLoader, StatusBadge, ErrorState, Alert } from '../../components/ui';
+import { PageHeader, StatCard, StatusBadge, ErrorState, Alert } from '../../components/ui';
 import { TrendChart } from '../../components/panel/Charts';
 import { useApi } from '../../hooks/useApi';
 import { api } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { money, num, timeAgo, titleCase } from '../../lib/format';
+import { PanelLoading } from '../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 export default function AdminDashboard() {
   const { isMaster, admin } = useAuth();
   const { data: d, loading, error, reload } = useApi(() => api.get('/admin/dashboard'), []);
-  if (loading) return <PageLoader />;
+  if (loading) return <PanelLoading kind="stats" />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
   const pend = [
     ['/admin/vendors?status=pending', 'Vendors awaiting approval', d.pending.vendors],

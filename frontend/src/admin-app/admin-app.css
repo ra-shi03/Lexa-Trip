@@ -1,0 +1,12 @@
+/* Admin app stylesheet — loaded ONLY in the admin phone app. The phone-app rules it shares with the partner app
+   (breakpoints off, 480px column, panel tables as cards, inventory calendar) live in styles/panel-app.css. */
+@import "../styles/panel-app.css";
+
+/* Sidebar drawer: slides in from the left over the phone column, with a dimmed backdrop */
+.admin-drawer { animation: admin-drawer-in .28s cubic-bezier(.2,.8,.2,1) both; }
+.admin-drawer-backdrop { animation: admin-fade .2s ease both; }
+@keyframes admin-drawer-in { from { transform: translateX(-100%); } to { transform: none; } }
+@keyframes admin-fade { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .admin-drawer, .admin-drawer-backdrop { animation: none; } }
+/* on a big screen the drawer stays inside the 480px phone column */
+.admin-drawer-wrap { position: fixed; inset: 0; z-index: 60; margin: 0 auto; max-width: 480px; }

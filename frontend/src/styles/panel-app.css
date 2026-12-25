@@ -1,0 +1,89 @@
+/* Phone-app stylesheet shared by the partner app (src/vendor-app) and the admin app (src/admin-app).
+   Same design tokens & components as everywhere else, with phone-first overrides like app/app.css. Loaded only by those apps. */
+@import "./index.css";
+
+/* Desktop breakpoints never apply: every shared panel screen renders its phone layout at any window size
+   (on large screens the app sits in a 480px "phone" column). */
+@theme {
+  --breakpoint-sm: 99999px;
+  --breakpoint-md: 99999px;
+  --breakpoint-lg: 99999px;
+  --breakpoint-xl: 99999px;
+  --breakpoint-2xl: 99999px;
+}
+
+html, body { overflow-x: clip; overscroll-behavior: none; max-width: 100%; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* iOS Safari zooms the page when a field with text under 16px gets focus */
+input, select, textarea, .input { font-size: 16px; }
+
+.papp-frame { position: relative; margin: 0 auto; width: 100%; max-width: 480px; min-height: 100dvh; overflow-x: clip; background: var(--lt-surface); }
+@media (min-width: 481px) {
+  body { background: color-mix(in srgb, var(--lt-secondary) 8%, #e9ebf0); }
+  .papp-frame { box-shadow: 0 0 60px rgb(20 33 61 / .14); }
+  [role="dialog"] > .relative, [role="dialog"] > aside { max-width: 480px; }
+  [role="dialog"] > aside { margin-inline: auto; } /* drawers (booking details) open over the phone column */
+}
+.papp-header { position: sticky; top: 0; padding-top: var(--safe-top); }
+.pt-safe { padding-top: var(--safe-top); }
+
+/* Sign-in is pinned like the guest app's: the page can't be pulled down, a tall form scrolls inside */
+html:has(.auth-screen), html:has(.auth-screen) body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+.auth-screen { position: fixed; inset: 0; overflow-y: auto; overscroll-behavior: none; }
+
+/* Screen titles live in the app's top bar: the panel screens' own big heading is not repeated under it */
+.papp-main:not(.keep-page-title) .page-header h1 { display: none; }
+.papp-main .page-header { margin-bottom: 1rem; }
+.papp-main .page-header > div:last-child:not(:first-child) > * { flex: 1 1 auto; }
+
+/* Lists: every panel table (DataTable) becomes a stack of cards — first column is the card title,
+   the others are "label  value" lines; a column without a label (row actions) sits at the bottom right. */
+.papp-main .table-wrap { overflow: visible; }
+.papp-main .table thead { display: none; }
+.papp-main .table, .papp-main .table tbody, .papp-main .table tr { display: block; width: 100%; }
+.papp-main .table tr { padding: .85rem 1rem; border-bottom: 1px solid var(--lt-border); }
+.papp-main .table tr:last-child { border-bottom: 0; }
+.papp-main .table tr.cursor-pointer:active { background: var(--lt-surface); }
+.papp-main .table tbody tr:hover td { background: transparent; }
+.papp-main .table td { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; padding: .28rem 0; border: 0; text-align: right; }
+.papp-main .table td > * { min-width: 0; max-width: 72%; }
+.papp-main .table td::before { content: attr(data-label); flex: none; padding-top: .1rem; font-size: .75rem; font-weight: 600; color: var(--lt-muted); text-align: left; }
+.papp-main .table td:not([data-label])::before { content: none; }
+.papp-main .table td:not([data-label]) { justify-content: flex-end; }
+.papp-main .table td:first-child { display: block; padding: 0 0 .45rem; text-align: left; font-size: .95rem; }
+.papp-main .table td:first-child > * { max-width: none; }
+.papp-main .table td:first-child::before { content: none; }
+
+/* Inventory calendar: narrow room column so several days fit beside it — room name on its own line, plan picker under
+   it, photos hidden — and the grid scrolls sideways. Filters two to a row; the help cards (same actions as the toolbar) hidden. */
+.papp-main .inv-grid { min-width: max-content !important; }
+.papp-main .inv-grid tr > :first-child { width: 150px !important; min-width: 150px !important; max-width: 150px; padding-left: .5rem !important; padding-right: .5rem !important; }
+.papp-main .inv-grid td:first-child > div { flex-wrap: wrap; row-gap: .35rem; }
+.papp-main .inv-grid td:first-child > div > :first-child { flex-basis: 100%; }
+.papp-main .inv-grid .inv-thumb { display: none; }
+.papp-main .inv-toolbar { grid-template-columns: 1fr 1fr; }
+.papp-main .inv-toolbar > :first-child { grid-column: 1 / -1; }
+.papp-main .inv-help { display: none; }
+
+/* Bottom sheets clear the home indicator */
+.safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+
+.sheet-up { animation: sheet-up .32s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+.chip-pop { animation: chip-pop .5s cubic-bezier(.2,.8,.2,1) both; }
+@keyframes chip-pop { from { opacity: 0; transform: translateY(12px) scale(.9); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .sheet-up, .chip-pop { animation: none; } }
+
+/* Feels native: the app chrome can't be selected or long-press saved. Fields stay editable. */
+.papp-header, .float-nav, .papp-tile, .papp-chrome { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.papp-tile { transition: transform .15s ease, border-color .2s ease; -webkit-tap-highlight-color: transparent; }
+.papp-tile:active { transform: scale(.96); }
+
+/* Stat tiles (StatCard): two to a row, icon on top, so a dashboard's figures fit on one screen */
+.papp-main .grid:has(> .stat-card) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.papp-main .stat-card { flex-direction: column-reverse; justify-content: flex-end; gap: .6rem; padding: .9rem; }
+.papp-main .stat-card > div > p:first-child { font-size: .68rem; letter-spacing: .04em; line-height: 1.25; }
+.papp-main .stat-card > div > p:nth-child(2) { font-size: 1.2rem; margin-top: .2rem; }
+.papp-main .stat-card:last-child:nth-child(odd) { grid-column: span 2; }
+/* stacked badges in a card row hug the right edge instead of stretching */
+.papp-main .table td[data-label] > .flex-col, .papp-main .table td[data-label] > .grid { align-items: flex-end; justify-items: end; }

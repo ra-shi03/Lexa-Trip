@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Info, Loader2, Check } from 'lucide-react';
-import { PageHeader, Toggle, PageLoader, ErrorState, Alert, ConfirmDialog } from '../../components/ui';
+import { PageHeader, Toggle, ErrorState, Alert, ConfirmDialog } from '../../components/ui';
 import { useApi } from '../../hooks/useApi';
 import { api } from '../../lib/api';
 import { useSettings } from '../../context/SettingsContext';
 import { useToast } from '../../context/ToastContext';
 import { cx } from '../../lib/format';
+import { PanelLoading } from '../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 // [feature key, title, what it does]. Each is enforced by the server (middlewares/features.js and friends).
 const GROUPS = [
@@ -96,7 +97,7 @@ export function ToggleManagement() {
   const [pending, setPending] = useState('');
   const [confirm, setConfirm] = useState(false);
 
-  if (loading && !data) return <PageLoader />;
+  if (loading && !data) return <PanelLoading kind="list" />;
   if (error && !data) return <ErrorState error={error} onRetry={reload} />;
   const features = data.features || {};
   const booking = data.booking || {};

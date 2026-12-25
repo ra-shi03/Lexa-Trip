@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router';
 import { Search, ArrowLeft, Check, X, Ban, Play, Plus, Pencil, Trash2, ShieldCheck, Eye } from 'lucide-react';
-import { DataTable, PageHeader, StatusBadge, Tabs, Drawer, Button, PageLoader, Input, Toggle, Badge, ConfirmDialog, Modal, Checkbox, Alert, Avatar, Img, EmptyState } from '../../components/ui';
+import { DataTable, PageHeader, StatusBadge, Tabs, Drawer, Button, Input, Toggle, Badge, ConfirmDialog, Modal, Checkbox, Alert, Avatar, Img, EmptyState } from '../../components/ui';
 import { DocumentCard } from '../../components/panel/DocumentCard';
 import { BUSINESS_TYPES } from '../../lib/businessTypes';
 import { PropertyReviewModal } from '../../components/panel/PropertyReviewModal';
@@ -11,6 +11,7 @@ import { api } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { dateLabel, dateTime, money, titleCase, timeAgo } from '../../lib/format';
+import { PanelLoading } from '../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 function useListFilters(defaultStatus = '') {
   const [sp] = useSearchParams();
@@ -87,7 +88,7 @@ export function VendorDetailPage() {
   const [action, setAction] = useState(null);
   const [perms, setPerms] = useState(null);
   const [commission, setCommission] = useState('');
-  if (loading) return <PageLoader />;
+  if (loading) return <PanelLoading kind="list" />;
   const doAction = async (note) => { try { await api.post(`/admin/vendors/${id}/status`, { action, note }); toast.success('Updated'); setAction(null); reload(); } catch (e) { toast.error(e); } };
   const verifyDoc = async (doc, status) => { try { await api.put(`/admin/vendors/${id}/documents/${doc._id}`, { status }); reload(); } catch (e) { toast.error(e); } };
   const p = perms || v.permissions || {};

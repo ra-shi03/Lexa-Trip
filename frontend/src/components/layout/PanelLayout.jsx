@@ -16,8 +16,8 @@ function matching(nav, query) {
     .filter((group) => group.items.length);
 }
 
-/** Sidebar menu with a search box: type to filter, ↑ ↓ to choose, Enter to open, Esc to clear. Ctrl/⌘ + K jumps to it. */
-function SidebarNav({ nav }) {
+/** Sidebar menu with a search box: type to filter, ↑ ↓ to choose, Enter to open, Esc to clear. Ctrl/⌘ + K jumps to it. Also the admin phone app's sidebar. */
+export function SidebarNav({ nav, onPick }) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const input = useRef(null);
@@ -77,7 +77,7 @@ function SidebarNav({ nav }) {
                   to={it.to}
                   end={it.end}
                   data-chosen={chosen ? "true" : undefined}
-                  onClick={() => setQuery('')}
+                  onClick={() => { setQuery(''); onPick?.(it); }}
                   className={({ isActive }) => cx('mb-0.5 flex h-10 items-center gap-3 rounded-[calc(var(--lt-radius)-2px)] px-3 text-[13.5px] font-medium transition', isActive ? 'bg-primary text-white' : 'text-white/75 hover:bg-white/10 hover:text-white', chosen && 'ring-2 ring-inset ring-white/60')}
                 >
                   <it.icon size={17} />

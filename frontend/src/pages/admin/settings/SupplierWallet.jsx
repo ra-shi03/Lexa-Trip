@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { Save, RefreshCw, Phone, Landmark } from 'lucide-react';
-import { PageHeader, Button, Input, Alert, Badge, PageLoader, ErrorState } from '../../../components/ui';
+import { PageHeader, Button, Input, Alert, Badge, ErrorState } from '../../../components/ui';
 import { useApi } from '../../../hooks/useApi';
 import { api } from '../../../lib/api';
 import { useToast } from '../../../context/ToastContext';
 import { money, dateTime } from '../../../lib/format';
+import { PanelLoading } from '../../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 /** Admin → Developer → Supplier wallet (master only): the prepaid FlyShop balance, the warning level, and paid bookings waiting for a top-up. */
 export function SupplierWalletPage() {
@@ -14,7 +15,7 @@ export function SupplierWalletPage() {
   const [busy, setBusy] = useState('');
 
   if (error && !data) return <ErrorState error={error} onRetry={reload} />;
-  if (!data) return <PageLoader />;
+  if (!data) return <PanelLoading kind="form" />;
 
   const run = async (name, fn) => {
     setBusy(name);

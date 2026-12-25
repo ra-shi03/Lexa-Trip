@@ -7,7 +7,7 @@ import { propertyManager } from '../controllers/shared/propertyManager.js';
 import { requireVendor, requireApprovedVendor, requireDocumentSlot } from '../middlewares/auth.js';
 import { imageUpload, documentUpload } from '../middlewares/upload.js';
 import * as places from '../controllers/vendor/places.controller.js';
-import { uploadLimiter, placesLimiter, loginLimiter } from '../middlewares/security.js';
+import { uploadLimiter, placesLimiter, loginLimiter, pushTestLimiter } from '../middlewares/security.js';
 
 const r = Router();
 validateObjectIdParams(r);
@@ -32,6 +32,8 @@ r.post('/places/reverse', placesLimiter, places.reverse);
 const push = pushHandlers('vendor', (req) => req.vendor);
 r.post('/push-token', push.register);
 r.delete('/push-token', push.remove);
+r.get('/push-token', push.list);
+r.post('/push-token/test', pushTestLimiter, push.test);
 r.get('/notifications', v.notifications);
 r.post('/notifications/read', v.markRead);
 // Delete account — any status (a vendor who never got approved can leave too); password-checked, so rate limited like sign-in

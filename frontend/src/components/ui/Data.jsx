@@ -55,7 +55,7 @@ export function PageHeader({ title, subtitle, actions, back }) {
 export function StatCard({ label, value, icon: Icon, tone = 'primary', sub }) {
   const tones = { primary: 'bg-primary-soft text-primary', navy: 'bg-secondary text-white', success: 'bg-success/10 text-success', warning: 'bg-warning/10 text-warning', danger: 'bg-danger/10 text-danger' };
   return (
-    <div className="card card-pad flex items-start justify-between gap-3">
+    <div className="stat-card card card-pad flex items-start justify-between gap-3">
       <div className="min-w-0">
         <p className="text-xs font-semibold uppercase tracking-wide text-muted">{label}</p>
         <p className="mt-1.5 truncate text-2xl font-extrabold text-ink">{value}</p>

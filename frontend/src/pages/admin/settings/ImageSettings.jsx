@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { Save, HardDrive, Cloud, CloudUpload, CheckCircle2, Info, ArrowRight } from 'lucide-react';
-import { PageHeader, Button, PageLoader, Alert, Badge } from '../../../components/ui';
+import { PageHeader, Button, Alert, Badge } from '../../../components/ui';
 import { api } from '../../../lib/api';
 import { cx } from '../../../lib/format';
 import { useToast } from '../../../context/ToastContext';
+import { PanelLoading } from '../../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 const OPTIONS = [
   { key: 'local', icon: HardDrive, title: 'Local storage', text: 'Saved on this server’s disk' },
@@ -23,7 +24,7 @@ export function ImageSettings() {
     api.get('/admin/settings').then(({ data }) => { setStatus(data.storageStatus); setChoice(data.storageStatus.selected); }).catch((e) => toast.error(e));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  if (!status) return <PageLoader />;
+  if (!status) return <PanelLoading kind="form" />;
 
   const dirty = choice !== status.selected;
   const save = async () => {

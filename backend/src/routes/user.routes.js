@@ -1,7 +1,7 @@
 import { requireFeature, notInMaintenance } from '../middlewares/features.js';
 import { Router } from 'express';
 import { pushHandlers } from '../services/push.service.js';
-import { validateObjectIdParams, uploadLimiter, placesLimiter } from '../middlewares/security.js';
+import { validateObjectIdParams, uploadLimiter, placesLimiter, pushTestLimiter } from '../middlewares/security.js';
 import * as acc from '../controllers/user/account.controller.js';
 import * as bk from '../controllers/user/booking.controller.js';
 import * as pay from '../controllers/user/payment.controller.js';
@@ -40,6 +40,8 @@ const push = pushHandlers('user', (req) => req.user);
 r.post('/location', placesLimiter, reverseCity);
 r.post('/push-token', push.register);
 r.delete('/push-token', push.remove);
+r.get('/push-token', push.list);
+r.post('/push-token/test', pushTestLimiter, push.test);
 r.get('/notifications', acc.notifications);
 r.post('/notifications/read', acc.markNotificationsRead);
 r.post('/reviews', requireFeature('reviews'), validate(acc.schemas.review), acc.createReview);

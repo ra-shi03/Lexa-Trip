@@ -10,7 +10,9 @@
     "dev:app": "VITE_APP_MODE=true vite --port 5174",
     "build:app": "VITE_APP_MODE=true vite build --outDir dist-app",
     "dev:vendor": "VITE_APP_MODE=vendor vite --port 5175",
-    "build:vendor": "VITE_APP_MODE=vendor vite build --outDir dist-vendor"
+    "build:vendor": "VITE_APP_MODE=vendor vite build --outDir dist-vendor",
+    "dev:admin": "VITE_APP_MODE=admin vite --port 5176",
+    "build:admin": "VITE_APP_MODE=admin vite build --outDir dist-admin"
   },
   "dependencies": {
     "@tiptap/pm": "^3.35.0",

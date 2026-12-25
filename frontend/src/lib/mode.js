@@ -30,25 +30,30 @@ export function switchMode(mode) {
 }
 
 /**
- * Partner (vendor) app: the vendor panel as a phone-first app (src/vendor-app) on the same /vendor/* addresses.
- * On when: built/served with VITE_APP_MODE=vendor (`npm run dev:vendor`, every path), the installed partner app
- * (standalone), /vendor/app was opened (remembered), or — with no choice made — a phone-sized screen.
- * /vendor/web switches back to the desktop panel (remembered). /admin is never the vendor app.
+ * Phone apps of the two panels, on the same addresses as the desktop panels:
+ *  - partner app (src/vendor-app) for /vendor/*   · `npm run dev:vendor` (VITE_APP_MODE=vendor)
+ *  - admin app   (src/admin-app)  for /admin/*    · `npm run dev:admin`  (VITE_APP_MODE=admin)
+ * On when: built/served for that app (every path), the installed app (standalone), /<panel>/app was opened (remembered),
+ * or — with no choice made — a phone-sized screen. /<panel>/web switches back to the desktop panel (remembered).
  */
-const VENDOR_KEY = 'lt_vendor_mode';
-export function isVendorAppMode() {
+function panelAppMode(panel) {
   try {
-    if (import.meta.env.VITE_APP_MODE === 'vendor') return true;
+    if (import.meta.env.VITE_APP_MODE === panel) return true;
+    const base = `/${panel}`;
     const p = window.location.pathname.replace(/\/+$/, '');
-    if (p !== '/vendor' && !p.startsWith('/vendor/')) return false;
-    if (p === '/vendor/app') { localStorage.setItem(VENDOR_KEY, 'app'); return true; }
-    if (p === '/vendor/web') { localStorage.setItem(VENDOR_KEY, 'web'); return false; }
+    if (p !== base && !p.startsWith(`${base}/`)) return false;
+    const key = `lt_${panel}_mode`;
+    if (p === `${base}/app`) { localStorage.setItem(key, 'app'); return true; }
+    if (p === `${base}/web`) { localStorage.setItem(key, 'web'); return false; }
     if (window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true) return true;
-    const chosen = localStorage.getItem(VENDOR_KEY);
+    const chosen = localStorage.getItem(key);
     if (chosen) return chosen === 'app';
     return window.matchMedia('(max-width: 767px), (pointer: coarse) and (max-height: 500px)').matches; // phones, upright or sideways
   } catch { return false; }
 }
+export const isVendorAppMode = () => panelAppMode('vendor');
+export const isAdminAppMode = () => panelAppMode('admin');
 
-/** Full page load: the two vendor experiences are separate bundles */
+/** Full page load: the app and the desktop panel are separate bundles */
 export const switchVendorMode = (mode) => window.location.assign(mode === 'app' ? '/vendor/app' : '/vendor/web');
+export const switchAdminMode = (mode) => window.location.assign(mode === 'app' ? '/admin/app' : '/admin/web');

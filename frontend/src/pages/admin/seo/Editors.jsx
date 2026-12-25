@@ -9,12 +9,13 @@ import { Repeater } from '../../../components/editor/Repeater';
 import { RichText } from '../../../components/editor/RichText';
 import { useDoc } from '../../../components/editor/useDoc';
 import { ImageUploader, SingleImage } from '../../../components/panel/ImageUploader';
-import { Tabs, Input, Textarea, Select, SearchSelect, TagInput, PageLoader, ErrorState, Button, StatusBadge, Alert, Checkbox, Badge } from '../../../components/ui';
+import { Tabs, Input, Textarea, Select, SearchSelect, TagInput, ErrorState, Button, StatusBadge, Alert, Checkbox, Badge } from '../../../components/ui';
 import { useApi } from '../../../hooks/useApi';
 import { useAuth } from '../../../context/AuthContext';
 import { api } from '../../../lib/api';
 import { useLocations } from './SeoHome';
 import { slugify, timeAgo } from '../../../lib/format';
+import { PanelLoading } from '../../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 // editor photos are library uploads: listed in Media library, and open to anyone with the SEO or Media right
 const UPLOAD = '/admin/seo/media';
@@ -55,7 +56,7 @@ export function HotelEditor() {
   const mayLink = useAuth().can('properties', 'inventory');
   const { data: properties } = useApi(() => api.get('/admin/properties', { city: idOf(doc?.city), limit: 100, status: 'approved' }), [idOf(doc?.city)], { enabled: mayLink && Boolean(idOf(doc?.city)) });
   if (error) return <ErrorState error={error} />;
-  if (!doc) return <PageLoader />;
+  if (!doc) return <PanelLoading kind="form" />;
   const setIn = (k, patch) => set({ [k]: { ...(doc[k] || {}), ...patch } });
   const catIds = (doc.categories || []).map(idOf);
 
@@ -158,7 +159,7 @@ export function ItineraryEditor() {
   const { data: hotels } = useApi(() => api.get('/admin/seo/hotels', { limit: 200 }), [], { enabled: isNew });
   const { data: places } = useApi(() => api.get('/admin/seo/cities', { limit: 200, sort: 'name' }), []);
   if (error) return <ErrorState error={error} />;
-  if (!doc) return <PageLoader />;
+  if (!doc) return <PanelLoading kind="form" />;
   const hotelId = idOf(doc.hotel);
   const g = doc.guestInfo || {};
   return (
@@ -225,7 +226,7 @@ export function ArticleEditor() {
   const [tab, setTab] = useState('overview');
   const { data: hotels } = useApi(() => api.get('/admin/seo/hotels', { state: idOf(doc?.state), limit: 200 }), [idOf(doc?.state)], { enabled: Boolean(idOf(doc?.state)) });
   if (error) return <ErrorState error={error} />;
-  if (!doc) return <PageLoader />;
+  if (!doc) return <PanelLoading kind="form" />;
   const hotelIds = (doc.hotels || []).map(idOf);
   return (
     <div>
@@ -271,7 +272,7 @@ export function NodeEditor() {
   const { doc, set, save, saving, dirty, reload, error, isNew } = useDoc(cfg.endpoint, id, { ...cfg.defaults, state: sp.get('state') || cfg.defaults.state, city: sp.get('city') || cfg.defaults.city }, { onCreated: (d) => navigate(`/admin/seo/locations/${type}/${d._id}`, { replace: true }) });
   const [tab, setTab] = useState('details');
   if (error) return <ErrorState error={error} />;
-  if (!doc) return <PageLoader />;
+  if (!doc) return <PanelLoading kind="form" />;
   const workflow = type === 'HotelCategory';
   return (
     <div>
@@ -310,7 +311,7 @@ export function AttractionEditor() {
   const { doc, set, save, saving, dirty, reload, error, isNew } = useDoc('/admin/seo/attractions', id, { ...ATTR_DEFAULTS, state: sp.get('state') || '', city: sp.get('city') || '' }, { onCreated: (d) => navigate(`/admin/seo/attractions/${d._id}`, { replace: true }) });
   const [tab, setTab] = useState('details');
   if (error) return <ErrorState error={error} />;
-  if (!doc) return <PageLoader />;
+  if (!doc) return <PanelLoading kind="form" />;
   const field = (k, label, props = {}) => <Input label={label} value={doc[k] || ''} onChange={(e) => set({ [k]: e.target.value })} {...props} />;
   const setGeo = (k, v) => set({ geo: { ...(doc.geo || {}), [k]: v ? Number(v) : undefined } });
   return (

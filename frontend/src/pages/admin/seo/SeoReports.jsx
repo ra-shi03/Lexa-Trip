@@ -1,16 +1,17 @@
 import { Link } from 'react-router';
 import { RefreshCw } from 'lucide-react';
-import { PageHeader, Button, DataTable, Badge, PageLoader, ErrorState } from '../../../components/ui';
+import { PageHeader, Button, DataTable, Badge, ErrorState } from '../../../components/ui';
 import { useApi } from '../../../hooks/useApi';
 import { api } from '../../../lib/api';
 import { titleCase } from '../../../lib/format';
+import { PanelLoading } from '../../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 const EDIT = { hotels: '/admin/seo/hotels', itineraries: '/admin/seo/itineraries', articles: '/admin/seo/articles', attractions: '/admin/seo/attractions', categories: '/admin/seo/locations/HotelCategory' };
 
 export function SeoReports() {
   const { data, loading, error, reload } = useApi(() => api.get('/admin/seo/report'), []);
   if (error) return <ErrorState error={error} />;
-  if (loading || !data) return <PageLoader />;
+  if (loading || !data) return <PanelLoading kind="stats" />;
   const num = (key, label) => ({ key, label, align: 'right', render: (r) => r[key] });
   return (
     <div>

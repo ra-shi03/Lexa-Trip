@@ -1,9 +1,10 @@
 import { Fragment, useState } from 'react';
 import { Save, Info, RotateCcw } from 'lucide-react';
-import { PageHeader, Button, Input, Select, Textarea, Badge, ConfirmDialog, PageLoader, ErrorState } from '../../../components/ui';
+import { PageHeader, Button, Input, Select, Textarea, Badge, ConfirmDialog, ErrorState } from '../../../components/ui';
 import { useApi } from '../../../hooks/useApi';
 import { api } from '../../../lib/api';
 import { useToast } from '../../../context/ToastContext';
+import { PanelLoading } from '../../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 const SOURCE = { panel: ['Set here', 'primary'], env: ['From .env', 'neutral'], unset: ['Not set', 'neutral'] };
 
@@ -49,7 +50,7 @@ export function EnvSettings() {
   const [busy, setBusy] = useState(false);
 
   if (error && !groups) return <ErrorState error={error} onRetry={reload} />;
-  if (!groups) return <PageLoader />;
+  if (!groups) return <PanelLoading kind="form" />;
 
   const fields = groups.flatMap((g) => g.fields);
   // only what was really changed is sent; an empty box means "leave as it is"

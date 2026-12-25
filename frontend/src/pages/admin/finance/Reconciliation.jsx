@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { RefreshCw, Play, ShieldCheck, ShieldAlert, ListChecks, Wallet, History, CircleCheck, TriangleAlert, Wrench, UserRound } from 'lucide-react';
-import { PageHeader, Button, Tabs, Badge, DataTable, ConfirmDialog, PageLoader, ErrorState, EmptyState, StatCard, Checkbox, Alert } from '../../../components/ui';
+import { PageHeader, Button, Tabs, Badge, DataTable, ConfirmDialog, ErrorState, EmptyState, StatCard, Checkbox, Alert } from '../../../components/ui';
 import { useApi } from '../../../hooks/useApi';
 import { api } from '../../../lib/api';
 import { useToast } from '../../../context/ToastContext';
 import { money, dateTime, timeAgo, cx } from '../../../lib/format';
+import { PanelLoading } from '../../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 const TYPE = { check: 'Check', repair: 'Check & repair', full: 'Hourly check', selfheal: 'Self-heal' };
 const FIX = {
@@ -46,7 +47,7 @@ export function PaymentReconciliation() {
   const [confirm, setConfirm] = useState(false);
   const { data: vendors, loading: vendorsLoading } = useApi(() => api.get('/admin/finance/reconciliation/vendors'), [data?.latest?._id], { enabled: tab === 'vendors' });
 
-  if (loading && !data) return <PageLoader />;
+  if (loading && !data) return <PanelLoading kind="stats" />;
   if (error && !data) return <ErrorState error={error} onRetry={reload} />;
 
   const run = async (repair) => {

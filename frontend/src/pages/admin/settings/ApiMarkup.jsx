@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { RefreshCw, PlugZap, Save, BedDouble, Bus, Plane } from 'lucide-react';
-import { PageHeader, Button, Input, Select, Toggle, Alert, Badge, ConfirmDialog, PageLoader, ErrorState } from '../../../components/ui';
+import { PageHeader, Button, Input, Select, Toggle, Alert, Badge, ConfirmDialog, ErrorState } from '../../../components/ui';
 import { useApi } from '../../../hooks/useApi';
 import { api } from '../../../lib/api';
 import { useSettings } from '../../../context/SettingsContext';
 import { useToast } from '../../../context/ToastContext';
 import { dateTime, money } from '../../../lib/format';
+import { PanelLoading } from '../../../components/panel/PanelLoading'; // spinner on desktop, skeleton in the admin app
 
 const SERVICES = [
   { key: 'hotel', title: 'Hotels from the API', unit: 'per room per night', icon: BedDouble },
@@ -34,7 +35,7 @@ export function ApiMarkupSettings() {
 
   const error = status.error || settings.error;
   if (error && !markup) return <ErrorState error={error} onRetry={() => { status.reload(); settings.reload(); }} />;
-  if (!status.data || !markup) return <PageLoader />;
+  if (!status.data || !markup) return <PanelLoading kind="form" />;
   const hotel = status.data;
   const dirty = JSON.stringify(markup) !== JSON.stringify(saved);
 
