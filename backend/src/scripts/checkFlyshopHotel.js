@@ -1,0 +1,103 @@
+/**
+ * Read-only check of the FlyShop HOTEL API that writes a log file to send to FlyShop. Books and pays nothing.
+ * Uses the settings in force (Env management, then .env). The password is never written to the log.
+ *   node src/scripts/checkFlyshopHotel.js [City] [daysAhead] [nights]      e.g. Goa 30 1
+ * Log: backend/logs/flyshop-hotel-check-<time>.log
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import mongoose from 'mongoose';
+import { env } from '../config/env.js';
+import { loadEnvSettings } from '../services/envSettings.service.js';
+
+const [city = 'Goa', ahead = '30', nights = '1'] = process.argv.slice(2);
+const dir = path.resolve('logs');
+fs.mkdirSync(dir, { recursive: true });
+const file = path.join(dir, `flyshop-hotel-check-${new Date().toISOString().replace(/[:.]/g, '-')}.log`);
+const out = fs.createWriteStream(file);
+const log = (s = '') => { out.write(`${s}\n`); console.log(s); };
+const mask = (o) => JSON.parse(JSON.stringify(o, (k, v) => (/^password$/i.test(k) ? '********' : v)));
+const clip = (s, n = 4000) => (s.length > n ? `${s.slice(0, n)}\n… [${s.length - n} more characters cut]` : s);
+const results = [];
+
+async function step(name, url, body, timeout = 60000) {
+  log(`\n===== ${name} =====`);
+  log(`Time (UTC): ${new Date().toISOString()}`);
+  log(`POST ${url}`);
+  log(`Request body:\n${JSON.stringify(mask(body), null, 2)}`);
+  const t0 = Date.now();
+  let verdict;
+  let json = null;
+  try {
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeout) });
+    const raw = await res.text();
+    log(`Answer: HTTP ${res.status} ${res.statusText} in ${Date.now() - t0} ms, ${raw.length} characters, content-type ${res.headers.get('content-type')}`);
+    log(`Response body:\n${clip(raw)}`);
+    try { json = JSON.parse(raw); } catch { /* not JSON */ }
+    if (!res.ok) verdict = `FAIL  HTTP ${res.status}`;
+    else if (!json) verdict = 'FAIL  answer is not JSON';
+    else {
+      const h = json.ResponseHeader || json.Response_Header || {};
+      const code = h.ErrorCode ?? h.Error_Code;
+      const ok = code === '0000' || (String(h.StatusId ?? h.Status_Id) === '11' && !code);
+      verdict = ok ? 'OK' : `FAIL  supplier error ${code ?? '(none)'}: ${h.ErrorInnerException || h.Error_InnerException || h.ErrorDesc || h.Error_Desc || 'refused'}`;
+    }
+  } catch (e) {
+    log(`No answer after ${Date.now() - t0} ms: ${e.name}: ${e.message}${e.cause ? ` (${e.cause.code || e.cause.message})` : ''}`);
+    verdict = `FAIL  no answer (${e.cause?.code || e.message})`;
+  }
+  log(`Result: ${verdict}`);
+  results.push([name, verdict]);
+  return verdict === 'OK' ? json : null;
+}
+
+await mongoose.connect(env.mongoUri);
+await loadEnvSettings();
+await mongoose.disconnect();
+
+const f = env.flyshop;
+const auth = (key = 'AuthHeader') => ({ [key]: { IPAddress: f.ipAddress, Password: f.password, RequestId: `${Date.now()}${Math.floor(Math.random() * 900 + 100)}`, UserId: f.userId } });
+let publicIp = 'unknown';
+try { publicIp = (await (await fetch('https://api.ipify.org', { signal: AbortSignal.timeout(8000) })).text()).trim(); } catch { /* offline */ }
+
+log('FlyShop HOTEL API check');
+log(`Run at (UTC): ${new Date().toISOString()}`);
+log(`Hotel API:    ${f.hotelUrl}`);
+log(`Trade API:    ${f.tradeUrl}`);
+log(`User id:      ${f.userId || '(not set)'}`);
+log(`IPAddress sent in requests: ${f.ipAddress}`);
+log(`This server's public IP:    ${publicIp}`);
+log(`HOTEL_PROVIDER in force:    ${env.hotelProvider || '(empty)'}`);
+if (!f.userId || !f.password) { log('\nFAIL  FlyShop user id / password are not set (Admin → Developer → Env management).'); process.exitCode = 1; out.end(); process.exit(1); }
+
+const day = (n) => new Date(Date.now() + n * 86400000);
+const us = (d) => `${String(d.getUTCMonth() + 1).padStart(2, '0')}/${String(d.getUTCDate()).padStart(2, '0')}/${d.getUTCFullYear()}`;
+const checkIn = day(Number(ahead));
+const checkOut = day(Number(ahead) + Number(nights));
+log(`Test stay: ${city}, check-in ${us(checkIn)}, check-out ${us(checkOut)} (MM/DD/YYYY), 1 room, 2 adults`);
+
+await step('1. Wallet balance (GetBalance)', `${f.tradeUrl}/GetBalance`, { Auth_Header: { IP_Address: f.ipAddress, Password: f.password, Request_Id: `${Date.now()}1`, UserId: f.userId, IMEI_Number: '' } }, 20000);
+
+const names = await step('2. Destination search (HotelSearchbyName)', `${f.hotelUrl}/HotelSearchbyName`, { ...auth(), SearchInput: city.toLowerCase() }, 30000);
+const dest = (names?.DestinationList || []).find((d) => d.Key === 'City');
+let hotels = null;
+if (dest) {
+  hotels = await step('3. Hotel search (HotelSearch)', `${f.hotelUrl}/HotelSearch`, {
+    ...auth(), Origin: dest.Label, Key: dest.Key, CheckInDate: us(checkIn), CheckOutDate: us(checkOut),
+    HotelRoomDetail: [{ AdultCount: '2', ChildCount: '0', Child1Age: '0', Child2Age: '0' }], RoomCount: '1', TravelType: dest.CountryCode === 'IN' ? 0 : 1,
+  }, 90000);
+} else if (names) { log(`\nStep 3 skipped: no city named "${city}" in the destination list.`); results.push(['3. Hotel search (HotelSearch)', 'SKIPPED  no destination found']); }
+else { log('\nStep 3 skipped: the destination search failed.'); results.push(['3. Hotel search (HotelSearch)', 'SKIPPED  step 2 failed']); }
+
+const first = hotels?.HotelDetails?.[0];
+if (hotels) log(`\nHotels in the first answer: ${(hotels.HotelDetails || []).length}, MoreHotels: ${hotels.MoreHotels}`);
+if (first) await step('4. Hotel details & rates (HotelDetails)', `${f.hotelUrl}/HotelDetails`, { ...auth(), HotelKey: first.HotelKey, SearchKey: hotels.SearchKey }, 60000);
+else { log('\nStep 4 skipped: no hotel to ask details for.'); results.push(['4. Hotel details & rates (HotelDetails)', 'SKIPPED  step 3 gave no hotel']); }
+
+log('\n===== SUMMARY =====');
+results.forEach(([n, v]) => log(`${v.startsWith('OK') ? 'OK     ' : v.startsWith('SKIPPED') ? 'SKIPPED' : 'FAIL   '} ${n}${v === 'OK' ? '' : ` — ${v.replace(/^(FAIL|SKIPPED)\s+/, '')}`}`));
+const failed = results.some(([, v]) => v.startsWith('FAIL'));
+log(failed ? '\nOVERALL: NOT WORKING' : results.some(([, v]) => v.startsWith('SKIPPED')) ? '\nOVERALL: INCOMPLETE' : '\nOVERALL: WORKING');
+log(`Log file: ${file}`);
+process.exitCode = failed ? 1 : 0;
+out.end();
