@@ -57,7 +57,7 @@ export function PanelLogin({ title = 'Admin sign in', suffix = 'Admin', note, on
   const caption = (e) => setCaps(e.getModifierState?.('CapsLock') || false);
 
   return (
-    <div className="grid min-h-screen bg-secondary lg:grid-cols-[1.05fr_1fr]">
+    <div className="panel-login grid min-h-screen bg-secondary lg:grid-cols-[1.05fr_1fr]">
       {/* brand side */}
       <aside className="relative hidden overflow-hidden p-12 text-white lg:flex lg:flex-col lg:justify-between">
         <div className="pointer-events-none absolute -left-24 -top-24 h-96 w-96 rounded-full bg-primary/25 blur-3xl float" aria-hidden="true" />

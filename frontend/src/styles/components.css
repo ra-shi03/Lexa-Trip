@@ -355,3 +355,9 @@ html.edge-to-edge { --safe-top: env(safe-area-inset-top, 0px); }
 @media (prefers-reduced-motion: reduce) {
   .float-nav-bump, .float-nav-item, .float-nav-icon, .float-nav-img, .float-nav-dot, .float-nav-spotlight { transition: none !important; }
 }
+
+/* Panel sign-in on a phone (vendor/admin opened in the browser): pinned to the top so iOS can't pull the page down and show a gap */
+@media (max-width: 1023px) {
+  html:has(.panel-login), html:has(.panel-login) body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+  .panel-login { position: fixed; inset: 0; overflow-y: auto; overscroll-behavior: none; -webkit-overflow-scrolling: touch; }
+}
