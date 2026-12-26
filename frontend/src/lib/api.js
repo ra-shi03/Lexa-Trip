@@ -14,7 +14,12 @@ const safeStore = {
 export const tokens = {
   get: (role) => safeStore.get(TOKEN_KEYS[role]),
   set: (role, t) => safeStore.set(TOKEN_KEYS[role], t),
-  clear: (role) => safeStore.set(TOKEN_KEYS[role], null),
+  clear: (role) => { safeStore.set(TOKEN_KEYS[role], null); safeStore.set(`lt_account_${role}`, null); },
+};
+/** Last known account of a role: lets the app open signed in when the network isn't ready yet (never replaces the server's answer) */
+export const accountCache = {
+  get: (role) => { try { return JSON.parse(safeStore.get(`lt_account_${role}`) || 'null'); } catch { return null; } },
+  set: (role, account) => safeStore.set(`lt_account_${role}`, account ? JSON.stringify(account) : null),
 };
 
 const roleForUrl = (url = '') => {

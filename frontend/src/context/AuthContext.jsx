@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { api, tokens, onUnauthorized, endSession, refreshSession, isTokenExpired, TOKEN_KEYS } from '../lib/api';
+import { api, tokens, accountCache, onUnauthorized, endSession, refreshSession, isTokenExpired, TOKEN_KEYS } from '../lib/api';
 import { syncPush } from '../lib/push';
 
 /**
@@ -19,27 +19,31 @@ export function AuthProvider({ children }) {
     const run = async () => {
       let t = tokens.get(role);
       if (!t) { setReady((r) => ({ ...r, [role]: true })); return; }
-      try {
-        if (isTokenExpired(t)) {
-          try {
-            t = await refreshSession(role, t);
-          } catch (re) {
-            if (re?.response?.status === 401) {
-              tokens.clear(role);
-              setState((s) => ({ ...s, [role]: null }));
-              return;
-            }
+      // Only a 401 (the server says the session is over) signs the person out. A phone that has just woken up often has no
+      // network for a moment: retry, and if it still fails keep the session and open with the last known account.
+      const gone = (e) => e?.response?.status === 401;
+      for (let attempt = 0; attempt < 4; attempt += 1) {
+        try {
+          if (isTokenExpired(t)) t = await refreshSession(role, t);
+          const { data } = await api.get(ME[role], undefined, { _silentAuth: true });
+          accountCache.set(role, data);
+          setState((s) => ({ ...s, [role]: data }));
+          syncPush(role);
+          setReady((r) => ({ ...r, [role]: true }));
+          return;
+        } catch (e) {
+          if (gone(e) || !tokens.get(role)) { tokens.clear(role); setState((s) => ({ ...s, [role]: null })); break; }
+          if (attempt === 3) { // still unreachable: stay signed in with what we know
+            const known = accountCache.get(role);
+            if (known) setState((s) => ({ ...s, [role]: known }));
+            else tokens.clear(role);
+            break;
           }
+          await new Promise((r) => setTimeout(r, 800 * (attempt + 1)));
+          t = tokens.get(role);
         }
-        const { data } = await api.get(ME[role], undefined, { _silentAuth: true });
-        setState((s) => ({ ...s, [role]: data }));
-        syncPush(role);
-      } catch {
-        tokens.clear(role);
-        setState((s) => ({ ...s, [role]: null }));
-      } finally {
-        setReady((r) => ({ ...r, [role]: true }));
       }
+      setReady((r) => ({ ...r, [role]: true }));
     };
     inflightLoad[role] = run().finally(() => { delete inflightLoad[role]; });
     return inflightLoad[role];
@@ -61,6 +65,7 @@ export function AuthProvider({ children }) {
 
   const login = useCallback((role, token, account) => {
     tokens.set(role, token);
+    accountCache.set(role, account);
     setState((s) => ({ ...s, [role]: account }));
     syncPush(role); // a browser that already allowed notifications saves its device for this account at once
   }, []);
