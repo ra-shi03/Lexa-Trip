@@ -18,9 +18,10 @@ export const tokens = {
 };
 /** "This phone has had a guest sign in": set when a session exists, removed only by an explicit Sign out / Delete account.
  *  An expired or unreadable session then lands on Login, never back on the first-time walkthrough. */
+const wasKey = (role) => (role === 'user' ? 'lt_was_signed_in' : `lt_was_signed_in_${role}`);
 export const signedInBefore = {
-  get: () => safeStore.get('lt_was_signed_in') === '1',
-  set: (on) => safeStore.set('lt_was_signed_in', on ? '1' : null),
+  get: (role = 'user') => safeStore.get(wasKey(role)) === '1',
+  set: (on, role = 'user') => safeStore.set(wasKey(role), on ? '1' : null),
 };
 /** Last known account of a role: lets the app open signed in when the network isn't ready yet (never replaces the server's answer) */
 export const accountCache = {
@@ -121,6 +122,7 @@ export function refreshSession(role, stale = tokens.get(role)) {
 
 /** Revokes this device's refresh token on the server (best effort) and drops the local access token. */
 export async function endSession(role) {
+  signedInBefore.set(false, role); // a real sign out
   tokens.clear(role); // first, so a quick re-login can't be wiped by this call finishing late
   const pushToken = localStorage.getItem(`lt_push_${role}`); // stop pushes to this device
   localStorage.removeItem(`lt_push_${role}`);

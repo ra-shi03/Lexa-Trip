@@ -18,12 +18,12 @@ export function AuthProvider({ children }) {
     if (inflightLoad[role]) return inflightLoad[role];
     const run = async () => {
       let t = tokens.get(role);
-      if (!t && (role === 'user' || location.pathname.startsWith(`/${role}`))) {
+      if (!t && signedInBefore.get(role)) {
         // No saved token (a phone/webview that dropped its page storage) but the sign-in cookie may still be there: ask for a fresh session
-        try { t = await refreshSession(role, null); } catch { /* 401 / offline: genuinely signed out */ }
+        try { t = await refreshSession(role, null); } catch (e) { if (e?.response?.status === 401 && role !== 'user') signedInBefore.set(false, role); /* the cookie is gone too: genuinely signed out */ }
       }
       if (!t) { setReady((r) => ({ ...r, [role]: true })); return; }
-      if (role === 'user') signedInBefore.set(true);
+      signedInBefore.set(true, role);
       // Only a 401 (the server says the session is over) signs the person out. A phone that has just woken up often has no
       // network for a moment: retry, and if it still fails keep the session and open with the last known account.
       const gone = (e) => e?.response?.status === 401;
@@ -71,7 +71,7 @@ export function AuthProvider({ children }) {
   const login = useCallback((role, token, account) => {
     tokens.set(role, token);
     accountCache.set(role, account);
-    if (role === 'user') signedInBefore.set(true);
+    signedInBefore.set(true, role);
     setState((s) => ({ ...s, [role]: account }));
     syncPush(role); // a browser that already allowed notifications saves its device for this account at once
   }, []);
