@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { api, tokens, accountCache, onUnauthorized, endSession, refreshSession, isTokenExpired, TOKEN_KEYS } from '../lib/api';
+import { api, tokens, accountCache, signedInBefore, onUnauthorized, endSession, refreshSession, isTokenExpired, TOKEN_KEYS } from '../lib/api';
 import { syncPush } from '../lib/push';
 
 /**
@@ -19,6 +19,7 @@ export function AuthProvider({ children }) {
     const run = async () => {
       let t = tokens.get(role);
       if (!t) { setReady((r) => ({ ...r, [role]: true })); return; }
+      if (role === 'user') signedInBefore.set(true);
       // Only a 401 (the server says the session is over) signs the person out. A phone that has just woken up often has no
       // network for a moment: retry, and if it still fails keep the session and open with the last known account.
       const gone = (e) => e?.response?.status === 401;
@@ -66,6 +67,7 @@ export function AuthProvider({ children }) {
   const login = useCallback((role, token, account) => {
     tokens.set(role, token);
     accountCache.set(role, account);
+    if (role === 'user') signedInBefore.set(true);
     setState((s) => ({ ...s, [role]: account }));
     syncPush(role); // a browser that already allowed notifications saves its device for this account at once
   }, []);

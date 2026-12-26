@@ -16,6 +16,12 @@ export const tokens = {
   set: (role, t) => safeStore.set(TOKEN_KEYS[role], t),
   clear: (role) => { safeStore.set(TOKEN_KEYS[role], null); safeStore.set(`lt_account_${role}`, null); },
 };
+/** "This phone has had a guest sign in": set when a session exists, removed only by an explicit Sign out / Delete account.
+ *  An expired or unreadable session then lands on Login, never back on the first-time walkthrough. */
+export const signedInBefore = {
+  get: () => safeStore.get('lt_was_signed_in') === '1',
+  set: (on) => safeStore.set('lt_was_signed_in', on ? '1' : null),
+};
 /** Last known account of a role: lets the app open signed in when the network isn't ready yet (never replaces the server's answer) */
 export const accountCache = {
   get: (role) => { try { return JSON.parse(safeStore.get(`lt_account_${role}`) || 'null'); } catch { return null; } },
