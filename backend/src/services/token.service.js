@@ -20,6 +20,7 @@ const MODELS = { user: User, vendor: Vendor, admin: Admin };
 const INACTIVE = ['suspended', 'blocked', 'inactive'];
 const JWT_OPTS = { issuer: 'lexatrip' };
 const RACE_GRACE_MS = 20_000; // two tabs refreshing at the same moment is not theft
+const LOST_ANSWER_MS = 24 * 3_600_000; // an old token shown again while its replacement is still unused = the renewal's answer never arrived
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const newRaw = () => crypto.randomBytes(48).toString('base64url');
@@ -88,15 +89,23 @@ export async function rotateSession(req, res, type) {
   const raw = readRefreshToken(req, type);
   const fail = (code = 'REFRESH_INVALID') => { clearRefreshCookie(res, type); return new ApiError(401, 'Your session has expired. Please sign in again.', { code }); };
   if (!raw) throw fail();
-  const doc = await RefreshToken.findOne({ tokenHash: sha256(raw) });
+  let doc = await RefreshToken.findOne({ tokenHash: sha256(raw) });
   if (!doc || doc.accountType !== type) throw fail();
   const now = new Date();
 
   if (doc.revokedAt) {
     // Concurrent refresh from another tab/request: the token was rotated moments ago — not an attack.
     if (doc.revokedReason === 'rotated' && now - doc.revokedAt < RACE_GRACE_MS) throw new ApiError(401, 'Session was just renewed', { code: 'REFRESH_RACE' });
-    if (doc.revokedReason === 'rotated') await RefreshToken.updateMany({ family: doc.family, revokedAt: null }, { revokedAt: now, revokedReason: 'reuse' });
-    throw fail();
+    // Lost answer: a phone suspended or closed the app while the renewal was in flight, so the device still holds the old token.
+    // If the token that replaced it was never used, carry on from that one instead of ending the session.
+    const successor = doc.revokedReason === 'rotated' && now - doc.revokedAt < LOST_ANSWER_MS && doc.replacedBy
+      ? await RefreshToken.findOne({ tokenHash: doc.replacedBy, accountType: type, revokedAt: null, expiresAt: { $gt: now } })
+      : null;
+    if (!successor) {
+      if (doc.revokedReason === 'rotated') await RefreshToken.updateMany({ family: doc.family, revokedAt: null }, { revokedAt: now, revokedReason: 'reuse' });
+      throw fail();
+    }
+    doc = successor;
   }
   if (doc.expiresAt <= now) throw fail('REFRESH_EXPIRED');
 
