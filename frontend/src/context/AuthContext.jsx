@@ -18,6 +18,10 @@ export function AuthProvider({ children }) {
     if (inflightLoad[role]) return inflightLoad[role];
     const run = async () => {
       let t = tokens.get(role);
+      if (!t && (role === 'user' || location.pathname.startsWith(`/${role}`))) {
+        // No saved token (a phone/webview that dropped its page storage) but the sign-in cookie may still be there: ask for a fresh session
+        try { t = await refreshSession(role, null); } catch { /* 401 / offline: genuinely signed out */ }
+      }
       if (!t) { setReady((r) => ({ ...r, [role]: true })); return; }
       if (role === 'user') signedInBefore.set(true);
       // Only a 401 (the server says the session is over) signs the person out. A phone that has just woken up often has no

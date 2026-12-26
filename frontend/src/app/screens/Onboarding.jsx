@@ -8,14 +8,15 @@ import { cx } from '@/lib/format';
 /** First-launch walkthrough — slides (image/title/text) are managed in Admin → Mobile app. */
 export default function Onboarding() {
   const { app, loading } = useSettings();
-  const { user } = useAuth();
+  const { user, ready } = useAuth();
   const slides = (app?.onboarding?.slides || []).filter((s) => s.title || s.image);
   const [i, setI] = useState(0);
   const navigate = useNavigate();
   const exit = user ? '/home' : '/login';
   const finish = () => { try { localStorage.setItem('lt_onboarded', '1'); } catch { /* ignore */ } navigate(exit, { replace: true }); };
   // opened directly (/onboarding): the slides arrive with the settings — wait for them instead of skipping to login
-  if (loading) return <OnboardingSkeleton />;
+  if (loading || !ready.user) return <OnboardingSkeleton />;
+  if (user) return <Navigate to="/home" replace />; // already signed in: the walkthrough is only for signed-out visitors
   if (!slides.length) return <Navigate to={exit} replace />;
   const s = slides[i];
   const last = i === slides.length - 1;
