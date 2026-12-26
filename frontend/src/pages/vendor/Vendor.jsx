@@ -67,6 +67,7 @@ export function VendorAuth({ mode = 'login' }) {
           <Input label="Password" type="password" required minLength={mode === 'register' ? 8 : 1} value={form.password} onChange={set('password')} hint={mode === 'register' ? 'At least 8 characters' : undefined} />
           <Button type="submit" block size="lg" loading={busy}>{mode === 'login' ? 'Sign in' : 'Create partner account'}</Button>
           {mode === 'register' && <PartnerTermsLink className="w-full justify-center" />}
+          <p className="text-center text-xs text-muted"><Link to="/vendor/legal/terms-and-conditions" className="hover:text-ink">Terms</Link><span className="mx-2">•</span><Link to="/vendor/legal/privacy-policy" className="hover:text-ink">Privacy</Link></p>
           <p className="text-center text-sm text-muted">{mode === 'login' ? feature('vendorRegistration') && <>New partner? <Link to="/vendor/register" className="font-bold text-primary">Register</Link></> : <>Already registered? <Link to="/vendor/login" className="font-bold text-primary">Sign in</Link></>}</p>
         </form>}
       </div>

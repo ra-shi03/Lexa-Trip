@@ -19,6 +19,9 @@ const HEADINGS = {
   cancellation: ['Cancellation Policy', 'How customers can cancel a booking'],
   contact: ['Contact Us', 'How customers can reach you'],
   support: ['Support Page', 'The public help page (/p/support)'],
+  partnerTerms: ['Partner Terms & Conditions', 'Terms shown to vendors in the partner app (opened from sign in)'],
+  partnerPrivacy: ['Partner Privacy Policy', 'Privacy policy shown to vendors in the partner app (opened from sign in)'],
+  partnerSupport: ['Partner Support Page', 'Help page inside the partner (vendor) app — opened by link only'],
 };
 
 /** Admin → Pages: one editor per main page (route /admin/pages/:key) */

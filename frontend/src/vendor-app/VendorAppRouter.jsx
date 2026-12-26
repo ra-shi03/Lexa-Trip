@@ -8,6 +8,7 @@ import { VendorBootSkeleton, ListSkeleton, CalendarSkeleton, FormSkeleton, Stats
 import Login from './screens/Login';
 import Home from './screens/Home';
 import More from './screens/More';
+import Legal from './screens/Legal';
 
 /*
  * Partner (vendor) app: the vendor panel as a phone app on the same /vendor/* addresses, so links in notifications,
@@ -28,6 +29,8 @@ const A = (el, fallback) => S(<ApprovedOnly>{el}</ApprovedOnly>, fallback); // n
 const router = createBrowserRouter([
   { path: '/vendor/app', element: <Navigate to="/vendor" replace /> }, // "Switch to app view" (src/lib/mode.js)
   { path: '/vendor/login', element: <GuestOnly role="vendor" to="/vendor"><Login mode="login" /></GuestOnly> },
+  { path: '/vendor/legal/:slug', element: <Legal /> }, // Terms / Privacy / Partner support inside the app, no sign-in needed
+  { path: '/vendor/support', element: <Navigate to="/vendor/legal/partner-support" replace /> }, // no button points here; reachable by link only
   { path: '/vendor/register', element: <GuestOnly role="vendor" to="/vendor"><Login mode="register" /></GuestOnly> },
   {
     path: '/vendor',

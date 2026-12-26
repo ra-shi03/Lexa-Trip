@@ -13,9 +13,13 @@ export const SITE_PAGES = {
   cancellation: { slug: 'cancellation-policy', title: 'Cancellation policy' },
   contact: { slug: 'contact-us', title: 'Contact us' },
   support: { slug: 'support', title: 'Support' },
+  // read inside the partner (vendor) app only, never in the website footer
+  partnerTerms: { slug: 'partner-terms', title: 'Partner terms & conditions' },
+  partnerPrivacy: { slug: 'partner-privacy', title: 'Partner privacy policy' },
+  partnerSupport: { slug: 'partner-support', title: 'Partner support' },
 };
 /** Shown until the page is first saved, so the Support address works as soon as the site is deployed */
-export const defaultPage = (slug) => (slug === 'support' ? { ...PAGES.find((p) => p.slug === slug), isActive: true } : null);
+export const defaultPage = (slug) => (slug === 'support' || slug?.startsWith('partner-') ? { ...PAGES.find((p) => p.slug === slug), isActive: true } : null);
 export const FEATURE_COLORS = ['primary', 'secondary', 'success', 'warning', 'danger']; // theme tokens only
 
 const text = (value, max) => String(value || '').trim().slice(0, max);
@@ -55,7 +59,7 @@ export const sitePages = {
     const data = { title, content: cleanHtml(req.body.content || ''), isActive: req.body.isActive !== false, ...(isAbout && { about: cleanAbout(req.body.about) }) };
     const empty = !stripHtml(data.content).trim() && !(isAbout && (data.about.description || data.about.features.length));
     if (data.isActive && empty) throw ApiError.badRequest('Write something before showing this page to customers');
-    const page = await Page.findOneAndUpdate({ slug }, { $set: data, $setOnInsert: { slug, showInFooter: true } }, { new: true, upsert: true, runValidators: true });
+    const page = await Page.findOneAndUpdate({ slug }, { $set: data, $setOnInsert: { slug, showInFooter: !slug.startsWith('partner-') } }, { new: true, upsert: true, runValidators: true });
     ok(res, page, undefined, 'Saved — live on the app and website');
   },
 };

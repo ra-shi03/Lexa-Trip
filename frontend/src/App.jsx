@@ -31,6 +31,7 @@ const Notifications = acc('Notifications');
 const Support = acc('Support');
 
 // Vendor panel (separate chunk)
+const VendorLegal = lazy(() => import('./vendor-app/screens/Legal'));
 const v = (name) => lazy(() => import('./pages/vendor/Vendor').then((m) => ({ default: m[name] })));
 const VendorAuth = v('VendorAuth');
 const VendorShell = v('VendorShell');
@@ -92,6 +93,7 @@ const router = createBrowserRouter([
       { path: '*', element: <NotFound /> },
     ],
   },
+  { path: '/vendor/legal/:slug', element: S(<div className="mx-auto max-w-xl"><VendorLegal /></div>) }, // Terms / Privacy / Partner support (same screen as the partner app)
   { path: '/vendor/web', element: <Navigate to="/vendor" replace /> }, // desktop panel chosen (src/lib/mode.js#isVendorAppMode)
   { path: '/vendor/login', element: S(<GuestOnly role="vendor" to="/vendor"><VendorAuth mode="login" /></GuestOnly>) },
   { path: '/vendor/register', element: S(<GuestOnly role="vendor" to="/vendor"><VendorAuth mode="register" /></GuestOnly>) },

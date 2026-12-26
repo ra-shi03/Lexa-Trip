@@ -63,6 +63,9 @@ export function useAdminNav() {
       { to: '/admin/pages/cancellation', label: 'Cancellation Policy', icon: CircleX, perm: 'content' },
       { to: '/admin/pages/contact', label: 'Contact Us', icon: Mail, perm: 'content' },
       { to: '/admin/pages/support', label: 'Support Page', icon: LifeBuoy, perm: 'content' },
+      { to: '/admin/pages/partnerTerms', label: 'Partner Terms', icon: FileText, perm: 'content' },
+      { to: '/admin/pages/partnerPrivacy', label: 'Partner Privacy', icon: Lock, perm: 'content' },
+      { to: '/admin/pages/partnerSupport', label: 'Partner Support Page', icon: LifeBuoy, perm: 'content' },
       { to: '/admin/faqs', label: 'FAQs', icon: HelpCircle, perm: 'content' },
     ] },
     { section: 'SEO CMS', items: [

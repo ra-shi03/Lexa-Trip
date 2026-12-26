@@ -96,9 +96,15 @@ export default function Login({ mode = 'login' }) {
           )}
         </main>
 
+        <footer className="mt-8 text-center text-xs text-muted">
+          <Link to="/vendor/legal/terms-and-conditions" className="hover:text-ink">Terms</Link>
+          <span className="mx-2">•</span>
+          <Link to="/vendor/legal/privacy-policy" className="hover:text-ink">Privacy</Link>
+        </footer>
+
         {/* the desktop panel stays one tap away (a partner build has no desktop panel) */}
         {import.meta.env.VITE_APP_MODE !== 'vendor' && (
-          <footer className="mt-8 text-center text-xs text-muted">
+          <footer className="mt-3 text-center text-xs text-muted">
             <button type="button" onClick={() => switchVendorMode('web')} className="font-semibold hover:text-ink">Open the desktop panel</button>
           </footer>
         )}

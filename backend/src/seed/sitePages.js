@@ -16,6 +16,65 @@ const ul = (...items) => `<ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul>
 
 export const PAGES = [
   {
+    slug: 'partner-terms',
+    title: 'Partner terms & conditions',
+    content: [
+      p('These terms apply to hotels, villas, resorts, hostels and homestays (“partners”) who list on LexaTrip. By creating a partner account you agree to them.'),
+      h('Your account'),
+      p('Give accurate business, tax and bank details and keep them current. You are responsible for everything done through your account. Your account is reviewed by our team before you can take bookings.'),
+      h('Listings and content'),
+      p('Photos, descriptions, amenities and house rules must be true and belong to you. Changes to a live listing are reviewed by our team before they go live.'),
+      h('Rates, availability and bookings'),
+      p('Keep rates and availability up to date. A booking confirmed on LexaTrip must be honoured at the price shown. Requests that need your approval must be accepted or declined promptly.'),
+      h('Commission and payouts'),
+      p('LexaTrip charges the commission set in your partner agreement. Earnings are settled to your registered bank account on the payout schedule shown under <b>Earnings & payouts</b>. For pay-at-property stays, the commission owed is adjusted in your next payout.'),
+      h('Cancellations and refunds'),
+      p('Guest refunds follow the cancellation terms shown to the guest before payment. You may not charge a guest for a stay cancelled within those terms.'),
+      h('Conduct'),
+      ul('Treat guests fairly and provide the stay as listed.', 'Do not take a guest’s booking off the platform to avoid commission.', 'Do not post misleading offers or fake reviews.'),
+      h('Suspension and closing your account'),
+      p('We may suspend an account that breaks these terms. You can delete your account from <b>Account</b> in the app once your bookings and payouts are settled.'),
+      h('Changes to these terms'),
+      p(`We may update these terms; the published version applies. Questions: <a href="mailto:${EMAIL}">${EMAIL}</a>.`),
+    ].join(''),
+  },
+  {
+    slug: 'partner-privacy',
+    title: 'Partner privacy policy',
+    content: [
+      p('This explains what LexaTrip collects from partners and how it is used.'),
+      h('What we collect'),
+      ul('Business details: name, address, contact person, phone and email.', 'Verification documents (KYC) and bank details for payouts.', 'Your listings, rates, availability and booking activity.', 'Device and usage information, and the push notification address of your phone.'),
+      h('How we use it'),
+      ul('To verify your business and run your listings.', 'To show your property to guests and pass them the booking details they need.', 'To pay you and to keep records for tax and audit.', 'To send booking alerts, payout updates and important notices.'),
+      h('Who can see it'),
+      p('Guests see your property details and the contact information needed for their stay. Our team sees your profile and documents. Your documents and bank details are kept private and are never shown to guests or other partners.'),
+      h('Sharing'),
+      p('We share data only with service providers who help us run the platform (payments, messaging, hosting), when the law requires it, or with your consent.'),
+      h('Keeping your data'),
+      p('We keep data while your account is active and as long as the law requires for bookings and payouts. When you delete your account, your profile, documents and listings are removed; booking and payout records are kept without your profile.'),
+      h('Your choices'),
+      p('You can edit your details in <b>Business profile</b>, turn push notifications on or off, and delete your account from <b>Account</b>.'),
+      h('Contact'),
+      p(`Privacy questions: <a href="mailto:${EMAIL}">${EMAIL}</a>.`),
+    ].join(''),
+  },
+  {
+    slug: 'partner-support',
+    title: 'Partner support',
+    content: [
+      p('Questions about your listing, bookings or payouts? Reach the partner team using the contacts above.'),
+      h('Bookings'),
+      p('Keep your rates and availability up to date. A booking waiting for approval must be accepted or declined from <b>Bookings</b>.'),
+      h('Payouts'),
+      p('Your earnings and payout status are under <b>Earnings & payouts</b>. Mention the booking reference when you write to us.'),
+      h('Changing your listing'),
+      p('Edits to a live property are reviewed by our team before they go live. You will be notified when they are approved.'),
+      h('Account'),
+      p('Business and bank details can be edited from <b>Business profile</b>. To delete your account, open <b>Account</b> in the app.'),
+    ].join(''),
+  },
+  {
     slug: 'support',
     title: 'Support',
     content: [
@@ -169,7 +228,7 @@ export async function seedSitePages(log = () => {}) {
   for (const data of PAGES) {
     const current = await Page.findOne({ slug: data.slug }).lean();
     if (current && !isPlaceholder(current)) { log(`kept     ${data.slug} (already edited)`); continue; }
-    await Page.findOneAndUpdate({ slug: data.slug }, { $set: { ...data, isActive: true }, $setOnInsert: { showInFooter: true } }, { upsert: true, runValidators: true });
+    await Page.findOneAndUpdate({ slug: data.slug }, { $set: { ...data, isActive: true }, $setOnInsert: { showInFooter: !data.slug.startsWith('partner-') } }, { upsert: true, runValidators: true });
     log(`${current ? 'filled ' : 'created'}  ${data.slug}`);
   }
   let added = 0;
