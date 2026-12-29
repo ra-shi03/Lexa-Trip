@@ -11,7 +11,7 @@ import mongoose from 'mongoose';
 import { env } from '../config/env.js';
 import { loadEnvSettings } from '../services/envSettings.service.js';
 import { getSettings } from '../services/settings.service.js';
-import { parseOffers, tempBooking } from '../services/providers/hotel/flyshop.js';
+import { newRequestId, parseOffers, tempBooking } from '../services/providers/hotel/flyshop.js';
 
 const [city = 'Goa', ahead = '30', nights = '1'] = process.argv.slice(2);
 const dir = path.resolve('logs');
@@ -60,7 +60,8 @@ const { company } = await getSettings();
 await mongoose.disconnect();
 
 const f = env.flyshop;
-const auth = (key = 'AuthHeader') => ({ [key]: { IPAddress: f.ipAddress, Password: f.password, RequestId: `${Date.now()}${Math.floor(Math.random() * 900 + 100)}`, UserId: f.userId } });
+const requestId = newRequestId(); // one id for the whole flow, as FlyShop requires
+const auth = (key = 'AuthHeader') => ({ [key]: { IPAddress: f.ipAddress, Password: f.password, RequestId: requestId, UserId: f.userId } });
 let publicIp = 'unknown';
 try { publicIp = (await (await fetch('https://api.ipify.org', { signal: AbortSignal.timeout(8000) })).text()).trim(); } catch { /* offline */ }
 
@@ -69,6 +70,7 @@ log(`Run at (UTC): ${new Date().toISOString()}`);
 log(`Hotel API:    ${f.hotelUrl}`);
 log(`Trade API:    ${f.tradeUrl}`);
 log(`User id:      ${f.userId || '(not set)'}`);
+log(`RequestId (same in every call): ${requestId}`);
 log(`IPAddress sent in requests: ${f.ipAddress}`);
 log(`This server's public IP:    ${publicIp}`);
 log(`HOTEL_PROVIDER in force:    ${env.hotelProvider || '(empty)'}`);
@@ -80,7 +82,7 @@ const checkIn = day(Number(ahead));
 const checkOut = day(Number(ahead) + Number(nights));
 log(`Test stay: ${city}, check-in ${us(checkIn)}, check-out ${us(checkOut)} (MM/DD/YYYY), 1 room, 2 adults`);
 
-await step('1. Wallet balance (GetBalance)', `${f.tradeUrl}/GetBalance`, { Auth_Header: { IP_Address: f.ipAddress, Password: f.password, Request_Id: `${Date.now()}1`, UserId: f.userId, IMEI_Number: '' } }, 20000);
+await step('1. Wallet balance (GetBalance)', `${f.tradeUrl}/GetBalance`, { Auth_Header: { IP_Address: f.ipAddress, Password: f.password, Request_Id: requestId, UserId: f.userId, IMEI_Number: '' } }, 20000);
 
 const names = await step('2. Destination search (HotelSearchbyName)', `${f.hotelUrl}/HotelSearchbyName`, { ...auth(), SearchInput: city.toLowerCase() }, 30000);
 const dest = (names?.DestinationList || []).find((d) => d.Key === 'City');

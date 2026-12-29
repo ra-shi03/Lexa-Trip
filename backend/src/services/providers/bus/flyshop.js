@@ -4,7 +4,7 @@ import { ApiError } from '../../../utils/ApiError.js';
 import { encodeId, decodeId } from '../seeded.js';
 import { City } from '../../../models/Location.js';
 import { escapeRegex } from '../../../utils/helpers.js';
-import { call, walletAuth, takesRealMoney, ensureFunds, WalletShort, walletRefused, SupplierError } from '../hotel/flyshop.js';
+import { call, walletAuth, takesRealMoney, ensureFunds, WalletShort, walletRefused, SupplierError, newRequestId } from '../hotel/flyshop.js';
 
 /**
  * FlyShop bus API ("Client 2.0 Bus"). Flow: Bus_CityList → Bus_Search → Bus_SeatMap → Bus_TempBooking (holds the
@@ -32,12 +32,12 @@ export const busLogin = () => {
   const { busUserId: userId, busPassword: password } = env.flyshop;
   return userId && password ? { userId, password } : env.flyshop;
 };
-const busAuth = () => walletAuth(busLogin());
+const busAuth = (requestId) => walletAuth(busLogin(), requestId);
 export const busTradeUrl = () => env.flyshop.busTradeUrl || env.flyshop.tradeUrl;
 const tradeUrl = busTradeUrl;
 /** Read only: the wallet of the bus login (for scripts/checkFlyshopBus.js) */
 export const busWallet = () => call(`${tradeUrl()}/GetBalance`, { Auth_Header: busAuth() });
-const busCall = (method, body, opts) => call(`${env.flyshop.busUrl}/${method}`, { Auth_Header: busAuth(), ...body }, opts);
+const busCall = (method, body, opts) => call(`${env.flyshop.busUrl}/${method}`, { Auth_Header: busAuth(opts?.requestId), ...body }, opts);
 const num = (v) => Number(String(v ?? '').replace(/,/g, '')) || 0;
 const clean = (v) => String(v || '').replace(/\s+/g, ' ').trim();
 
@@ -104,13 +104,16 @@ const policyText = (p) => clean(p).split(';').map((x) => clean(x.replace(/\s*-\s
 /** Names one bus of a search without FlyShop's keys, which change from search to search */
 const identity = (b) => crypto.createHash('sha1').update([b.Operator_Name, b.Bus_Type, b.Departure_Time, b.Arrival_Time, b.Duration].join('|')).digest('hex').slice(0, 12);
 
-const search = (fromId, toId, date) => cached(`search|${env.flyshop.busUrl}|${fromId}|${toId}|${date}`, async () => {
+/** `requestId` is FlyShop's trace id: the calls that follow a search, up to the ticket, repeat it */
+const searchKeyOf = (fromId, toId, date) => `search|${env.flyshop.busUrl}|${fromId}|${toId}|${date}`;
+const search = (fromId, toId, date) => cached(searchKeyOf(fromId, toId, date), async () => {
+  const requestId = newRequestId();
   const [y, m, d] = date.split('-');
   let res;
   try {
-    res = await busCall('Bus_Search', { From_City: fromId, To_City: toId, TravelDate: `${m}/${d}/${y}` }, { timeout: 60000 });
+    res = await busCall('Bus_Search', { From_City: fromId, To_City: toId, TravelDate: `${m}/${d}/${y}` }, { timeout: 60000, requestId });
   } catch (e) {
-    if (e.answered && /no services|no bus/i.test(e.detail)) return { searchKey: '', buses: new Map() };
+    if (e.answered && /no services|no bus/i.test(e.detail)) return { searchKey: '', buses: new Map(), requestId };
     throw e;
   }
   const buses = new Map();
@@ -120,7 +123,7 @@ const search = (fromId, toId, date) => cached(`search|${env.flyshop.busUrl}|${fr
     while (buses.has(`${id}-${n}`)) n += 1;
     buses.set(`${id}-${n}`, b);
   }
-  return { searchKey: res.Search_Key, buses };
+  return { searchKey: res.Search_Key, buses, requestId };
 }, SEARCH_MS);
 
 function toTrip(b, key) {
@@ -157,15 +160,15 @@ async function find(tripId) {
   const bus = found.buses.get(key.k);
   if (!bus) throw ApiError.conflict('This bus is no longer available. Please search again.');
   const { p, ...rest } = key;
-  return { searchKey: found.searchKey, bus, trip: toTrip(bus, rest) };
+  return { searchKey: found.searchKey, requestId: found.requestId, cacheKey: searchKeyOf(key.f, key.t, key.d), bus, trip: toTrip(bus, rest) };
 }
 
 const pointId = (points, name) => (points.find((p) => p.name === name) || points[0])?.id || '';
 
-async function seatMap({ searchKey, bus, trip }, boardingPoint, droppingPoint) {
+async function seatMap({ searchKey, requestId, bus, trip }, boardingPoint, droppingPoint) {
   const boarding = pointId(trip.boardingPoints, boardingPoint);
   const dropping = pointId(trip.droppingPoints, droppingPoint);
-  const res = await busCall('Bus_SeatMap', { Search_Key: searchKey, Bus_Key: String(bus.Bus_Key), Boarding_Id: boarding, Dropping_Id: dropping });
+  const res = await busCall('Bus_SeatMap', { Search_Key: searchKey, Bus_Key: String(bus.Bus_Key), Boarding_Id: boarding, Dropping_Id: dropping }, { requestId });
   if (!res.SeatMap?.length) throw ApiError.conflict('The seat plan of this bus is not available. Please choose another bus.');
   return { ...res, boarding, dropping };
 }
@@ -198,7 +201,7 @@ export function toDecks(seats) {
 }
 
 // ── bookings ──
-const status = (providerRef) => busCall('Bus_Requery', { Booking_RefNo: providerRef });
+const status = (providerRef, requestId) => busCall('Bus_Requery', { Booking_RefNo: providerRef }, { requestId });
 const confirmed = (r) => /confirm/i.test(r.Ticket_Status_Desc);
 const cancelled = (p) => /cancel/i.test(p.Status);
 
@@ -235,6 +238,7 @@ export const flyshop = {
     const woman = (p) => /^f/i.test(p.gender);
     if (chosen.some((s, i) => s.Ladies_Seat && !woman(passengers[i]))) throw ApiError.badRequest('A ladies seat can only be booked for a woman');
     const year = new Date().getFullYear();
+    cache.delete(found.cacheKey); // this search (and its RequestId) now belongs to this booking; the next guest gets a new one
     const held = await busCall('Bus_TempBooking', {
       Search_Key: found.searchKey, Bus_Key: String(found.bus.Bus_Key), SeatMap_Key: map.SeatMap_Key,
       Boarding_Id: map.boarding, Dropping_Id: map.dropping,
@@ -246,10 +250,11 @@ export const flyshop = {
         DOB: `01/01/${year - Number(p.age)}`, Id_Type: 0, Id_Number: '0', Primary: i === 0, Ladies_Seat: chosen[i].Ladies_Seat === true,
         Seat_Number: seats[i], Penalty_Charge: '', Status: '', Ticket_Number: '',
       })),
-    });
+    }, { requestId: found.requestId });
     if (held.UpdatedFares?.length) throw new SupplierError('the fare changed before booking', true);
     return {
       blockKey: held.Booking_RefNo,
+      requestId: found.requestId,
       fare: Math.round(chosen.reduce((s, x) => s + num(x.FareMaster.Total_Amount), 0) * 100) / 100,
       trip: found.trip,
     };
@@ -262,16 +267,17 @@ export const flyshop = {
   async book({ providerRef, reference, expectedNet, trail = {}, save }) {
     let stage = trail.stage || 'held';
     const refNo = trail.refNo || providerRef;
+    const requestId = trail.requestId || newRequestId(); // missing on bookings held before it was recorded
     if (stage === 'ticketed') return { pnr: trail.pnr, ticketNo: trail.ticketNo, providerRef: refNo };
     if (stage === 'paying') throw new SupplierError(`the wallet payment for ${refNo} had no answer. Check it with FlyShop; it will not be paid again`, true);
 
     if (stage === 'held') {
       if (!this.sandbox && !takesRealMoney()) throw new SupplierError('live bus ticketing is off while payments are in test mode: save the live payment keys first', true);
-      await ensureFunds(busLogin(), tradeUrl(), expectedNet);
-      await save({ stage: 'paying', refNo });
+      await ensureFunds(busLogin(), tradeUrl(), expectedNet, requestId);
+      await save({ stage: 'paying', refNo, requestId });
       let paid;
       try {
-        paid = await call(`${tradeUrl()}/AddPayment`, { Auth_Header: busAuth(), ClientRefNo: reference, RefNo: refNo, TransactionType: 0, ProductId: WALLET_PRODUCT });
+        paid = await call(`${tradeUrl()}/AddPayment`, { Auth_Header: busAuth(requestId), ClientRefNo: reference, RefNo: refNo, TransactionType: 0, ProductId: WALLET_PRODUCT });
       } catch (e) {
         if (e.answered) await save({ stage: 'held' }); // refused: nothing was taken
         if (e.answered && walletRefused(e)) throw new WalletShort(e.detail, { needed: expectedNet });
@@ -284,13 +290,13 @@ export const flyshop = {
 
     let ticket;
     try {
-      ticket = await busCall('Bus_Ticketing', { Booking_RefNo: refNo }, { timeout: 90000 });
+      ticket = await busCall('Bus_Ticketing', { Booking_RefNo: refNo }, { timeout: 90000, requestId });
     } catch (e) {
-      const now = await status(refNo).catch(() => null);
+      const now = await status(refNo, requestId).catch(() => null);
       if (!now || !confirmed(now)) throw e;
       ticket = now;
     }
-    const now = await status(refNo).catch(() => null);
+    const now = await status(refNo, requestId).catch(() => null);
     const pnr = ticket.Transport_PNR || now?.Transport_PNR || refNo;
     const ticketNo = (now?.PAX_Details || []).map((p) => p.Ticket_Number).filter(Boolean).join(', ') || refNo;
     await save({ stage: 'ticketed', pnr, ticketNo });
@@ -298,21 +304,21 @@ export const flyshop = {
   },
 
   /** Cancels every seat. FlyShop's final charge decides the refund; it can differ from the one it quoted just before. */
-  async cancel({ providerRef, fare }) {
+  async cancel({ providerRef, fare, requestId = newRequestId() }) {
     const settle = (penalty) => ({ refundAmount: Math.max(0, Math.round((fare - penalty) * 100) / 100), cancellationCharge: Math.min(fare, penalty) });
     const charged = (r) => (r.BookingChangeRequests || []).reduce((s, x) => s + num(x.Change_Fee), 0);
-    const now = await status(providerRef);
+    const now = await status(providerRef, requestId);
     const open = (now.PAX_Details || []).filter((p) => !cancelled(p));
     if (!open.length && now.PAX_Details?.length) return settle(charged(now)); // cancelled by an earlier attempt
     const tickets = open.map((p) => ({ Seat_Number: String(p.Seat_Number), Ticket_Number: p.Ticket_Number, Transport_PNR: p.TransportPNR || now.Transport_PNR }));
     if (!tickets.length) throw new SupplierError(`no tickets found for ${providerRef}`, true);
-    const quote = await busCall('Bus_CancellationCharge', { Booking_RefNo: providerRef, CancelTicket_Details: tickets });
+    const quote = await busCall('Bus_CancellationCharge', { Booking_RefNo: providerRef, CancelTicket_Details: tickets }, { requestId });
     if (!quote.Cancellable) throw ApiError.conflict('The operator does not allow this ticket to be cancelled now');
     try {
-      const done = await busCall('Bus_Cancellation', { Booking_RefNo: providerRef, BusTicketstoCancel: tickets, CancellationCharge_Key: quote.CancellationCharge_Key }, { timeout: 90000 });
+      const done = await busCall('Bus_Cancellation', { Booking_RefNo: providerRef, BusTicketstoCancel: tickets, CancellationCharge_Key: quote.CancellationCharge_Key }, { timeout: 90000, requestId });
       return settle((done.CancellationPenaltyValues || []).reduce((s, x) => s + num(x.Cancellation_Penalty), 0));
     } catch (e) {
-      const after = await status(providerRef).catch(() => null);
+      const after = await status(providerRef, requestId).catch(() => null);
       if (!after?.PAX_Details?.length || !after.PAX_Details.every(cancelled)) throw e;
       return settle(charged(after));
     }

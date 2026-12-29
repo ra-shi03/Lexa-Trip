@@ -50,23 +50,28 @@ export class WalletShort extends SupplierError {
 /** FlyShop's own wording for a refused payment because of the balance (the exact text is not documented) */
 export const walletRefused = (e) => /insufficient|low balance|not enough|balance|fund/i.test(String(e?.detail || e?.message || ''));
 
-const requestId = () => `${Date.now()}${Math.floor(Math.random() * 900 + 100)}`;
-const auth = () => ({ IPAddress: env.flyshop.ipAddress, Password: env.flyshop.password, RequestId: requestId(), UserId: env.flyshop.userId });
+/**
+ * FlyShop traces a booking by its RequestId, so one id is used from the search to the ticket (and a later
+ * cancellation), and every new booking gets a new one. It travels with the search result and is saved in the
+ * booking's `supplierTrail.requestId`; a call outside any booking gets its own.
+ */
+export const newRequestId = () => `${Date.now()}${Math.floor(Math.random() * 900 + 100)}`;
+const auth = (requestId = newRequestId()) => ({ IPAddress: env.flyshop.ipAddress, Password: env.flyshop.password, RequestId: requestId, UserId: env.flyshop.userId });
 
 /** The `Auth_Header` spelling used by the wallet (trade) and bus services */
 /** A live ticket is paid from the platform's wallet, so the guest's payment must be real too */
 export const takesRealMoney = () => (env.payment.provider === 'razorpay' && String(env.payment.razorpayKeyId).startsWith('rzp_live_')) || (env.payment.provider === 'phonepe' && env.payment.phonepeEnv === 'live');
-export const walletAuth = (login = env.flyshop) => ({ IP_Address: env.flyshop.ipAddress, Password: login.password, Request_Id: requestId(), UserId: login.userId, IMEI_Number: '' });
+export const walletAuth = (login = env.flyshop, requestId = newRequestId()) => ({ IP_Address: env.flyshop.ipAddress, Password: login.password, Request_Id: requestId, UserId: login.userId, IMEI_Number: '' });
 
 const walletMemo = new Map();
 /** One FlyShop wallet: { balance, credit, lien, at } or { error }. Asked at most once a minute unless `fresh`. */
-export async function walletBalance(login, tradeUrl, { fresh = false } = {}) {
+export async function walletBalance(login, tradeUrl, { fresh = false, requestId } = {}) {
   const key = `${login.userId}|${tradeUrl}`;
   const hit = walletMemo.get(key);
   if (!fresh && hit && hit.until > Date.now()) return hit.value;
   let value;
   try {
-    const r = await call(`${tradeUrl}/GetBalance`, { Auth_Header: walletAuth(login) }, { timeout: 15000 });
+    const r = await call(`${tradeUrl}/GetBalance`, { Auth_Header: walletAuth(login, requestId) }, { timeout: 15000 });
     const n = (v) => Number(String(v ?? '').replace(/,/g, '')) || 0;
     value = { balance: n(r.EffectiveBalance), credit: n(r.CreditBalance), lien: n(r.LienBalance), at: new Date() };
   } catch (e) {
@@ -77,9 +82,9 @@ export async function walletBalance(login, tradeUrl, { fresh = false } = {}) {
 }
 
 /** Throws WalletShort when the wallet is known to be too low. A wallet that cannot be read is not a reason to refuse. */
-export async function ensureFunds(login, tradeUrl, needed) {
+export async function ensureFunds(login, tradeUrl, needed, requestId) {
   if (!(needed > 0)) return;
-  const w = await walletBalance(login, tradeUrl, { fresh: true });
+  const w = await walletBalance(login, tradeUrl, { fresh: true, requestId });
   if (w.error === undefined && w.balance + 0.5 < needed) {
     throw new WalletShort(`the FlyShop wallet has Rs ${w.balance} and this ticket costs Rs ${needed}`, { needed, balance: w.balance });
   }
@@ -108,7 +113,7 @@ export async function call(url, body, { timeout = 45000 } = {}) {
   }
   return json;
 }
-const hotelCall = (method, body, opts) => call(`${env.flyshop.hotelUrl}/${method}`, { AuthHeader: auth(), ...body }, opts);
+const hotelCall = (method, body, opts) => call(`${env.flyshop.hotelUrl}/${method}`, { AuthHeader: auth(opts?.requestId), ...body }, opts);
 
 const usDate = (d) => { const [y, m, day] = toDay(d).toISOString().slice(0, 10).split('-'); return `${m}/${day}/${y}`; };
 const num = (v) => Number(String(v ?? '').replace(/,/g, '')) || 0;
@@ -122,12 +127,12 @@ const OTHER_NAMES = {
   gurugram: 'gurgaon', thiruvananthapuram: 'trivandrum', kozhikode: 'calicut', alappuzha: 'alleppey', prayagraj: 'allahabad',
 };
 
-async function destination(city) {
+async function destination(city, requestId) {
   const country = (city.countryName || 'India').toLowerCase();
   return cached(`dest|${city.slug}|${country}`, async () => {
     const name = city.name.trim().toLowerCase();
     for (const wanted of [name, OTHER_NAMES[name]].filter(Boolean)) {
-      const { DestinationList: list } = await hotelCall('HotelSearchbyName', { SearchInput: wanted });
+      const { DestinationList: list } = await hotelCall('HotelSearchbyName', { SearchInput: wanted }, { requestId });
       // "City,State,Country": a city of the same name in another country is never ours
       const cities = (list || []).filter((d) => {
         const parts = d.Label.split(',').map((x) => x.trim().toLowerCase());
@@ -164,14 +169,18 @@ const search = (city, stay) => {
   return cached(`search|${city.slug}|${day(stay.checkIn)}|${day(stay.checkOut)}|${stay.rooms}|${stay.adults}|${(stay.childAges || []).join('-')}`, () => runSearch(city, stay));
 };
 
-/** One new supplier search. With `wanted` (a hotel code) it stops as soon as that hotel is listed. */
+/**
+ * One new supplier search with its own RequestId, returned for the calls that follow it. With `wanted` (a hotel
+ * code) it stops as soon as that hotel is listed.
+ */
 export async function runSearch(city, { checkIn, checkOut, rooms, adults, childAges = [] }, wanted) {
-  const dest = await destination(city);
-  if (!dest) return { searchKey: '', hotels: new Map() };
+  const requestId = newRequestId();
+  const dest = await destination(city, requestId);
+  if (!dest) return { searchKey: '', hotels: new Map(), requestId };
   let res = await hotelCall('HotelSearch', {
     Origin: dest.Label, Key: dest.Key, CheckInDate: usDate(checkIn), CheckOutDate: usDate(checkOut),
     HotelRoomDetail: occupancy(rooms, adults, childAges), RoomCount: String(rooms), TravelType: dest.CountryCode === 'IN' ? 0 : 1,
-  }, { timeout: 60000 });
+  }, { timeout: 60000, requestId });
   const hotels = new Map();
   const add = (list) => (list || []).forEach((h) => { if (!hotels.has(String(h.HotelId))) hotels.set(String(h.HotelId), h); });
   add(res.HotelDetails);
@@ -179,11 +188,11 @@ export async function runSearch(city, { checkIn, checkOut, rooms, adults, childA
   // results arrive in batches: stopping early would show a saved hotel as unavailable
   for (let i = 1; i < PAGES && res.MoreHotels && !hotels.has(wanted); i += 1) {
     try {
-      res = await hotelCall('HotelSearchMore', { SearchID: res.SearchID, SearchKey: res.SearchKey });
+      res = await hotelCall('HotelSearchMore', { SearchID: res.SearchID, SearchKey: res.SearchKey }, { requestId });
     } catch { break; }
     add(res.HotelDetails);
   }
-  return { searchKey, hotels };
+  return { searchKey, hotels, requestId };
 }
 
 // ── rooms and rates ──
@@ -238,7 +247,7 @@ export function parseOffers(details, rooms) {
 }
 
 // the whole keys: encrypted values can share their ending
-const details = (searchKey, hotelKey) => cached(`details|${hotelKey}|${searchKey}`, () => hotelCall('HotelDetails', { HotelKey: hotelKey, SearchKey: searchKey }));
+const details = (searchKey, hotelKey, requestId) => cached(`details|${hotelKey}|${searchKey}`, () => hotelCall('HotelDetails', { HotelKey: hotelKey, SearchKey: searchKey }, { requestId }));
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 /** "…between date 26 November 2025 00:00 - 03 December 2025 12:29 deduct the amount is-0" → [{ until, penalty }] (India time) */
@@ -339,12 +348,12 @@ export const flyshop = {
   /** Hotels of a city, from a sample one-night search a month ahead */
   async hotels({ city }) {
     const stay = STAY(daysFromToday(30));
-    const { searchKey, hotels } = await search(city, stay);
+    const { searchKey, hotels, requestId } = await search(city, stay);
     const list = [...hotels.values()].slice(0, env.flyshop.maxHotels);
     const out = await inBatches(list, 4, async (h) => {
       let d;
       try {
-        d = await details(searchKey, h.HotelKey);
+        d = await details(searchKey, h.HotelKey, requestId);
       } catch {
         return null;
       }
@@ -399,10 +408,10 @@ export const flyshop = {
     const nights = dayRange(checkIn, checkOut).length;
     const out = [];
     for (const hotel of hotels) {
-      const { searchKey, hotels: results } = await search(hotel.city, { checkIn, checkOut, rooms, adults, childAges });
+      const { searchKey, hotels: results, requestId } = await search(hotel.city, { checkIn, checkOut, rooms, adults, childAges });
       const found = results.get(hotel.code);
       if (!found) continue;
-      const d = await details(searchKey, found.HotelKey);
+      const d = await details(searchKey, found.HotelKey, requestId);
       for (const o of parseOffers(d, rooms)) {
         const perNight = Math.ceil((o.total / (nights * rooms)) * 100) / 100;
         out.push({
@@ -421,22 +430,23 @@ export const flyshop = {
 
   /**
    * Temp booking: holds the room and takes no money. Asked before the guest pays, so a refusal costs nobody anything.
-   * FlyShop's keys expire, so search, details and temp booking are all done anew here, never from the cache.
+   * FlyShop's keys expire, so search, details and temp booking are all done anew here, never from the cache,
+   * under one new RequestId that the booking keeps.
    */
   async hold({ rateKey, reference, checkIn, checkOut, rooms, guests, guest, otherGuests = [], expectedNet, agency, save }) {
     const wanted = decodeId(rateKey);
     if (!wanted?.hotel) throw ApiError.badRequest('This rate is no longer available');
     if (!agency?.address || !agency?.pincode) throw new SupplierError('add the company address and PIN code in Business setup', true);
-    const { searchKey, hotels } = await runSearch(wanted.city, { checkIn, checkOut, rooms, adults: guests?.adults, childAges: guests?.childAges || [] }, wanted.hotel);
+    const { searchKey, hotels, requestId } = await runSearch(wanted.city, { checkIn, checkOut, rooms, adults: guests?.adults, childAges: guests?.childAges || [] }, wanted.hotel);
     const found = hotels.get(wanted.hotel);
-    const d = found && await hotelCall('HotelDetails', { HotelKey: found.HotelKey, SearchKey: searchKey });
+    const d = found && await hotelCall('HotelDetails', { HotelKey: found.HotelKey, SearchKey: searchKey }, { requestId });
     const offer = d && parseOffers(d, rooms).find((o) => o.roomCode === wanted.room && o.planCode === wanted.plan);
     if (!offer) throw new SupplierError('the room is no longer offered on a new search', true);
     if (expectedNet > 0 && offer.total > expectedNet + 1) throw new SupplierError('the price went up on a new search', true);
     const key = { s: searchKey, h: d.HotelKey || found.HotelKey, r: offer.rateplanId, c: offer.recommendationId };
-    const held = await hotelCall('HotelTempBooking', tempBooking(key, { reference, rooms, adults: guests?.adults, guest, otherGuests, agency }));
+    const held = await hotelCall('HotelTempBooking', tempBooking(key, { reference, rooms, adults: guests?.adults, guest, otherGuests, agency }), { requestId });
     if (held.IsPriceChanged) throw new SupplierError('the price changed before booking', true);
-    const done = { stage: 'held', refNo: held.BookingRefNo, searchKey };
+    const done = { stage: 'held', refNo: held.BookingRefNo, searchKey, requestId };
     await save(done);
     return done;
   },
@@ -446,21 +456,21 @@ export const flyshop = {
    * next one, so a retry never pays FlyShop twice: held → paying → paid → ticketed.
    */
   async book({ rateKey, reference, checkIn, checkOut, rooms, guests, guest, otherGuests = [], expectedNet, agency, trail = {}, save }) {
-    let { stage, refNo, searchKey = decodeId(rateKey)?.s } = trail; // `.s`: held before the search key was recorded
+    let { stage, refNo, searchKey = decodeId(rateKey)?.s, requestId = newRequestId() } = trail; // defaults: held before these were recorded
     if (stage === 'ticketed') return { confirmationNo: trail.voucher, providerRef: refNo };
     if (stage === 'paying') throw new SupplierError(`the wallet payment for ${refNo} had no answer. Check it with FlyShop; it will not be paid again`, true);
 
     if (!stage) {
-      ({ stage, refNo, searchKey } = await this.hold({ rateKey, reference, checkIn, checkOut, rooms, guests, guest, otherGuests, expectedNet, agency, save }));
+      ({ stage, refNo, searchKey, requestId } = await this.hold({ rateKey, reference, checkIn, checkOut, rooms, guests, guest, otherGuests, expectedNet, agency, save }));
     }
 
     if (stage === 'held') {
-      await ensureFunds(env.flyshop, env.flyshop.tradeUrl, expectedNet);
-      await save({ stage: 'paying' });
+      await ensureFunds(env.flyshop, env.flyshop.tradeUrl, expectedNet, requestId);
+      await save({ stage: 'paying', requestId });
       let paid;
       try {
         paid = await call(`${env.flyshop.tradeUrl}/AddPayment`, {
-          Auth_Header: walletAuth(),
+          Auth_Header: walletAuth(env.flyshop, requestId),
           ClientRefNo: reference, RefNo: refNo, TransactionType: 0, ProductId: '26', // hotel product, as in FlyShop's working request
         });
       } catch (e) {
@@ -475,10 +485,10 @@ export const flyshop = {
 
     let voucher;
     try {
-      const done = await hotelCall('HotelTicketing', { BookingRefNo: refNo, SearchKey: searchKey || '', CorporateFlag: '1', PaymentMode: '1' }, { timeout: 90000 });
+      const done = await hotelCall('HotelTicketing', { BookingRefNo: refNo, SearchKey: searchKey || '', CorporateFlag: '1', PaymentMode: '1' }, { timeout: 90000, requestId });
       voucher = done.InvoiceNumber || done.HotelvoucherNumber || done.ProviderRefno || refNo;
     } catch (e) {
-      const now = await this.requery({ providerRef: refNo }).catch(() => null);
+      const now = await this.requery({ providerRef: refNo, requestId }).catch(() => null);
       if (!now?.confirmed) throw e;
       voucher = now.voucher || refNo;
     }
@@ -486,14 +496,14 @@ export const flyshop = {
     return { confirmationNo: voucher, providerRef: refNo };
   },
 
-  async requery({ providerRef }) {
-    const r = await hotelCall('HotelRequery', { BookingRefNo: providerRef, VoucherId: '' });
+  async requery({ providerRef, requestId }) {
+    const r = await hotelCall('HotelRequery', { BookingRefNo: providerRef, VoucherId: '' }, { requestId });
     return { confirmed: String(r.TicketStatusDesc).toLowerCase() === 'confirmed', status: r.TicketStatusDesc, voucher: r.VoucherNumber || (r.InvoiceNumber !== '0' ? r.InvoiceNumber : '') };
   },
 
   /** `penalty` is what FlyShop keeps, in supplier money */
-  async cancel({ providerRef }) {
-    const r = await hotelCall('HotelCancellation', { BookingRefNo: providerRef });
+  async cancel({ providerRef, requestId }) {
+    const r = await hotelCall('HotelCancellation', { BookingRefNo: providerRef }, { requestId });
     return { ok: true, penalty: num(r.CancellationPenalty) };
   },
 };
