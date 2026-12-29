@@ -133,7 +133,7 @@ async function supplierStay(booking) {
   };
 }
 
-/** The supplier's trace id of a booking: its cancellation carries the same one as its search and ticket */
+/** The hotel supplier's trace id of a booking: its cancellation carries the same one as its search and ticket */
 async function supplierRequestId(booking) {
   const found = await Booking.findById(booking._id).select('+supplierTrail').lean();
   return found?.supplierTrail?.requestId;
@@ -257,7 +257,6 @@ export async function createBusBooking({ user, input, source = 'web' }) {
     source,
     provider: provider.name,
     providerRef: block.blockKey,
-    ...(block.requestId && { supplierTrail: { requestId: block.requestId } }),
     trip: { ...block.trip, fare: markTrip(await markupRule('bus'), block.trip).fare, boardingPoint: input.boardingPoint, droppingPoint: input.droppingPoint, seats: input.seats },
     passengers: input.passengers.map((p, i) => ({ ...p, seatNo: input.seats[i] })),
     primaryGuest: input.primaryGuest,
@@ -350,10 +349,9 @@ export async function createFlightBooking({ user, input, source = 'web' }) {
     return { ...p, ...(own.length && { extras: own }), ...(seatNo && { seatNo }) };
   });
   let providerRef;
-  let requestId;
   if (provider.hold) {
     try {
-      ({ refNo: providerRef, requestId } = await provider.hold({
+      ({ refNo: providerRef } = await provider.hold({
         quote: quoted, reference: bookingCode, passengers: input.passengers, gst: input.gst, extras,
         // the supplier asks for an email; when the guest gives none, its copy comes to the company
         contact: { ...input.primaryGuest, email: input.primaryGuest.email || company?.email || brand?.supportEmail || '' },
@@ -385,7 +383,6 @@ export async function createFlightBooking({ user, input, source = 'web' }) {
     source,
     provider: provider.name,
     providerRef,
-    ...(requestId && { supplierTrail: { requestId } }),
     trip: {
       ...flight,
       fares: undefined,
@@ -643,7 +640,7 @@ export async function cancelBooking(booking, { by, reason, forceFullRefund = fal
     const provider = booking.type === 'bus' ? busProviderNamed(booking.provider) : flightProviderNamed(booking.provider);
     // the operator works on its own fare; the markup is returned in the same proportion
     const cost = booking.supplierCost ?? booking.pricing.baseAmount;
-    const r = await provider.cancel({ requestId: await supplierRequestId(booking), pnr: booking.pnr, ticketNo: booking.ticketNo, providerRef: booking.providerRef, fare: cost, total: cost, refundable: booking.trip?.fare?.refundable, departure: booking.trip?.departure });
+    const r = await provider.cancel({ pnr: booking.pnr, ticketNo: booking.ticketNo, providerRef: booking.providerRef, fare: cost, total: cost, refundable: booking.trip?.fare?.refundable, departure: booking.trip?.departure });
     const markup = round2((booking.pricing.baseAmount || 0) - cost);
     const markupBack = cost ? round2((markup * r.refundAmount) / cost) : 0;
     refund = { refundAmount: forceFullRefund ? booking.pricing.totalAmount : round2(r.refundAmount + markupBack), penaltyAmount: round2(r.cancellationCharge + markup - markupBack) };
@@ -778,7 +775,7 @@ export async function settleSupplierCharges() {
   for (const b of waiting) {
     const provider = flightProviderNamed(b.provider);
     if (!provider.cancellationCharge) continue;
-    const penalty = await provider.cancellationCharge({ providerRef: b.providerRef, requestId: await supplierRequestId(b) }).catch(() => null);
+    const penalty = await provider.cancellationCharge({ providerRef: b.providerRef }).catch(() => null);
     if (penalty === null || penalty === undefined) continue;
     const cost = b.supplierCost ?? b.pricing.baseAmount;
     const back = Math.max(0, round2(cost - penalty));

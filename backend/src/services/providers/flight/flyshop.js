@@ -4,7 +4,7 @@ import { env } from '../../../config/env.js';
 import { ApiError } from '../../../utils/ApiError.js';
 import { round2 } from '../../../utils/helpers.js';
 import { encodeId, decodeId } from '../seeded.js';
-import { call, walletAuth, takesRealMoney, ensureFunds, WalletShort, walletRefused, SupplierError, newRequestId } from '../hotel/flyshop.js';
+import { call, walletAuth, takesRealMoney, ensureFunds, WalletShort, walletRefused, SupplierError } from '../hotel/flyshop.js';
 
 /**
  * FlyShop flight API ("Client 2.0 Air"). Flow: Air_Search → Air_Reprice (live fare + what each passenger must give)
@@ -40,7 +40,7 @@ function cached(key, fn, ms) {
 
 /**
  * Request and response files of each call, for FlyShop's test-case validation: only on its test server and only
- * when FLYSHOP_LOG_DIR is set. Of the login only the RequestId is written; passenger details are, so use test passengers.
+ * when FLYSHOP_LOG_DIR is set. The login is never written; passenger details are, so use test passengers.
  */
 async function logged(url, body, opts) {
   const dir = env.flyshop.logDir;
@@ -49,7 +49,7 @@ async function logged(url, body, opts) {
     const name = `${dir}/${new Date().toISOString().replace(/[:.]/g, '-')}-${url.split('/').pop()}`;
     const save = (kind, data) => fs.writeFile(`${name} ${kind}.txt`, JSON.stringify(data, null, 2));
     await fs.mkdir(dir, { recursive: true })
-      .then(() => Promise.all([save('Request', { ...body, Auth_Header: { Request_Id: body.Auth_Header?.Request_Id } }), save('Response', res)]))
+      .then(() => Promise.all([save('Request', { ...body, Auth_Header: undefined }), save('Response', res)]))
       .catch((e) => console.error('[flyshop] log', e.message));
   };
   try {
@@ -66,10 +66,10 @@ export const flightLogin = () => {
   const { flightUserId: userId, flightPassword: password } = env.flyshop;
   return userId && password ? { userId, password } : env.flyshop;
 };
-const flightAuth = (requestId) => walletAuth(flightLogin(), requestId);
+const flightAuth = () => walletAuth(flightLogin());
 export const flightTradeUrl = () => env.flyshop.flightTradeUrl || env.flyshop.tradeUrl;
 const tradeUrl = flightTradeUrl;
-const airCall = (method, body, opts) => logged(`${env.flyshop.airUrl}/${method}`, { Auth_Header: flightAuth(opts?.requestId), ...body }, opts);
+const airCall = (method, body, opts) => logged(`${env.flyshop.airUrl}/${method}`, { Auth_Header: flightAuth(), ...body }, opts);
 /** Read only: the wallet of the flight login (for scripts/checkFlyshopFlight.js) */
 export const flightWallet = () => call(`${tradeUrl()}/GetBalance`, { Auth_Header: flightAuth() });
 
@@ -99,9 +99,7 @@ const SPECIAL_RETURN = 2;
 const searchKey = (k) => `${env.flyshop.airUrl}|${k.f}|${k.t}|${k.d}|${k.r || ''}|${k.bt || 0}|${k.a}|${k.c}|${k.i}|${k.cab}`;
 const domestic = (k) => INDIA.has(k.f) && INDIA.has(k.t);
 
-/** `requestId` is FlyShop's trace id: the calls that follow a search, up to the ticket, repeat it */
 const search = (k) => cached(searchKey(k), async () => {
-  const requestId = newRequestId();
   let res;
   try {
     res = await airCall('Air_Search', {
@@ -113,9 +111,9 @@ const search = (k) => cached(searchKey(k), async () => {
       ],
       Adult_Count: String(k.a), Child_Count: String(k.c), Infant_Count: String(k.i),
       Class_Of_Travel: CABINS[k.cab] || '0', InventoryType: 0, Filtered_Airline: [{ Airline_Code: '' }],
-    }, { timeout: 60000, requestId });
+    }, { timeout: 60000 });
   } catch (e) {
-    if (e.answered && /no (flight|result|availab)|not available/i.test(e.detail)) return { key: '', trips: [[], []], requestId };
+    if (e.answered && /no (flight|result|availab)|not available/i.test(e.detail)) return { key: '', trips: [[], []] };
     throw e;
   }
   // the answer is large: keep only what the site uses
@@ -125,7 +123,7 @@ const search = (k) => cached(searchKey(k), async () => {
     Fares: (f.Fares || []).map(({ FareDetails, ...rest }) => ({ ...rest, FareDetails: (FareDetails || []).map(({ AirportTaxes, ...d }) => d) })),
   });
   const trips = [0, 1].map((id) => ((res.TripDetails || []).find((t) => Number(t.Trip_Id) === id)?.Flights || []).map(slim));
-  return { key: res.Search_Key, trips, requestId };
+  return { key: res.Search_Key, trips };
 }, SEARCH_MS);
 
 /** Stays the same from one search to the next, unlike FlyShop's Fare_Id */
@@ -244,7 +242,7 @@ async function find(flightId) {
   const list = found.trips[l] || [];
   const raw = list.find((f) => f.Flight_Id === n) || list.find((f) => fn && f.Flight_Numbers === fn);
   if (!raw) throw ApiError.conflict('This flight is no longer available. Please search again.');
-  return { key: { ...key, l }, raw, searchKey: found.key, requestId: found.requestId };
+  return { key: { ...key, l }, raw, searchKey: found.key };
 }
 
 /** What each passenger type must give, from Air_Reprice; with two flights, whatever either asks for */
@@ -334,7 +332,7 @@ export function paxDetails(passengers, required, travelDay, lastDay = travelDay)
   });
 }
 
-const status = (refNo, requestId) => airCall('Air_Reprint', { Booking_RefNo: refNo, Airline_PNR: '' }, { requestId });
+const status = (refNo) => airCall('Air_Reprint', { Booking_RefNo: refNo, Airline_PNR: '' });
 const pnrsOf = (r) => [...new Set(collect(r, /^Airline_PNR$/).map(String).filter(Boolean))];
 /** Air_Reprint Ticket_Status_Id: 4 = ticketed; 0, 2, 3 = still in process */
 const ticketState = (r) => {
@@ -484,12 +482,12 @@ export const flyshop = {
     const chosen = legs.map((l, i) => l.raw.Fares.find((x) => fareCode(x) === codes[i]));
     if (chosen.some((x) => !x)) throw ApiError.conflict('This fare is no longer available. Please choose another one.');
     if (pax && (pax.adults !== key.a || pax.children !== key.c || pax.infants !== key.i)) throw ApiError.badRequest('The passengers do not match the search. Please search again.');
-    const { searchKey: s, requestId } = legs[0];
-    const res = await cached(`quote|${s}|${flightId}|${code}|${returnId || ''}|${returnCode || ''}`, () => airCall('Air_Reprice', {
+    const s = legs[0].searchKey;
+    const res = await cached(`quote|${flightId}|${code}|${returnId || ''}|${returnCode || ''}`, () => airCall('Air_Reprice', {
       Search_Key: s,
       AirRepriceRequests: legs.map((l, i) => ({ Flight_Key: l.raw.Flight_Key, Fare_Id: chosen[i].Fare_Id })),
       Customer_Mobile: mobile, GST_Input: 'false', SinglePricing: true,
-    }, { timeout: 60000, requestId }), QUOTE_MS);
+    }, { timeout: 60000 }), QUOTE_MS);
     const answers = res.AirRepriceResponses || [];
     const priced = legs.map(({ raw, key: k }, i) => {
       const out = answers.find((x) => String(x?.Flight?.Flight_Id) === raw.Flight_Id) || answers[i];
@@ -511,7 +509,7 @@ export const flyshop = {
         allowed: priced.every((x) => x.out.Flight.GST_Entry_Allowed !== false),
         mandatory: priced.some((x) => x.out.Flight.Fares[0].GSTMandatory === true),
       },
-      hold: { s, requestId, search: searchKey(key), fks: priced.map((x) => x.out.Flight.Flight_Key), ids: legs.map((l) => l.raw.Flight_Id), day: key.d, lastDay: key.r || key.d, mobile },
+      hold: { s, fks: priced.map((x) => x.out.Flight.Flight_Key), ids: legs.map((l) => l.raw.Flight_Id), day: key.d, lastDay: key.r || key.d, mobile },
     };
   },
 
@@ -520,9 +518,9 @@ export const flyshop = {
    * FlyShop's and is never sent to a client. A list the airline does not sell is simply missing.
    */
   async extras(quote, pax) {
-    const { s, fks, ids, requestId } = quote.hold;
+    const { s, fks, ids } = quote.hold;
     const flights = [quote.flight, quote.ret?.flight].filter(Boolean).map((flight, i) => ({ flight, id: ids[i] }));
-    const ask = (method, body) => cached(`${method}|${fks.join('|')}|${pax.adults}|${pax.children}`, () => airCall(method, body, { timeout: 60000, requestId }), QUOTE_MS);
+    const ask = (method, body) => cached(`${method}|${fks.join('|')}|${pax.adults}|${pax.children}`, () => airCall(method, body, { timeout: 60000 }), QUOTE_MS);
     const answers = await Promise.allSettled([
       ask('Air_GetSSR', { Search_Key: s, AirSSRRequestDetails: fks.map((fk) => ({ Flight_Key: fk })) }),
       ask('Air_GetSeatMap', { Search_Key: s, Flight_Keys: fks, PAX_Details: standIns(pax) }),
@@ -555,11 +553,9 @@ export const flyshop = {
       MissedSavingReason: null, CorpTripType: null, CorpTripSubType: null, TripRequestId: null, BookingAlertIds: null,
     };
     if (quote.gst?.mandatory && !body.GST) throw ApiError.badRequest('This fare needs your company GST details');
-    const { requestId } = quote.hold;
-    cache.delete(quote.hold.search); // this search (and its RequestId) now belongs to this booking; the next guest gets a new one
-    const held = await airCall('Air_TempBooking', body, { timeout: 90000, requestId });
+    const held = await airCall('Air_TempBooking', body, { timeout: 90000 });
     if (!held.Booking_RefNo) throw new SupplierError('no booking reference came back', true);
-    return { refNo: held.Booking_RefNo, requestId };
+    return { refNo: held.Booking_RefNo };
   },
 
   /**
@@ -569,16 +565,15 @@ export const flyshop = {
   async book({ providerRef, reference, expectedNet, trail = {}, save }) {
     let stage = trail.stage || 'held';
     const refNo = trail.refNo || providerRef;
-    const requestId = trail.requestId || newRequestId(); // missing on bookings held before it was recorded
     if (stage === 'ticketed') return { pnr: trail.pnr, ticketNo: trail.ticketNo, providerRef: refNo };
     if (stage === 'paying') throw new SupplierError(`the wallet payment for ${refNo} had no answer. Check it with FlyShop; it will not be paid again`, true);
 
     if (stage === 'held') {
-      await ensureFunds(flightLogin(), tradeUrl(), expectedNet, requestId);
-      await save({ stage: 'paying', refNo, requestId });
+      await ensureFunds(flightLogin(), tradeUrl(), expectedNet);
+      await save({ stage: 'paying', refNo });
       let paid;
       try {
-        paid = await logged(`${tradeUrl()}/AddPayment`, { Auth_Header: flightAuth(requestId), ClientRefNo: reference, RefNo: refNo, TransactionType: 0, ProductId: WALLET_PRODUCT });
+        paid = await logged(`${tradeUrl()}/AddPayment`, { Auth_Header: flightAuth(), ClientRefNo: reference, RefNo: refNo, TransactionType: 0, ProductId: WALLET_PRODUCT });
       } catch (e) {
         if (e.answered) await save({ stage: 'held' }); // refused: nothing was taken
         if (e.answered && walletRefused(e)) throw new WalletShort(e.detail, { needed: expectedNet });
@@ -593,13 +588,13 @@ export const flyshop = {
       // asked once only: after an unclear answer FlyShop wants the status read, not a second ticketing call
       await save({ stage: 'ticketing' });
       try {
-        await airCall('Air_Ticketing', { Booking_RefNo: refNo, Ticketing_Type: '1' }, { timeout: 120000, requestId });
+        await airCall('Air_Ticketing', { Booking_RefNo: refNo, Ticketing_Type: '1' }, { timeout: 120000 });
       } catch (e) {
         console.error('[flyshop] Air_Ticketing', refNo, e.detail || e.message);
       }
     }
 
-    const now = await status(refNo, requestId);
+    const now = await status(refNo);
     const state = ticketState(now);
     if (state !== 'done') {
       throw new SupplierError(state === 'pending'
@@ -617,8 +612,8 @@ export const flyshop = {
    * airline's charge), one request per airline PNR. A PNR already sent is skipped, so asking again is safe.
    * The charge is often known only later: then `pending` is returned and `cancellationCharge` is asked again.
    */
-  async cancel({ providerRef, pnr, fare, requestId = newRequestId() }) {
-    const before = await status(providerRef, requestId);
+  async cancel({ providerRef, pnr, fare }) {
+    const before = await status(providerRef);
     const pnrs = before.AirPNRDetails || [];
     if (!pnrs.length) throw new SupplierError(`no flights found for ${providerRef}`, true);
     for (const p of pnrs) {
@@ -635,15 +630,15 @@ export const flyshop = {
         RefNo: providerRef, Airline_PNR: clean(p.Airline_PNR) || String(pnr || '').split(',')[0].trim(),
         CancelCode: '015', ReqRemarks: 'Please cancel my ticket with applicable penalty', CancellationType: 0,
         AirTicketCancelDetails: details,
-      }, { timeout: 90000, requestId });
+      }, { timeout: 90000 });
     }
-    const penalty = await this.cancellationCharge({ providerRef, requestId });
+    const penalty = await this.cancellationCharge({ providerRef });
     if (penalty === null) return { pending: true, refundAmount: 0, cancellationCharge: 0 };
     return { refundAmount: Math.max(0, round2(fare - penalty)), cancellationCharge: Math.min(fare, penalty) };
   },
 
-  async cancellationCharge({ providerRef, requestId }) {
-    const r = await status(providerRef, requestId).catch(() => null);
+  async cancellationCharge({ providerRef }) {
+    const r = await status(providerRef).catch(() => null);
     return r ? chargeOf(r) : null;
   },
 };
