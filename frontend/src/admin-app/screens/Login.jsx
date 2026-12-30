@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { ArrowRight, Eye, EyeOff, Mail, Lock } from 'lucide-react';
+import { Languages, ArrowRight, Eye, EyeOff, Mail, Lock } from 'lucide-react';
 import { Button } from '@/components/ui';
+import { LanguagePicker } from '@/components/LanguagePicker';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import { useSettings } from '@/context/SettingsContext';
@@ -47,6 +48,7 @@ export default function Login() {
   return (
     <div className="auth-screen flex flex-col items-center bg-bg text-ink" style={{ backgroundImage: 'radial-gradient(110% 60% at 50% -5%, var(--lt-primary-soft), transparent 70%)' }}>
       <div className="flex w-full max-w-[420px] flex-1 flex-col px-6 pb-8 pt-[max(2.5rem,env(safe-area-inset-top))]">
+        <LanguagePicker>{(open, language) => <button type="button" onClick={open} className="flex h-9 items-center gap-1.5 self-end rounded-full border border-line bg-card px-3 text-sm font-semibold"><Languages size={16} />{language}</button>}</LanguagePicker>
         <header className="mt-8 flex flex-col items-center text-center">
           <span className="pop-in grid h-24 w-24 place-items-center rounded-full bg-card shadow-pop ring-4 ring-primary-soft">
             <img src={brand.markUrl || '/lexatrip-mark.jpg'} alt={brand.appName} onError={(e) => { if (!e.currentTarget.src.endsWith('/lexatrip-mark.jpg')) e.currentTarget.src = '/lexatrip-mark.jpg'; }} className="h-[86%] w-[86%] rounded-full object-cover" />

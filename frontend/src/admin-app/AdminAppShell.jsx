@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate, Link } from 'react-router';
-import { ArrowLeft, Bell, Menu, X, LogOut, ExternalLink, Monitor, KeyRound } from 'lucide-react';
+import { ArrowLeft, Bell, Menu, X, LogOut, ExternalLink, Monitor, KeyRound, Languages } from 'lucide-react';
 import { Logo } from '@/components/layout/Logo';
 import { SidebarNav, usePanelRinger } from '@/components/layout/PanelLayout';
 import { PushPrompt } from '@/components/panel/PushPrompt';
 import { usePanelUnread } from '@/components/panel/usePanelUnread';
 import { Avatar } from '@/components/ui';
 import { useAdminNav } from '@/pages/admin/adminNav';
+import { LanguagePicker } from '@/components/LanguagePicker';
 import { useAuth } from '@/context/AuthContext';
 import { switchAdminMode } from '@/lib/mode';
 import { cx } from '@/lib/format';
@@ -101,6 +102,7 @@ export function AdminAppShell() {
               {import.meta.env.VITE_APP_MODE !== 'admin' && ( /* an admin build (dist-admin) has no desktop panel */
                 <button onClick={() => switchAdminMode('web')} className="flex h-10 w-full items-center gap-3 rounded-lg px-3 text-white/75 hover:bg-white/10"><Monitor size={16} />Open the desktop panel</button>
               )}
+              <LanguagePicker>{(choose) => <button onClick={choose} className="flex h-10 w-full items-center gap-3 rounded-lg px-3 text-white/75 hover:bg-white/10"><Languages size={16} />Language</button>}</LanguagePicker>
               <a href="/" target="_blank" rel="noreferrer" className="flex h-10 items-center gap-3 rounded-lg px-3 text-white/75 hover:bg-white/10"><ExternalLink size={16} />View website</a>
               <button onClick={signOut} className="flex h-10 w-full items-center gap-3 rounded-lg px-3 font-semibold text-white hover:bg-white/10"><LogOut size={16} />Sign out</button>
             </div>

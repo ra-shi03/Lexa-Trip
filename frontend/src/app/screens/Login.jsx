@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
-import { ArrowLeft, ArrowRight, Check, CheckCircle2, Smartphone } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, CheckCircle2, Smartphone, Languages } from 'lucide-react';
+import { LanguagePicker } from '@/components/LanguagePicker';
 import { OtpInput } from '@/components/auth/OtpInput';
 import { Button } from '@/components/ui';
 import { api } from '@/lib/api';
@@ -115,6 +116,8 @@ export default function Login() {
         {view === 'otp' && !done && (
           <button type="button" onClick={() => { setView('form'); setError(''); }} className="-ml-2 grid h-10 w-10 place-items-center rounded-full text-muted transition hover:bg-surface hover:text-ink" aria-label="Back"><ArrowLeft size={20} /></button>
         )}
+
+        <LanguagePicker>{(open, language) => <button type="button" onClick={open} className="flex h-9 items-center gap-1.5 self-end rounded-full border border-line bg-card px-3 text-sm font-semibold"><Languages size={16} />{language}</button>}</LanguagePicker>
 
         {/* brand: logo only */}
         <header className={cx('flex flex-col items-center text-center', view === 'otp' ? 'mt-2' : 'mt-8')}>

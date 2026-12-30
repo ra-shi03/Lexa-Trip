@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { Bell, Copy, ArrowRight, MapPin, LocateFixed, Search, SlidersHorizontal } from 'lucide-react';
+import { Languages, Bell, Copy, ArrowRight, MapPin, LocateFixed, Search, SlidersHorizontal } from 'lucide-react';
+import { LanguagePicker } from '@/components/LanguagePicker';
 import { HeroSlider } from '@/components/home/HeroSlider';
 import { PropertyCard, DynIcon, DealRibbon } from '@/components/stay/StayComponents';
 import { Img, Skeleton, Reveal, Avatar } from '@/components/ui';
@@ -128,6 +129,7 @@ export default function AppHome() {
                 </button>
               </div>
             </div>
+            <LanguagePicker>{(open) => <button type="button" onClick={open} aria-label="Language" className="grid h-10 w-10 flex-none place-items-center rounded-full border border-white/20 bg-white/15 backdrop-blur-md transition hover:bg-white/25 active:scale-90"><Languages size={18} /></button>}</LanguagePicker>
             <Link
               to={user ? '/account/notifications' : '/login'}
               aria-label="Notifications"

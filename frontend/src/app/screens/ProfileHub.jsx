@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { Briefcase, Heart, Users, Bell, Percent, LifeBuoy, HelpCircle, FileText, ShieldCheck, LogOut, User, Trash2, AlertTriangle, ChevronRight } from 'lucide-react';
+import { Briefcase, Heart, Users, Bell, Percent, LifeBuoy, HelpCircle, FileText, Languages, ShieldCheck, LogOut, User, Trash2, AlertTriangle, ChevronRight } from 'lucide-react';
 import { Avatar, Button, ConfirmDialog } from '@/components/ui';
+import { LanguagePicker } from '@/components/LanguagePicker';
 import SignOutPopup from '@/components/auth/SignOutPopup';
 import { useApi } from '@/hooks/useApi';
 import { api } from '@/lib/api';
@@ -53,6 +54,15 @@ export default function ProfileHub() {
         {feature('savedTravellers') && <Row to="/account/travellers" icon={Users} label="Saved travellers" />}
         <Row to="/account/notifications" icon={Bell} label="Notifications" />
         {feature('coupons') && <Row to="/offers" icon={Percent} label="Offers & coupons" />}
+        <LanguagePicker>
+          {(open, language) => (
+            <button type="button" onClick={open} className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left active:bg-surface">
+              <span className="grid h-9 w-9 place-items-center rounded-xl bg-primary-soft text-primary"><Languages size={18} /></span>
+              <span className="flex-1"><span className="block text-[15px] font-semibold">Language</span><span className="block text-xs text-muted">{language}</span></span>
+              <ChevronRight size={17} className="text-muted" />
+            </button>
+          )}
+        </LanguagePicker>
       </div>
       <p className="px-4 pb-1 pt-5 text-xs font-bold uppercase tracking-wide text-muted">Help</p>
       <div className="divide-y divide-line border-y border-line bg-card">

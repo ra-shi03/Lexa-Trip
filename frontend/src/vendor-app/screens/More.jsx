@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { Wallet, BadgePercent, BarChart3, Building2, CalendarDays, Store, Bell, KeyRound, Phone, Mail, MessageCircle, FileText, Monitor, LogOut, ChevronRight } from 'lucide-react';
+import { Wallet, BadgePercent, BarChart3, Building2, CalendarDays, Store, Bell, KeyRound, Phone, Mail, MessageCircle, FileText, Languages, Monitor, LogOut, ChevronRight } from 'lucide-react';
 import { Avatar, Badge, Button } from '@/components/ui';
 import { Popup } from '@/components/ui/Popup';
 import { STAGE_LABEL } from '@/components/panel/VendorOnboarding';
+import { LanguagePicker } from '@/components/LanguagePicker';
 import { DeleteVendorAccount } from '@/components/panel/DeleteVendorAccount';
 import { API_BASE } from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
@@ -73,6 +74,7 @@ export default function More() {
         <Row to="/vendor/profile" icon={Store} label="Business profile" hint="Business, bank and documents" />
         <Row to="/vendor/notifications" icon={Bell} label="Notifications" hint="Alerts on this device" />
         <Row to="/vendor/profile?tab=security" icon={KeyRound} label="Change password" />
+        <LanguagePicker>{(open, language) => <Row onClick={open} icon={Languages} label="Language" hint={language} />}</LanguagePicker>
       </Group>
 
       {(brand.supportPhone || brand.supportEmail || wa || partnerTerms?.available) && (

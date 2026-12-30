@@ -92,7 +92,7 @@ export const ENV_GROUPS = [
   { title: 'Google sign-in', note: 'Google Cloud Console → APIs & Services → Credentials → OAuth client ID (Web application). Add your website address under Authorised JavaScript origins. Show or hide the button on Admin → Login page.', fields: [
     text('GOOGLE_CLIENT_ID', 'OAuth client ID', { check: match(/^[\w-]+(-[\w]+)*\.apps\.googleusercontent\.com$/, 'Paste the client ID, it ends with .apps.googleusercontent.com') }),
   ] },
-  { title: 'Google Maps', note: 'Used for city and PIN code suggestions and “Use current location”. In Google Cloud Console turn on billing, the Places API (New) and the Geocoding API. The key is used by the server only, so restrict it by the server IP, not by website.', fields: [
+  { title: 'Google Maps', note: 'Used for city and PIN code suggestions, “Use current location” and the apps’ language switch (also enable the Cloud Translation API). In Google Cloud Console turn on billing, the Places API (New) and the Geocoding API. The key is used by the server only, so restrict it by the server IP, not by website.', fields: [
     secret('GOOGLE_MAPS_API_KEY', 'Google Maps API key', { check: match(/^[A-Za-z0-9_-]{30,80}$/, 'Paste the key as shown in Google Cloud Console') }),
   ] },
   { title: 'Telegram publishing', fields: [

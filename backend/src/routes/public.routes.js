@@ -2,7 +2,8 @@ import * as stopReminders from '../controllers/public/reminders.controller.js';
 import { signedDocument } from '../controllers/shared/documents.controller.js';
 import { requireFeature } from '../middlewares/features.js';
 import { Router } from 'express';
-import { aiLimiter, liveLimiter, guestSupportLimiter } from '../middlewares/security.js';
+import * as translation from '../controllers/public/translate.controller.js';
+import { aiLimiter, liveLimiter, guestSupportLimiter, translateLimiter } from '../middlewares/security.js';
 import * as support from '../controllers/public/support.controller.js';
 import { liveStream } from '../services/live.service.js';
 import * as pub from '../controllers/public/public.controller.js';
@@ -21,6 +22,7 @@ r.get('/brand/icon/:size.png', async (req, res) => {
   res.type('image/png').set('Cache-Control', 'public, max-age=3600').send(await brandIcon(size));
 });
 r.get('/settings', pub.settings);
+r.post('/translate', translateLimiter, validate(translation.schemas.translate), translation.translate); // the apps' language switch
 r.get('/partner-terms', pub.partnerTerms);
 r.get('/reminders/stop', stopReminders.page); // links in reminder emails; only the button changes anything
 r.post('/reminders/stop', stopReminders.stop);

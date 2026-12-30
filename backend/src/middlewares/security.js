@@ -50,6 +50,8 @@ export const messageTestLimiter = make({ windowMs: 10 * 60_000, limit: () => rl.
 /** A signed-in account asking for a test push on its own devices */
 export const pushTestLimiter = make({ windowMs: 10 * 60_000, limit: () => rl.pushTestMax, message: json('Too many test notifications. Try again in a few minutes.') });
 export const webhookLimiter = make({ windowMs: win, limit: () => rl.webhookMax, message: json('Too many calls.') });
+/** Paid Google API */
+export const translateLimiter = make({ windowMs: win, limit: () => rl.translateMax, message: json('Too many translations. Please wait a moment.') });
 export const aiLimiter = make({ windowMs: win, limit: () => rl.aiMax, message: json('Lexa AI is getting a lot of questions — please wait a moment.') });
 
 const ID_PARAMS = ['id', 'roomId', 'ruleId', 'bookingId', 'propertyId', 'docId', 'cityId', 'dealId'];

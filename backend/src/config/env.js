@@ -27,6 +27,8 @@ function build(source) {
   clusterWorkers: Number(source.CLUSTER_WORKERS || 0), // 0 = single process, -1 = one per CPU
   /** Google Places + Geocoding, called only from the server (services/places.service.js) */
   googleMapsKey: source.GOOGLE_MAPS_API_KEY || '',
+  /** New characters the server sends to Google Translation per day (services/translate.service.js) */
+  translateDailyChars: num('TRANSLATE_DAILY_CHARS', 200_000),
   /** Google sign-in (Env management): the OAuth web client id. Public by nature; guests' tokens are checked against it. */
   googleClientId: source.GOOGLE_CLIENT_ID || '',
   /** Rate limiting — every number is tunable from .env (see .env.example) */
@@ -42,6 +44,7 @@ function build(source) {
     otpWindowMin: num('RATE_LIMIT_OTP_WINDOW_MIN', 15),
     uploadMax: num('RATE_LIMIT_UPLOAD_MAX', 60), // uploads per 10 min
     webhookMax: num('RATE_LIMIT_WEBHOOK_MAX', 600), // provider callbacks per window per IP: several per message sent
+    translateMax: num('RATE_LIMIT_TRANSLATE_MAX', 30), // translation batches per window (paid Google API)
     aiMax: num('RATE_LIMIT_AI_MAX', 20), // AI calls per window
     placesMax: num('RATE_LIMIT_PLACES_MAX', 90), // address / city / pincode lookups per window (paid Google API)
     refreshMax: num('RATE_LIMIT_REFRESH_MAX', 60), // token refreshes per 15 min per IP
