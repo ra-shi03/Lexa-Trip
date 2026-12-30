@@ -6,7 +6,7 @@ import { ApiError } from '../utils/ApiError.js';
 /**
  * Admin → Developer → Env management. Only the keys listed here can be changed from the panel; they are stored
  * encrypted and win over .env. Everything the server needs before it can read the database (MONGO_URI, JWT_SECRET,
- * PORT …), the backend address (PUBLIC_API_URL), CORS origins and the map key stay in .env only.
+ * PORT …), the backend address (PUBLIC_API_URL) and CORS origins stay in .env only.
  */
 
 // ── checks: return the value to store, or throw a message for that field ──
@@ -91,6 +91,9 @@ export const ENV_GROUPS = [
   ] },
   { title: 'Google sign-in', note: 'Google Cloud Console → APIs & Services → Credentials → OAuth client ID (Web application). Add your website address under Authorised JavaScript origins. Show or hide the button on Admin → Login page.', fields: [
     text('GOOGLE_CLIENT_ID', 'OAuth client ID', { check: match(/^[\w-]+(-[\w]+)*\.apps\.googleusercontent\.com$/, 'Paste the client ID, it ends with .apps.googleusercontent.com') }),
+  ] },
+  { title: 'Google Maps', note: 'Used for city and PIN code suggestions and “Use current location”. In Google Cloud Console turn on billing, the Places API (New) and the Geocoding API. The key is used by the server only, so restrict it by the server IP, not by website.', fields: [
+    secret('GOOGLE_MAPS_API_KEY', 'Google Maps API key', { check: match(/^[A-Za-z0-9_-]{30,80}$/, 'Paste the key as shown in Google Cloud Console') }),
   ] },
   { title: 'Telegram publishing', fields: [
     secret('TELEGRAM_BOT_TOKEN', 'Bot token', { check: match(/^\d{6,12}:[\w-]{30,}$/, 'Paste the token exactly as @BotFather gave it'), hint: 'Create the bot with @BotFather. Channels are chosen under SEO CMS → Telegram publishing' }),

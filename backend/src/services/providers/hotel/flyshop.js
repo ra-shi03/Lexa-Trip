@@ -113,7 +113,11 @@ export async function call(url, body, { timeout = 45000 } = {}) {
   }
   return json;
 }
-const hotelCall = (method, body, opts) => call(`${env.flyshop.hotelUrl}/${method}`, { AuthHeader: auth(opts?.requestId), ...body }, opts);
+const hotelCall = (method, body, opts) => {
+  const header = auth(opts?.requestId);
+  console.log('[flyshop] hotel', method, 'RequestId:', header.RequestId);
+  return call(`${env.flyshop.hotelUrl}/${method}`, { AuthHeader: header, ...body }, opts);
+};
 
 const usDate = (d) => { const [y, m, day] = toDay(d).toISOString().slice(0, 10).split('-'); return `${m}/${day}/${y}`; };
 const num = (v) => Number(String(v ?? '').replace(/,/g, '')) || 0;

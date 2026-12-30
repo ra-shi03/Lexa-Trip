@@ -90,7 +90,7 @@ export function EnvSettings() {
         <ul className="list-disc space-y-1 pl-4 text-sm text-muted">
           <li>Values saved here are stored encrypted. Saved keys and passwords are never shown again.</li>
           <li>Leave a box as it is to keep it. <b>Reset</b> removes your value and uses the .env file again.</li>
-          <li>Only on the server (.env): backend address, map key, database, login secret, port and allowed websites.</li>
+          <li>Only on the server (.env): backend address, database, login secret, port and allowed websites.</li>
           <li>A wrong value can stop payments, messages or logins. Change one thing at a time and test it.</li>
         </ul>
       </div>

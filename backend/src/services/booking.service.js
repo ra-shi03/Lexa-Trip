@@ -134,7 +134,7 @@ async function supplierStay(booking) {
 }
 
 /** The hotel supplier's trace id of a booking: its cancellation carries the same one as its search and ticket */
-async function supplierRequestId(booking) {
+export async function supplierRequestId(booking) {
   const found = await Booking.findById(booking._id).select('+supplierTrail').lean();
   return found?.supplierTrail?.requestId;
 }

@@ -107,6 +107,13 @@ export function BookingsPanel({ apiBase, admin, showRevenue }) {
   );
 }
 
+/** The id FlyShop traces a hotel booking by (master admin only; nothing is shown for other hotels) */
+function SupplierRequestId({ url }) {
+  const { data } = useApi(() => api.get(url), [url]);
+  if (!data?.supplierRequestId) return null;
+  return <p className="break-all">Request ID: <b className="select-all">{data.supplierRequestId}</b></p>;
+}
+
 function BookingDrawer({ booking: b, onClose, apiBase, admin, onChanged, showRevenue }) {
   const toast = useToast();
   const [confirm, setConfirm] = useState(null);
@@ -137,6 +144,7 @@ function BookingDrawer({ booking: b, onClose, apiBase, admin, onChanged, showRev
         ) : (
           <div className="rounded-brand bg-surface p-4"><p className="font-bold">{routeLabel(b.trip)}</p><p className="text-muted">{b.trip?.operator || `${b.trip?.airline} ${b.trip?.flightNo}`}</p><p className="mt-2">{dateTime(b.trip?.departure)} · PNR {b.pnr || '—'}</p>{b.trip?.return && <p>Return: {b.trip.return.airline} {b.trip.return.flightNo} · {dateTime(b.trip.return.departure)}</p>}{b.passengers?.map((p, i) => <p key={i} className="text-xs text-muted">{p.fullName} {p.seatNo ? `· seat ${p.seatNo}` : ''}</p>)}</div>
         )}
+        {admin && showRevenue && b.type === 'hotel' && <SupplierRequestId url={`${apiBase}/bookings/${b._id}`} />}
         {b.paymentMethod === 'at_property' && !['cancelled', 'failed', 'expired'].includes(b.status) && (
           <div className={b.paymentStatus === 'paid' ? 'rounded-brand border border-success/30 bg-success/10 p-3.5 text-success' : 'rounded-brand border border-warning/30 bg-warning/10 p-3.5'}>
             <div className="flex items-start justify-between gap-3">

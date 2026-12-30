@@ -9,7 +9,7 @@ import { Inventory, PricingRule } from '../../models/Inventory.js';
 import { SyncLog } from '../../models/Misc.js';
 import { inventoryGrid, bulkUpdate, cloneInventory, updateRatePlanFromInventory, exportInventoryWorkbook } from '../../services/inventory.service.js';
 import { channelManager } from '../../services/channelManager/index.js';
-import { cancelBooking } from '../../services/booking.service.js';
+import { cancelBooking, supplierRequestId } from '../../services/booking.service.js';
 import { emitBookingEvent } from '../../services/messaging/booking.events.js';
 import { snapshotFinancials } from '../../services/documents/snapshot.js';
 import { notify } from '../../services/notification/notification.service.js';
@@ -507,6 +507,8 @@ export function propertyManager(mode) {
     async booking(req, res) {
       const b = await Booking.findOne({ _id: req.params.bookingId, ...scope(req) }).populate('user', 'name phone email').populate('property', 'name address contact').populate('roomType', 'name').lean();
       if (!b) throw ApiError.notFound();
+      // only the id: the rest of the supplier trail holds supplier amounts
+      if (!isVendor && req.admin.role === 'master' && b.type === 'hotel') b.supplierRequestId = await supplierRequestId(b);
       ok(res, b);
     },
     /** action: approve | reject | check_in | mark_paid | check_out | no_show | cancel */
