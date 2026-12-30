@@ -7,7 +7,7 @@ import { getSettings } from './settings.service.js';
  * Indian numbers need a DLT-approved template.
  */
 
-const TIMEOUT_MS = 10_000;
+const TIMEOUT_MS = 15_000; // longer than the relay's own 12 s
 
 /** Guests type a 10-digit Indian number; a longer one already carries its country code */
 const international = (phone) => {
@@ -32,14 +32,14 @@ const PROVIDERS = {
       return apiKey && senderId && templateId && message.match(BLANK);
     },
     async send(phone, code) {
-      const { apiKey, senderId, templateId, peId, message } = env.smsindiahub;
+      const { url, apiKey, senderId, templateId, peId, message } = env.smsindiahub;
       const { brand } = await getSettings();
       const query = new URLSearchParams({
         APIKey: apiKey, senderid: senderId, channel: 'Trans', DCS: '0', flashsms: '0',
         number: international(phone), text: fillTemplate(message, code, brand.appName), DLTTemplateId: templateId,
         ...(peId && { PEId: peId }),
       });
-      const res = await fetch(`https://cloud.smsindiahub.in/api/mt/SendSMS?${query}`, { signal: AbortSignal.timeout(TIMEOUT_MS) });
+      const res = await fetch(new URL(`/api/mt/SendSMS?${query}`, url), { signal: AbortSignal.timeout(TIMEOUT_MS) });
       const body = await res.json().catch(() => ({}));
       // refusals come back as 200 with an error code; '000' is the only success
       if (!res.ok || body.ErrorCode !== '000') throw new Error(body.ErrorMessage ? `${body.ErrorCode} ${body.ErrorMessage}` : `HTTP ${res.status}`);

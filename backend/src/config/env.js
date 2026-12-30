@@ -71,6 +71,8 @@ function build(source) {
   otpProvider: source.USE_DEFAULT_OTP === 'true' || (source.USE_DEFAULT_OTP !== 'false' && !source.SMS_INDIA_HUB_API_KEY)
     ? 'console' : 'smsindiahub',
   smsindiahub: {
+    // a relay (Cloudflare Worker) for servers that cannot reach SMS India Hub themselves
+    url: source.SMS_INDIA_HUB_URL?.trim() || 'https://cloud.smsindiahub.in',
     apiKey: source.SMS_INDIA_HUB_API_KEY || '',
     senderId: source.SMS_INDIA_HUB_SENDER_ID || '',
     templateId: source.SMS_INDIA_HUB_DLT_TEMPLATE_ID || '',
