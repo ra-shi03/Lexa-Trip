@@ -20,7 +20,8 @@ const file = path.join(dir, `flyshop-hotel-check-${new Date().toISOString().repl
 const out = fs.createWriteStream(file);
 const log = (s = '') => { out.write(`${s}\n`); console.log(s); };
 const mask = (o) => JSON.parse(JSON.stringify(o, (k, v) => (/^password$/i.test(k) ? '********' : v)));
-const clip = (s, n = 4000) => (s.length > n ? `${s.slice(0, n)}\n… [${s.length - n} more characters cut]` : s);
+// FlyShop compares the keys across these replies, so they are kept whole
+const clip = (s, n = 500_000) => (s.length > n ? `${s.slice(0, n)}\n… [${s.length - n} more characters cut]` : s);
 const results = [];
 
 async function step(name, url, body, timeout = 60000) {
@@ -107,6 +108,10 @@ const offer = details && parseOffers(details, 1)[0];
 if (offer) {
   const key = { s: hotels.SearchKey, h: details.HotelKey || first.HotelKey, r: offer.rateplanId, c: offer.recommendationId };
   const body = { AuthHeader: auth().AuthHeader, ...tempBooking(key, { reference: 'LEXA-API-CHECK', rooms: 1, adults: 2, guest: { title: 'Mr', name: 'Test Guest', phone: '9999999999', email: 'test@example.com' }, otherGuests: [{ title: 'Mrs', name: 'Test Guestb' }], agency: { address: company?.address, pincode: company?.pincode } }) };
+  log(`\nHotelKey used in step 5 is the one returned by ${details.HotelKey ? 'HotelDetails (step 4)' : 'HotelSearch (step 3): HotelDetails returned none'}`);
+  log(`HotelKey from HotelSearch:  ${first.HotelKey}`);
+  log(`HotelKey from HotelDetails: ${details.HotelKey || '(none)'}`);
+  log(`HotelKey sent to TempBooking: ${body.HotelKey}`);
   log(`\nRoom chosen for the hold: ${offer.roomName} / ${offer.planName}, total Rs ${offer.total} (booked by ${offer.recommendationId ? 'RecommendationID' : 'RateplanId'})`);
   await step('5. Hold a room (HotelTempBooking)', `${f.hotelUrl}/HotelTempBooking`, body, 60000);
 } else { log('\nStep 5 skipped: no sellable room found.'); results.push(['5. Hold a room (HotelTempBooking)', 'SKIPPED  step 4 gave no room']); }
