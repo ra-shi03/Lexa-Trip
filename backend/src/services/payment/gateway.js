@@ -309,6 +309,7 @@ export const REAL_GATEWAYS = ['razorpay', 'phonepe', 'easebuzz'];
  * The sandbox is used only when no real gateway has any keys at all (never because the admin switched them off).
  */
 export function availableFrom(settings) {
+  if (env.payment.sandbox) return [mock];
   const on = settings?.integrations?.payment?.gateways || {};
   const live = REAL_GATEWAYS.filter((n) => on[n] === true && GATEWAYS[n].configured());
   if (live.length) return live.map((n) => GATEWAYS[n]);

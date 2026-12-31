@@ -3,6 +3,7 @@ import 'dotenv/config';
 const list = (v, d = '') => (v || d).split(',').map((s) => s.trim()).filter(Boolean);
 
 const jwtSecret = process.env.JWT_SECRET || 'dev-only-secret-change-me';
+const localSandbox = process.env.NODE_ENV !== 'production' && process.env.PAYMENT_SANDBOX === 'true';
 if (process.env.NODE_ENV === 'production' && (jwtSecret.length < 32 || jwtSecret.startsWith('dev-only') || jwtSecret.startsWith('change-me'))) {
   throw new Error('JWT_SECRET must be a random string of at least 32 characters in production');
 }
@@ -115,7 +116,9 @@ function build(source) {
   },
 
   payment: {
-    provider: (source.PAYMENT_PROVIDER && source.PAYMENT_PROVIDER !== 'mock')
+    /** Fake payments on a developer's computer, whatever keys the panel holds. .env only; never in production */
+    sandbox: localSandbox,
+    provider: localSandbox ? 'mock' : (source.PAYMENT_PROVIDER && source.PAYMENT_PROVIDER !== 'mock')
       ? source.PAYMENT_PROVIDER
       : (source.RAZORPAY_KEY_ID && source.RAZORPAY_KEY_SECRET)
         ? 'razorpay'

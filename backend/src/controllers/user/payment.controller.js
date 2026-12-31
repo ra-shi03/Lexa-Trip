@@ -17,6 +17,9 @@ export async function createOrder(req, res) {
 
   if (booking.type === 'hotel' && (await getSettings()).features.onlinePayment === false) throw ApiError.forbidden('Online payment is not available for stays right now');
 
+  // a fake payment must never lead to a real bus or air ticket
+  if (env.payment.sandbox && booking.type !== 'hotel') throw ApiError.forbidden('Test payments (PAYMENT_SANDBOX) are for hotel bookings only');
+
   booking = await enforceSingleOfferOnPending(booking);
 
   // The guest picks among the gateways the admin switched on; with one on, that one is used
