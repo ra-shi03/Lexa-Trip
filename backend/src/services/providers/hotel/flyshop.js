@@ -1,3 +1,4 @@
+import fs from 'node:fs/promises';
 import { env } from '../../../config/env.js';
 import { ApiError } from '../../../utils/ApiError.js';
 import { encodeId, decodeId } from '../seeded.js';
@@ -90,13 +91,20 @@ export async function ensureFunds(login, tradeUrl, needed, requestId) {
   }
 }
 
-export async function call(url, body, { timeout = 45000 } = {}) {
+/**
+ * Hotel request body with "/" written as "\/", the way FlyShop writes it in its answers. Both are the same value in
+ * JSON; FlyShop asked for the exact text (2026-12-31). It did not cure their -703 on HotelTempBooking.
+ * "/" only occurs inside strings in JSON.stringify's output, so replacing it everywhere is safe.
+ */
+export const hotelJson = (body, space) => JSON.stringify(body, null, space).replace(/\//g, '\\/');
+
+export async function call(url, body, { timeout = 45000, serialize = JSON.stringify } = {}) {
   const login = body.Auth_Header || body.AuthHeader;
   if (!login?.UserId || !login?.Password) throw new SupplierError('the FlyShop user id and password are not set', true);
   const method = url.split('/').pop();
   let json;
   try {
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeout) });
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: serialize(body), signal: AbortSignal.timeout(timeout) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     json = await res.json();
   } catch (e) {
@@ -109,14 +117,41 @@ export async function call(url, body, { timeout = 45000 } = {}) {
   if (!(code === '0000' || (String(status) === '11' && !code))) {
     const why = head.ErrorInnerException || head.Error_InnerException || head.ErrorDesc || head.Error_Desc || 'refused';
     console.error('[flyshop]', method, code, why);
-    throw new SupplierError(String(why).slice(0, 200), true);
+    throw Object.assign(new SupplierError(String(why).slice(0, 200), true), { response: json });
   }
   return json;
 }
-const hotelCall = (method, body, opts) => {
-  const header = auth(opts?.requestId);
-  console.log('[flyshop] hotel', method, 'RequestId:', header.RequestId);
-  return call(`${env.flyshop.hotelUrl}/${method}`, { AuthHeader: header, ...body }, opts);
+
+const SHOWN = 4000; // a search answer is far too long for a terminal; the file has all of it
+/**
+ * Request and response of a hotel call, printed in the terminal and kept as files, to show FlyShop: only on its test
+ * server and only when FLYSHOP_LOG_DIR is set. The password is masked. ".txt", so nodemon does not restart on them.
+ */
+async function trace(method, body, answer) {
+  const dir = env.flyshop.logDir;
+  if (!dir || !env.flyshop.hotelUrl.includes('uat.')) return;
+  const id = body.AuthHeader.RequestId;
+  const request = hotelJson({ ...body, AuthHeader: { ...body.AuthHeader, Password: '********' } }, 2);
+  const response = hotelJson(answer, 2);
+  const shown = response.length > SHOWN ? `${response.slice(0, SHOWN)}\n… [${response.length - SHOWN} more characters in the file]` : response;
+  console.log(`\n===== FlyShop hotel ${method} | RequestId ${id} | ${new Date().toISOString()} =====\nPOST ${env.flyshop.hotelUrl}/${method}\nRequest:\n${request}\nResponse:\n${shown}\n===== end ${method} =====\n`);
+  const name = `${dir}/${new Date().toISOString().replace(/[:.]/g, '-')}-${id}-${method}`;
+  await fs.mkdir(dir, { recursive: true })
+    .then(() => Promise.all([fs.writeFile(`${name}-request.txt`, request), fs.writeFile(`${name}-response.txt`, response)]))
+    .catch((e) => console.error('[flyshop] log', e.message));
+}
+
+const hotelCall = async (method, body, opts) => {
+  const sent = { AuthHeader: auth(opts?.requestId), ...body };
+  console.log('[flyshop] hotel', method, 'RequestId:', sent.AuthHeader.RequestId);
+  try {
+    const res = await call(`${env.flyshop.hotelUrl}/${method}`, sent, { ...opts, serialize: hotelJson });
+    await trace(method, sent, res);
+    return res;
+  } catch (e) {
+    await trace(method, sent, e.response || { error: e.detail || e.message });
+    throw e;
+  }
 };
 
 const usDate = (d) => { const [y, m, day] = toDay(d).toISOString().slice(0, 10).split('-'); return `${m}/${day}/${y}`; };

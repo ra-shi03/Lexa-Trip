@@ -181,7 +181,7 @@ function build(source) {
     busUrl: (source.FLYSHOP_BUS_URL || 'http://uat.flyshop.in/BusHost/BusAPIService.svc/JSONService').replace(/\/+$/, ''),
     tradeUrl: (source.FLYSHOP_TRADE_URL || 'http://uat.flyshop.in/TradeHost/TradeAPIService.svc/JSONService').replace(/\/+$/, ''),
     maxHotels: Number(source.FLYSHOP_MAX_HOTELS) || 20, // per destination
-    logDir: source.FLYSHOP_LOG_DIR || '', // test server only: keeps flight request/response files for FlyShop
+    logDir: source.FLYSHOP_LOG_DIR || '', // test server only: keeps flight + hotel request/response files for FlyShop
     // flights may have their own login (FlyShop issues live flight access separately); used only when both are set
     flightUserId: source.FLYSHOP_FLIGHT_USER_ID || '',
     flightPassword: source.FLYSHOP_FLIGHT_PASSWORD || '',

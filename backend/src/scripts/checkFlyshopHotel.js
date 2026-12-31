@@ -11,7 +11,7 @@ import mongoose from 'mongoose';
 import { env } from '../config/env.js';
 import { loadEnvSettings } from '../services/envSettings.service.js';
 import { getSettings } from '../services/settings.service.js';
-import { newRequestId, parseOffers, tempBooking } from '../services/providers/hotel/flyshop.js';
+import { hotelJson, newRequestId, parseOffers, tempBooking } from '../services/providers/hotel/flyshop.js';
 
 const [city = 'Goa', ahead = '30', nights = '1'] = process.argv.slice(2);
 const dir = path.resolve('logs');
@@ -28,12 +28,14 @@ async function step(name, url, body, timeout = 60000) {
   log(`\n===== ${name} =====`);
   log(`Time (UTC): ${new Date().toISOString()}`);
   log(`POST ${url}`);
-  log(`Request body:\n${JSON.stringify(mask(body), null, 2)}`);
+  // the hotel service is sent its own spelling of "/", and the log shows exactly that
+  const hotel = url.startsWith(env.flyshop.hotelUrl);
+  log(`Request body:\n${hotel ? hotelJson(mask(body), 2) : JSON.stringify(mask(body), null, 2)}`);
   const t0 = Date.now();
   let verdict;
   let json = null;
   try {
-    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(timeout) });
+    const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: hotel ? hotelJson(body) : JSON.stringify(body), signal: AbortSignal.timeout(timeout) });
     const raw = await res.text();
     log(`Answer: HTTP ${res.status} ${res.statusText} in ${Date.now() - t0} ms, ${raw.length} characters, content-type ${res.headers.get('content-type')}`);
     log(`Response body:\n${clip(raw)}`);
@@ -109,9 +111,9 @@ if (offer) {
   const key = { s: hotels.SearchKey, h: details.HotelKey || first.HotelKey, r: offer.rateplanId, c: offer.recommendationId };
   const body = { AuthHeader: auth().AuthHeader, ...tempBooking(key, { reference: 'LEXA-API-CHECK', rooms: 1, adults: 2, guest: { title: 'Mr', name: 'Test Guest', phone: '9999999999', email: 'test@example.com' }, otherGuests: [{ title: 'Mrs', name: 'Test Guestb' }], agency: { address: company?.address, pincode: company?.pincode } }) };
   log(`\nHotelKey used in step 5 is the one returned by ${details.HotelKey ? 'HotelDetails (step 4)' : 'HotelSearch (step 3): HotelDetails returned none'}`);
-  log(`HotelKey from HotelSearch:  ${first.HotelKey}`);
-  log(`HotelKey from HotelDetails: ${details.HotelKey || '(none)'}`);
-  log(`HotelKey sent to TempBooking: ${body.HotelKey}`);
+  log(`HotelKey from HotelSearch:  ${hotelJson(first.HotelKey)}`);
+  log(`HotelKey from HotelDetails: ${hotelJson(details.HotelKey || '(none)')}`);
+  log(`HotelKey sent to TempBooking: ${hotelJson(body.HotelKey)}`);
   log(`\nRoom chosen for the hold: ${offer.roomName} / ${offer.planName}, total Rs ${offer.total} (booked by ${offer.recommendationId ? 'RecommendationID' : 'RateplanId'})`);
   await step('5. Hold a room (HotelTempBooking)', `${f.hotelUrl}/HotelTempBooking`, body, 60000);
 } else { log('\nStep 5 skipped: no sellable room found.'); results.push(['5. Hold a room (HotelTempBooking)', 'SKIPPED  step 4 gave no room']); }
