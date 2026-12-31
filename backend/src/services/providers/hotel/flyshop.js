@@ -15,13 +15,15 @@ import { addDays, dayRange, round2, slugify, toDay } from '../../../utils/helper
 
 const CACHE_MS = 8 * 60000;
 export const HOLD_GAP_MS = 15000; // FlyShop wants at least 10-15 seconds between a search and its temp booking (2026-12-31)
-const PAGES = 15; // the first answer plus HotelSearchMore calls; a big city needs 11, and the first pages are tiny
+const PAGES = 25; // the first answer plus HotelSearchMore calls; a big city needs 11 or more, and the first pages are tiny
+const RATES_WAIT_MS = 35000; // hotel page and checkout: the browser waits 60 seconds for these
 const cache = new Map();
 
 /** One supplier call per question however many callers ask; failures are not remembered */
 function cached(key, fn, ms = CACHE_MS) {
   const hit = cache.get(key);
   if (hit && hit.until > Date.now()) return hit.value;
+  for (const [k, v] of cache) if (v.until <= Date.now()) cache.delete(k); // a live city search holds 1000+ hotels
   if (cache.size > 500) cache.clear();
   const value = fn().catch((e) => { cache.delete(key); throw e; });
   cache.set(key, { value, until: Date.now() + ms });
@@ -204,51 +206,108 @@ export function unsupported({ rooms, adults, children = 0, childAges = [] }) {
   return null;
 }
 
-const searchId = (city, stay) => {
+const plain = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+
+/** FlyShop's own entry for one hotel ("Name,City,State,India"), found by its name; null when it is spelled differently there */
+async function hotelDestination({ code, name, city }, requestId) {
+  return cached(`dest|hotel|${code}|${plain(name)}`, async () => {
+    const { DestinationList: list } = await hotelCall('HotelSearchbyName', { SearchInput: name }, { requestId });
+    const places = [city.name, OTHER_NAMES[city.name.trim().toLowerCase()], city.stateName].filter(Boolean).map(plain);
+    return (list || []).find((d) => {
+      const [first, ...rest] = String(d.Label).split(',');
+      return d.Key === 'Hotel' && plain(first) === plain(name) && places.some((x) => plain(rest.join(' ')).includes(x));
+    }) || null;
+  }, 24 * 3600000);
+}
+
+/**
+ * One new supplier search with its own RequestId, for a city or (much faster) for one hotel. FlyShop lists hotels in
+ * batches, and a big city takes up to a minute on the live server, so this returns with the first batch and `hotels` keeps filling:
+ *   find(code, until) → true when listed, false when the search ended without it, undefined when time ran out
+ *   finished          → resolves when the last batch is in
+ *   take()            → claims the search for one booking (false when it already has one) and asks for no more batches
+ */
+export async function runSearch(place, { checkIn, checkOut, rooms, adults, childAges = [] }) {
+  const requestId = newRequestId();
+  const dest = await (place.code ? hotelDestination(place, requestId) : destination(place, requestId));
+  const hotels = new Map();
+  const s = { searchKey: '', hotels, requestId, at: Date.now(), complete: !dest, taken: false, finished: Promise.resolve(), find: async (code) => hotels.has(code), take: () => { const free = !s.taken; s.taken = true; return free; } };
+  if (!dest) return s;
+  let res = await hotelCall('HotelSearch', {
+    Origin: dest.Label, Key: dest.Key, CheckInDate: usDate(checkIn), CheckOutDate: usDate(checkOut),
+    HotelRoomDetail: occupancy(rooms, adults, childAges), RoomCount: String(rooms), TravelType: dest.CountryCode === 'IN' ? 0 : 1,
+  }, { timeout: 60000, requestId });
+  const waiting = new Set();
+  const add = () => {
+    (res.HotelDetails || []).forEach((h) => { if (!hotels.has(String(h.HotelId))) hotels.set(String(h.HotelId), h); });
+    if (!s.taken) s.at = Date.now();
+    waiting.forEach((check) => check());
+  };
+  s.searchKey = res.SearchKey;
+  add();
+  s.find = (code, until) => new Promise((resolve) => {
+    let timer;
+    const end = (answer) => { waiting.delete(check); clearTimeout(timer); resolve(answer); };
+    const check = () => { if (hotels.has(code)) end(true); else if (s.complete) end(false); };
+    waiting.add(check);
+    timer = setTimeout(end, Math.max(0, until - Date.now()), undefined);
+    check();
+  });
+  s.finished = (async () => {
+    for (let i = 1; i < PAGES && res.MoreHotels && !s.taken; i += 1) {
+      try {
+        res = await hotelCall('HotelSearchMore', { SearchID: res.SearchID, SearchKey: res.SearchKey }, { requestId });
+      } catch { break; }
+      add();
+    }
+    s.complete = true;
+    waiting.forEach((check) => check());
+  })();
+  return s;
+}
+
+const stayId = (stay) => {
   const day = (d) => toDay(d).toISOString().slice(0, 10);
-  return `search|${city.slug}|${day(stay.checkIn)}|${day(stay.checkOut)}|${stay.rooms}|${stay.adults}|${(stay.childAges || []).join('-')}`;
+  return `${day(stay.checkIn)}|${day(stay.checkOut)}|${stay.rooms}|${stay.adults}|${(stay.childAges || []).join('-')}`;
 };
-const search = (city, stay) => cached(searchId(city, stay), () => runSearch(city, stay));
+const searchId = (place, stay) => `search|${place.code ? `hotel-${place.code}` : place.slug}|${stayId(stay)}`;
+const search = (place, stay) => cached(searchId(place, stay), () => runSearch(place, stay));
+const openSearch = async (place, stay) => {
+  const hit = cache.get(searchId(place, stay));
+  return hit && hit.until > Date.now() ? hit.value.catch(() => null) : null;
+};
+
+/**
+ * A search that lists this hotel, or null when it is not on sale: the city search the guest came from when it already has it,
+ * then a search for the hotel alone (a few seconds), then the rest of the city search.
+ */
+async function searchWith(hotel, stay, waitMs) {
+  const until = Date.now() + waitMs;
+  const listed = await openSearch(hotel.city, stay);
+  if (listed?.hotels.has(hotel.code)) return listed;
+  if (hotel.name) {
+    const own = await search(hotel, stay).catch(() => null);
+    if (await own?.find(hotel.code, until)) return own;
+  }
+  const all = await search(hotel.city, stay);
+  const found = await all.find(hotel.code, until);
+  // ended early for another guest's booking: this hotel may still be on sale
+  if (found === undefined || (!found && all.taken)) throw new SupplierError('the hotel search is still running', false);
+  return found ? all : null;
+}
 
 /**
  * The search a booking continues: the one the guest has been looking at, taken out of the cache so that no other
  * booking gets its RequestId. A new one when it is too old or already used.
  */
-async function takeSearch(city, stay, wanted) {
-  const id = searchId(city, stay);
-  const hit = cache.get(id);
-  if (hit && hit.until > Date.now()) {
-    cache.delete(id);
-    const found = await hit.value.catch(() => null);
-    if (found?.hotels.has(wanted)) return found;
+async function takeSearch(hotel, stay) {
+  for (let i = 0; i < 3; i += 1) {
+    const s = await searchWith(hotel, stay, 40000);
+    if (!s) return null;
+    for (const place of [hotel, hotel.city]) if (await openSearch(place, stay) === s) cache.delete(searchId(place, stay));
+    if (s.take()) return s;
   }
-  return runSearch(city, stay, wanted);
-}
-
-/**
- * One new supplier search with its own RequestId, returned for the calls that follow it. With `wanted` (a hotel
- * code) it stops as soon as that hotel is listed.
- */
-export async function runSearch(city, { checkIn, checkOut, rooms, adults, childAges = [] }, wanted) {
-  const requestId = newRequestId();
-  const dest = await destination(city, requestId);
-  if (!dest) return { searchKey: '', hotels: new Map(), requestId };
-  let res = await hotelCall('HotelSearch', {
-    Origin: dest.Label, Key: dest.Key, CheckInDate: usDate(checkIn), CheckOutDate: usDate(checkOut),
-    HotelRoomDetail: occupancy(rooms, adults, childAges), RoomCount: String(rooms), TravelType: dest.CountryCode === 'IN' ? 0 : 1,
-  }, { timeout: 60000, requestId });
-  const hotels = new Map();
-  const add = (list) => (list || []).forEach((h) => { if (!hotels.has(String(h.HotelId))) hotels.set(String(h.HotelId), h); });
-  add(res.HotelDetails);
-  const searchKey = res.SearchKey;
-  // results arrive in batches: stopping early would show a saved hotel as unavailable
-  for (let i = 1; i < PAGES && res.MoreHotels && !hotels.has(wanted); i += 1) {
-    try {
-      res = await hotelCall('HotelSearchMore', { SearchID: res.SearchID, SearchKey: res.SearchKey }, { requestId });
-    } catch { break; }
-    add(res.HotelDetails);
-  }
-  return { searchKey, hotels, requestId, at: Date.now() };
+  return null;
 }
 
 // ── rooms and rates ──
@@ -416,7 +475,8 @@ export const flyshop = {
   /** Hotels of a city, from a sample one-night search a month ahead */
   async hotels({ city }) {
     const stay = STAY(daysFromToday(30));
-    const { searchKey, hotels, requestId } = await search(city, stay);
+    const { searchKey, hotels, requestId, finished } = await search(city, stay);
+    await finished;
     const list = [...hotels.values()].slice(0, env.flyshop.maxHotels);
     const out = await inBatches(list, 4, async (h) => {
       let d;
@@ -455,17 +515,23 @@ export const flyshop = {
     return out.filter(Boolean);
   },
 
-  /** Search page: the cheapest price per hotel from one search per city. [{ hotelCode, total }] for the whole stay */
-  async offers({ hotels, ...stay }) {
+  /** Search page: the cheapest price per hotel from one search per city. [{ hotelCode, total }] for the whole stay; `onFound` gets the ones listed so far */
+  async offers({ hotels, onFound, ...stay }) {
     if (unsupported(stay)) return [];
     const byCity = new Map();
     for (const h of hotels) if (h.city) byCity.set(h.city.slug, { city: h.city, codes: [...(byCity.get(h.city.slug)?.codes || []), h.code] });
     const found = await Promise.all([...byCity.values()].slice(0, 5).map(async ({ city, codes }) => {
-      const { hotels: results } = await search(city, stay);
-      return codes.flatMap((code) => {
-        const total = num(results.get(code)?.TotalAmount);
+      const s = await search(city, stay);
+      const listed = () => codes.flatMap((code) => {
+        const total = num(s.hotels.get(code)?.TotalAmount);
         return total ? [{ hotelCode: code, total }] : [];
       });
+      const tell = setInterval(() => onFound?.(listed()), 1000);
+      onFound?.(listed());
+      await s.finished.finally(() => clearInterval(tell));
+      // a booking stopped it early: the hotels it did not reach may well be on sale
+      if (s.taken && codes.some((code) => !s.hotels.has(code))) { onFound?.(listed()); throw new SupplierError('the city search was taken by a booking', true); }
+      return listed();
     }));
     return found.flat();
   },
@@ -476,9 +542,10 @@ export const flyshop = {
     const nights = dayRange(checkIn, checkOut).length;
     const out = [];
     for (const hotel of hotels) {
-      const { searchKey, hotels: results, requestId } = await search(hotel.city, { checkIn, checkOut, rooms, adults, childAges });
-      const found = results.get(hotel.code);
-      if (!found) continue;
+      const s = await searchWith(hotel, { checkIn, checkOut, rooms, adults, childAges }, RATES_WAIT_MS);
+      if (!s) continue;
+      const { searchKey, requestId } = s;
+      const found = s.hotels.get(hotel.code);
       const d = await details(searchKey, found.HotelKey, requestId);
       for (const o of parseOffers(d, rooms)) {
         const perNight = Math.ceil((o.total / (nights * rooms)) * 100) / 100;
@@ -489,7 +556,7 @@ export const flyshop = {
           nightly: Array(nights).fill(perNight),
           roomsLeft: Math.max(rooms, 9), // FlyShop only says whether the rate is available
           // what is being booked, not the supplier's keys: hold() asks for new ones. No amounts: guests can read this
-          rateKey: encodeId({ city: hotel.city, hotel: hotel.code, room: o.roomCode, plan: o.planCode }),
+          rateKey: encodeId({ city: hotel.city, hotel: hotel.code, name: hotel.name, room: o.roomCode, plan: o.planCode }),
         });
       }
     }
@@ -506,8 +573,10 @@ export const flyshop = {
     if (!wanted?.hotel) throw ApiError.badRequest('This rate is no longer available');
     if (!this.sandbox && !takesRealMoney()) throw new SupplierError('live hotel booking is off while payments are in test mode: save the live payment keys first', true);
     if (!agency?.address || !agency?.pincode) throw new SupplierError('add the company address and PIN code in Business setup', true);
-    const { searchKey, hotels, requestId, at } = await takeSearch(wanted.city, { checkIn, checkOut, rooms, adults: guests?.adults, childAges: guests?.childAges || [] }, wanted.hotel);
-    const found = hotels.get(wanted.hotel);
+    const s = await takeSearch({ code: wanted.hotel, name: wanted.name, city: wanted.city }, { checkIn, checkOut, rooms, adults: guests?.adults, childAges: guests?.childAges || [] });
+    if (!s) throw new SupplierError('the hotel is no longer offered on a new search', true);
+    const { searchKey, requestId, at } = s;
+    const found = s.hotels.get(wanted.hotel);
     const d = found && await details(searchKey, found.HotelKey, requestId);
     const offer = d && parseOffers(d, rooms).find((o) => o.roomCode === wanted.room && o.planCode === wanted.plan);
     if (!offer) throw new SupplierError('the room is no longer offered on a new search', true);

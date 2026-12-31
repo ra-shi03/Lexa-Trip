@@ -104,7 +104,7 @@ export default function Checkout() {
   useEffect(() => {
     let active = true;
     setQuoting(true);
-    api.post('/public/quote', { ...input, couponCode: applied || undefined, applyDeal })
+    api.post('/public/quote', { ...input, couponCode: applied || undefined, applyDeal }, { timeout: 60000 }) // live hotel prices can take a while
       .then(({ data }) => {
         if (!active) return;
         setQuote(data);

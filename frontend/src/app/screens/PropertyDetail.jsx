@@ -62,7 +62,7 @@ export default function PropertyDetail() {
   const p = data?.property;
   useVisitReminder(p?._id, 'viewed', q);
   const rateKey = `${p?._id}-${sp.toString()}`;
-  const { data: rates, loading: ratesLoading } = useApi(() => api.get(`/public/properties/${p._id}/rates`, { checkIn: q.checkIn, checkOut: q.checkOut, rooms: q.rooms, adults: q.adults, children: q.children, childAges: agesParam(q.childAges) || undefined }), [rateKey], { enabled: Boolean(p?._id), live: ['content', 'inventory'] });
+  const { data: rates, loading: ratesLoading } = useApi(() => api.get(`/public/properties/${p._id}/rates`, { checkIn: q.checkIn, checkOut: q.checkOut, rooms: q.rooms, adults: q.adults, children: q.children, childAges: agesParam(q.childAges) || undefined }, { timeout: 60000 }), [rateKey], { enabled: Boolean(p?._id), live: ['content', 'inventory'] });
   const sections = SECTIONS.filter(([id]) => id !== 'reviews' || feature('reviews'));
   const [active, setActive] = useActiveSection(sections.map(([id]) => id), Boolean(data));
   const { data: summary } = useApi(() => api.get(`/public/ai/review-summary/${p._id}`), [p?._id], { enabled: Boolean(p?._id) && feature('aiReviewSummary') && (p?.rating?.count || 0) >= 3 });

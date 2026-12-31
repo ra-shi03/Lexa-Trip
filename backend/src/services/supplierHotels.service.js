@@ -186,19 +186,19 @@ async function supplierRefs(props) {
   return props.map((p) => {
     const city = cities.find((c) => String(c._id) === String(p.address?.city));
     const state = city && states.find((s) => String(s._id) === String(city.state));
-    return { code: p.supplier.code, city: city && { name: city.name, slug: city.slug, stateName: state?.name, countryName: state?.country } };
+    return { code: p.supplier.code, name: p.name, city: city && { name: city.name, slug: city.slug, stateName: state?.name, countryName: state?.country } };
   });
 }
 
 /**
  * Rooms can differ from one date to another (the supplier has no fixed room list), so the hotel page adds the ones
- * on sale for the asked dates before pricing them.
+ * on sale for the asked dates before pricing them. Returns false when the supplier gave no answer.
  */
 export async function refreshRooms(propertyId, stay) {
   const provider = hotelProvider();
-  if (!provider?.partialCatalog || !(await apiHotelsOn())) return;
+  if (!provider?.partialCatalog || !(await apiHotelsOn())) return true;
   const p = await Property.findOne({ _id: propertyId, source: 'api', 'supplier.name': provider.name }).select('+supplier').lean();
-  if (!p) return;
+  if (!p) return true;
   try {
     const rates = await provider.rates({ ...stay, hotels: await supplierRefs([p]), hotelCodes: [p.supplier.code] });
     const rule = await markupRule('hotel');
@@ -218,8 +218,10 @@ export async function refreshRooms(propertyId, stay) {
       await room.save();
     }
   } catch (e) {
-    console.error('[hotel-api] rooms', e.message);
+    console.error('[hotel-api] rooms', e.detail || e.message);
+    return false;
   }
+  return true;
 }
 
 const SEARCH_WAIT_MS = 100; // enough for an answer the adapter already holds
@@ -237,7 +239,8 @@ async function quickOffers(provider, stay) {
   const key = (code) => [provider.name, code, day(stay.checkIn), day(stay.checkOut), stay.rooms, stay.adults, stay.children, (stay.childAges || []).join('-')].join('|');
   const remember = (code, total, ms) => lastPrices.set(key(code), { total, until: Date.now() + ms });
   let answered = false;
-  const asked = provider.offers(stay).then((offers) => {
+  const onFound = (offers) => offers.forEach((o) => remember(o.hotelCode, o.total, KEEP_MS)); // shown before the whole answer is in
+  const asked = provider.offers({ ...stay, onFound }).then((offers) => {
     if (lastPrices.size > 5000) lastPrices.clear();
     for (const code of stay.hotelCodes) remember(code, offers.find((o) => o.hotelCode === code)?.total || 0, KEEP_MS);
     answered = true;

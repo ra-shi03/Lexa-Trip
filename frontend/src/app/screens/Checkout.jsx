@@ -109,7 +109,7 @@ export default function Checkout() {
   useEffect(() => {
     let active = true;
     setQuoting(true);
-    api.post('/public/quote', { ...input, couponCode: applied || undefined, applyDeal })
+    api.post('/public/quote', { ...input, couponCode: applied || undefined, applyDeal }, { timeout: 60000 }) // live hotel prices can take a while
       .then(({ data }) => {
         if (!active) return;
         setQuote(data);
@@ -234,7 +234,7 @@ export default function Checkout() {
         otherGuests: quote.needsGuestTitle ? others.slice(0, quote.guests.adults - 1) : undefined,
         specialRequests: requests,
         idempotencyKey: idemKey,
-      });
+      }, { timeout: 90000 }); // a supplier hotel can take a while to hold the room
       setBooking(data);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) { toast.error(e); } finally { setBusy(false); }
@@ -518,6 +518,7 @@ export default function Checkout() {
           </div>
 
           <div className="safe-bottom fixed bottom-0 left-1/2 z-40 w-full max-w-[480px] -translate-x-1/2 border-t border-line bg-bg/95 px-4 py-3 backdrop-blur">
+            {busy && quote.needsGuestTitle && <p role="status" className="mb-2 text-center text-xs text-muted">Holding your room with the hotel. This can take up to 30 seconds.</p>}
             <div className="flex items-center gap-4">
               <button
                 type="button"

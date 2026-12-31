@@ -159,7 +159,7 @@ export async function propertyRates(req, res) {
   const childAges = childAgesOf(req.query.childAges);
   const ci = checkIn || daysFromToday(1);
   const co = checkOut || addDays(ci, 1);
-  await refreshRooms(req.params.id, { checkIn: ci, checkOut: co, rooms: +rooms, adults: +adults, children: +children, childAges });
+  const answered = await refreshRooms(req.params.id, { checkIn: ci, checkOut: co, rooms: +rooms, adults: +adults, children: +children, childAges });
   const roomTypes = await RoomType.find({ property: req.params.id, isActive: true }).lean();
   const out = [];
   for (const rt of roomTypes) {
@@ -167,6 +167,8 @@ export async function propertyRates(req, res) {
     const plans = rt.ratePlans?.length ? rt.ratePlans.filter((p) => p.isActive !== false) : [{ code: 'EP' }];
     for (const plan of plans) {
       try {
+        // asking again for every plan would make the guest wait once per plan
+        if (!answered) throw new Error('Live prices are not available just now. Please try again.');
         const q = await quoteHotel({ propertyId: req.params.id, roomTypeId: rt._id, ratePlanCode: plan.code, checkIn: ci, checkOut: co, rooms: +rooms, adults: +adults, children: +children, childAges });
         out.push({ roomTypeId: rt._id, ratePlan: q.ratePlan, available: q.available, reason: q.reason, roomsLeft: q.roomsLeft, nights: q.nights, pricing: q.pricing });
       } catch (e) {
