@@ -16,6 +16,7 @@ import { addDays, dayRange, round2, slugify, toDay } from '../../../utils/helper
 const CACHE_MS = 8 * 60000;
 export const HOLD_GAP_MS = 15000; // FlyShop wants at least 10-15 seconds between a search and its temp booking (2026-12-31)
 const PAGES = 25; // the first answer plus HotelSearchMore calls; a big city needs 11 or more, and the first pages are tiny
+const MORE_RETRIES = 2; // in a row, for a HotelSearchMore that did not answer
 const RATES_WAIT_MS = 35000; // hotel page and checkout: the browser waits 60 seconds for these
 const cache = new Map();
 
@@ -254,10 +255,17 @@ export async function runSearch(place, { checkIn, checkOut, rooms, adults, child
     check();
   });
   s.finished = (async () => {
+    let failed = 0;
     for (let i = 1; i < PAGES && res.MoreHotels && !s.taken; i += 1) {
       try {
         res = await hotelCall('HotelSearchMore', { SearchID: res.SearchID, SearchKey: res.SearchKey }, { requestId });
-      } catch { break; }
+      } catch {
+        // one slow answer must not cut a city short: the hotels after it would look sold out
+        failed += 1;
+        if (failed > MORE_RETRIES) break;
+        continue;
+      }
+      failed = 0;
       add();
     }
     s.complete = true;
