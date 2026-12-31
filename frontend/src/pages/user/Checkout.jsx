@@ -227,7 +227,7 @@ export default function Checkout() {
         otherGuests: quote.needsGuestTitle ? others.slice(0, quote.guests.adults - 1) : undefined,
         specialRequests: requests,
         idempotencyKey: idemKey,
-      });
+      }, { timeout: 90000 }); // a supplier hotel can take a while to hold the room
       setBooking(data);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (e) { toast.error(e); } finally { setBusy(false); }
@@ -389,6 +389,7 @@ export default function Checkout() {
               <Button size="lg" block loading={busy} disabled={!quote.available || quoting} onClick={proceed}>
                 Continue to payment · {money(pricing.totalAmount)}
               </Button>
+              {busy && quote.needsGuestTitle && <p role="status" className="text-center text-sm text-muted">Holding your room with the hotel. This can take up to 30 seconds.</p>}
               <p className="text-center text-xs text-muted">By continuing you agree to the property policies and LexaTrip’s <Link to="/p/terms-and-conditions" className="underline">terms</Link>.</p>
             </>
           ) : (

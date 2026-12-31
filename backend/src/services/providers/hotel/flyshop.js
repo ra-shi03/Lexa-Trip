@@ -14,6 +14,7 @@ import { addDays, dayRange, round2, slugify, toDay } from '../../../utils/helper
  */
 
 const CACHE_MS = 8 * 60000;
+export const HOLD_GAP_MS = 15000; // FlyShop wants at least 10-15 seconds between a search and its temp booking (2026-12-31)
 const PAGES = 15; // the first answer plus HotelSearchMore calls; a big city needs 11, and the first pages are tiny
 const cache = new Map();
 
@@ -203,10 +204,26 @@ export function unsupported({ rooms, adults, children = 0, childAges = [] }) {
   return null;
 }
 
-const search = (city, stay) => {
+const searchId = (city, stay) => {
   const day = (d) => toDay(d).toISOString().slice(0, 10);
-  return cached(`search|${city.slug}|${day(stay.checkIn)}|${day(stay.checkOut)}|${stay.rooms}|${stay.adults}|${(stay.childAges || []).join('-')}`, () => runSearch(city, stay));
+  return `search|${city.slug}|${day(stay.checkIn)}|${day(stay.checkOut)}|${stay.rooms}|${stay.adults}|${(stay.childAges || []).join('-')}`;
 };
+const search = (city, stay) => cached(searchId(city, stay), () => runSearch(city, stay));
+
+/**
+ * The search a booking continues: the one the guest has been looking at, taken out of the cache so that no other
+ * booking gets its RequestId. A new one when it is too old or already used.
+ */
+async function takeSearch(city, stay, wanted) {
+  const id = searchId(city, stay);
+  const hit = cache.get(id);
+  if (hit && hit.until > Date.now()) {
+    cache.delete(id);
+    const found = await hit.value.catch(() => null);
+    if (found?.hotels.has(wanted)) return found;
+  }
+  return runSearch(city, stay, wanted);
+}
 
 /**
  * One new supplier search with its own RequestId, returned for the calls that follow it. With `wanted` (a hotel
@@ -231,7 +248,7 @@ export async function runSearch(city, { checkIn, checkOut, rooms, adults, childA
     } catch { break; }
     add(res.HotelDetails);
   }
-  return { searchKey, hotels, requestId };
+  return { searchKey, hotels, requestId, at: Date.now() };
 }
 
 // ── rooms and rates ──
@@ -321,7 +338,7 @@ export function guestTerms(policy, base) {
  * RecommendationID with OccupantDetails; details with `HotelRatePlanDetails` by RateplanId with PAXDetails.
  * Every adult is named, spread over the rooms the same way they were searched.
  */
-export function tempBooking(key, { reference, rooms, adults, guest, otherGuests = [], agency }) {
+export function tempBooking(key, { reference, rooms, adults, guest, otherGuests = [], specialRequests, agency }) {
   const people = [guest, ...otherGuests].slice(0, Math.max(adults || 1, rooms));
   const seats = occupancy(rooms, people.length).flatMap((r, i) => Array.from({ length: Number(r.AdultCount) }, (_, n) => ({ room: i + 1, type: `Adult ${n + 1}` })));
   const named = people.map((p, i) => {
@@ -356,7 +373,7 @@ export function tempBooking(key, { reference, rooms, adults, guest, otherGuests 
     PAXDetails: named.map((p) => ({ EmployeeID: String(p.id), RoomNo: String(p.room), Passengertyp: p.type, Title: p.Title, FirstName: p.FirstName, LastName: p.LastName })),
     PANnumber: '',
     Remarks: reference,
-    SpecialRequestRemarks: '',
+    SpecialRequestRemarks: String(specialRequests || '').replace(/\s+/g, ' ').trim(),
   };
 }
 
@@ -469,21 +486,24 @@ export const flyshop = {
 
   /**
    * Temp booking: holds the room and takes no money. Asked before the guest pays, so a refusal costs nobody anything.
-   * FlyShop's keys expire, so search, details and temp booking are all done anew here, never from the cache,
-   * under one new RequestId that the booking keeps.
+   * It continues the guest's own search (same keys and RequestId, which the booking keeps), as FlyShop expects, and
+   * never comes sooner than HOLD_GAP_MS after it. A price that moved meanwhile is reported by FlyShop (IsPriceChanged).
    */
-  async hold({ rateKey, reference, checkIn, checkOut, rooms, guests, guest, otherGuests = [], expectedNet, agency, save }) {
+  async hold({ rateKey, reference, checkIn, checkOut, rooms, guests, guest, otherGuests = [], specialRequests, expectedNet, agency, save }) {
     const wanted = decodeId(rateKey);
     if (!wanted?.hotel) throw ApiError.badRequest('This rate is no longer available');
     if (!agency?.address || !agency?.pincode) throw new SupplierError('add the company address and PIN code in Business setup', true);
-    const { searchKey, hotels, requestId } = await runSearch(wanted.city, { checkIn, checkOut, rooms, adults: guests?.adults, childAges: guests?.childAges || [] }, wanted.hotel);
+    const { searchKey, hotels, requestId, at } = await takeSearch(wanted.city, { checkIn, checkOut, rooms, adults: guests?.adults, childAges: guests?.childAges || [] }, wanted.hotel);
     const found = hotels.get(wanted.hotel);
-    const d = found && await hotelCall('HotelDetails', { HotelKey: found.HotelKey, SearchKey: searchKey }, { requestId });
+    const d = found && await details(searchKey, found.HotelKey, requestId);
     const offer = d && parseOffers(d, rooms).find((o) => o.roomCode === wanted.room && o.planCode === wanted.plan);
     if (!offer) throw new SupplierError('the room is no longer offered on a new search', true);
     if (expectedNet > 0 && offer.total > expectedNet + 1) throw new SupplierError('the price went up on a new search', true);
     const key = { s: searchKey, h: d.HotelKey || found.HotelKey, r: offer.rateplanId, c: offer.recommendationId };
-    const held = await hotelCall('HotelTempBooking', tempBooking(key, { reference, rooms, adults: guests?.adults, guest, otherGuests, agency }), { requestId });
+    const wait = at + HOLD_GAP_MS - Date.now();
+    if (wait > 0) await new Promise((done) => { setTimeout(done, wait); });
+    console.log(`[flyshop] hotel temp booking ${Math.round((Date.now() - at) / 1000)}s after its search`);
+    const held = await hotelCall('HotelTempBooking', tempBooking(key, { reference, rooms, adults: guests?.adults, guest, otherGuests, specialRequests, agency }), { requestId });
     if (held.IsPriceChanged) throw new SupplierError('the price changed before booking', true);
     const done = { stage: 'held', refNo: held.BookingRefNo, searchKey, requestId };
     await save(done);
@@ -494,13 +514,13 @@ export const flyshop = {
    * Books after the guest has paid. `trail` is what earlier attempts reached and `save` records each step before the
    * next one, so a retry never pays FlyShop twice: held → paying → paid → ticketed.
    */
-  async book({ rateKey, reference, checkIn, checkOut, rooms, guests, guest, otherGuests = [], expectedNet, agency, trail = {}, save }) {
+  async book({ rateKey, reference, checkIn, checkOut, rooms, guests, guest, otherGuests = [], specialRequests, expectedNet, agency, trail = {}, save }) {
     let { stage, refNo, searchKey = decodeId(rateKey)?.s, requestId = newRequestId() } = trail; // defaults: held before these were recorded
     if (stage === 'ticketed') return { confirmationNo: trail.voucher, providerRef: refNo };
     if (stage === 'paying') throw new SupplierError(`the wallet payment for ${refNo} had no answer. Check it with FlyShop; it will not be paid again`, true);
 
     if (!stage) {
-      ({ stage, refNo, searchKey, requestId } = await this.hold({ rateKey, reference, checkIn, checkOut, rooms, guests, guest, otherGuests, expectedNet, agency, save }));
+      ({ stage, refNo, searchKey, requestId } = await this.hold({ rateKey, reference, checkIn, checkOut, rooms, guests, guest, otherGuests, specialRequests, expectedNet, agency, save }));
     }
 
     if (stage === 'held') {

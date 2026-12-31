@@ -127,7 +127,7 @@ async function supplierStay(booking) {
   const { company } = await getSettings();
   return {
     rateKey: booking.providerRef, reference: booking.bookingCode, checkIn: booking.checkIn, checkOut: booking.checkOut,
-    rooms: booking.rooms, guests: booking.guests, guest: booking.primaryGuest, otherGuests: booking.toObject().otherGuests,
+    rooms: booking.rooms, guests: booking.guests, guest: booking.primaryGuest, otherGuests: booking.toObject().otherGuests, specialRequests: booking.specialRequests,
     expectedNet: booking.supplierCost, agency: { address: company?.address, pincode: company?.pincode },
     save: (patch) => Booking.updateOne({ _id: booking._id }, { $set: Object.fromEntries(Object.entries(patch).map(([k, v]) => [`supplierTrail.${k}`, v])) }),
   };

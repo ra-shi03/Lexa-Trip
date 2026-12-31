@@ -1,19 +1,27 @@
 /**
  * Check of the FlyShop HOTEL API that writes a log file to send to FlyShop. Step 5 asks FlyShop to HOLD a room (HotelTempBooking) with
- * made-up guests; nothing is paid and no wallet money moves, and the hold is never ticketed.
+ * the two guests you name; nothing is paid and no wallet money moves, and the hold is never ticketed. FlyShop sees these names
+ * on its side, so there are no built-in ones: without them step 5 is skipped.
  * Uses the settings in force (Env management, then .env). The password is never written to the log.
- *   node src/scripts/checkFlyshopHotel.js [City] [daysAhead] [nights]      e.g. Goa 30 1
+ *   node src/scripts/checkFlyshopHotel.js [City] [daysAhead] [nights] --guest "Ms First Last" --guest2 "Mr First Last" --phone 98XXXXXXXX --email name@example.com
  * Log: backend/logs/flyshop-hotel-check-<time>.log
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { parseArgs } from 'node:util';
 import mongoose from 'mongoose';
 import { env } from '../config/env.js';
 import { loadEnvSettings } from '../services/envSettings.service.js';
 import { getSettings } from '../services/settings.service.js';
-import { hotelJson, newRequestId, parseOffers, tempBooking } from '../services/providers/hotel/flyshop.js';
+import { HOLD_GAP_MS, hotelJson, newRequestId, parseOffers, tempBooking } from '../services/providers/hotel/flyshop.js';
 
-const [city = 'Goa', ahead = '30', nights = '1'] = process.argv.slice(2);
+const { values: given, positionals } = parseArgs({ allowPositionals: true, options: { guest: { type: 'string' }, guest2: { type: 'string' }, phone: { type: 'string' }, email: { type: 'string' } } });
+const [city = 'Goa', ahead = '30', nights = '1'] = positionals;
+/** "Ms First Last" → { title, name }, or null when a part is missing */
+const person = (s) => { const m = /^(Mr|Mrs|Ms)\s+(\S+\s+\S.*)$/.exec(String(s || '').trim()); return m && { title: m[1], name: m[2] }; };
+const guest = person(given.guest);
+const guest2 = person(given.guest2);
+const named = guest && guest2 && /^[6-9]\d{9}$/.test(given.phone || '') && /^\S+@\S+\.\S+$/.test(given.email || '');
 const dir = path.resolve('logs');
 fs.mkdirSync(dir, { recursive: true });
 const file = path.join(dir, `flyshop-hotel-check-${new Date().toISOString().replace(/[:.]/g, '-')}.log`);
@@ -98,25 +106,29 @@ if (dest) {
 } else if (names) { log(`\nStep 3 skipped: no city named "${city}" in the destination list.`); results.push(['3. Hotel search (HotelSearch)', 'SKIPPED  no destination found']); }
 else { log('\nStep 3 skipped: the destination search failed.'); results.push(['3. Hotel search (HotelSearch)', 'SKIPPED  step 2 failed']); }
 
+const searchedAt = Date.now();
 const first = hotels?.HotelDetails?.[0];
 if (hotels) log(`\nHotels in the first answer: ${(hotels.HotelDetails || []).length}, MoreHotels: ${hotels.MoreHotels}`);
 let step4 = null;
 if (first) step4 = await step('4. Hotel details & rates (HotelDetails)', `${f.hotelUrl}/HotelDetails`, { ...auth(), HotelKey: first.HotelKey, SearchKey: hotels.SearchKey }, 60000);
 else { log('\nStep 4 skipped: no hotel to ask details for.'); results.push(['4. Hotel details & rates (HotelDetails)', 'SKIPPED  step 3 gave no hotel']); }
 
-// 5. HOLD one room with made-up guests, exactly as the booking page does (needs the company address and PIN code from Business setup)
+// 5. HOLD one room for the guests named on the command line, exactly as the booking page does (needs the company address and PIN code from Business setup)
 const details = step4;
 const offer = details && parseOffers(details, 1)[0];
-if (offer) {
+if (offer && named) {
   const key = { s: hotels.SearchKey, h: details.HotelKey || first.HotelKey, r: offer.rateplanId, c: offer.recommendationId };
-  const body = { AuthHeader: auth().AuthHeader, ...tempBooking(key, { reference: 'LEXA-API-CHECK', rooms: 1, adults: 2, guest: { title: 'Mr', name: 'Test Guest', phone: '9999999999', email: 'test@example.com' }, otherGuests: [{ title: 'Mrs', name: 'Test Guestb' }], agency: { address: company?.address, pincode: company?.pincode } }) };
+  const body = { AuthHeader: auth().AuthHeader, ...tempBooking(key, { reference: 'LEXA-API-CHECK', rooms: 1, adults: 2, guest: { ...guest, phone: given.phone, email: given.email }, otherGuests: [guest2], agency: { address: company?.address, pincode: company?.pincode } }) };
   log(`\nHotelKey used in step 5 is the one returned by ${details.HotelKey ? 'HotelDetails (step 4)' : 'HotelSearch (step 3): HotelDetails returned none'}`);
   log(`HotelKey from HotelSearch:  ${hotelJson(first.HotelKey)}`);
   log(`HotelKey from HotelDetails: ${hotelJson(details.HotelKey || '(none)')}`);
   log(`HotelKey sent to TempBooking: ${hotelJson(body.HotelKey)}`);
   log(`\nRoom chosen for the hold: ${offer.roomName} / ${offer.planName}, total Rs ${offer.total} (booked by ${offer.recommendationId ? 'RecommendationID' : 'RateplanId'})`);
+  const wait = searchedAt + HOLD_GAP_MS - Date.now(); // FlyShop refuses a temp booking that follows its search too closely
+  if (wait > 0) await new Promise((done) => { setTimeout(done, wait); });
   await step('5. Hold a room (HotelTempBooking)', `${f.hotelUrl}/HotelTempBooking`, body, 60000);
-} else { log('\nStep 5 skipped: no sellable room found.'); results.push(['5. Hold a room (HotelTempBooking)', 'SKIPPED  step 4 gave no room']); }
+} else if (offer) { log('\nStep 5 skipped: give the guests with --guest "Ms First Last" --guest2 "Mr First Last" --phone --email.'); results.push(['5. Hold a room (HotelTempBooking)', 'SKIPPED  no guest details given']); }
+else { log('\nStep 5 skipped: no sellable room found.'); results.push(['5. Hold a room (HotelTempBooking)', 'SKIPPED  step 4 gave no room']); }
 
 log('\n===== SUMMARY =====');
 results.forEach(([n, v]) => log(`${v.startsWith('OK') ? 'OK     ' : v.startsWith('SKIPPED') ? 'SKIPPED' : 'FAIL   '} ${n}${v === 'OK' ? '' : ` — ${v.replace(/^(FAIL|SKIPPED)\s+/, '')}`}`));
