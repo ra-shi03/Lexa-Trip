@@ -47,6 +47,7 @@ export const DEFAULT_SETTINGS = {
     hotels: true,
     buses: true,
     flights: true,
+    vendorHotels: true, // stays listed by vendors; off = hidden from guests, nothing deleted (services/guestStays.service.js)
     apiHotels: false, // hotels from the supplier API beside vendor stays (Admin → Finance → API & markup)
     aiAssistant: true,
     aiSmartSearch: true,

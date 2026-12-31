@@ -119,7 +119,7 @@ export function ApiMarkupSettings() {
       </section>
 
       <ConfirmDialog open={turnOn} onClose={() => setTurnOn(false)} onConfirm={() => setEnabled(true)} loading={busy === 'toggle'} tone="primary" title="Show API hotels to guests?" confirmLabel="Show them"
-        message={hotel.sandbox ? 'These are test hotels, not real bookings. Anyone using this database will see them and could book them.' : 'API hotels will appear in search beside vendor hotels.'} />
+        message={hotel.sandbox ? 'These are test hotels, not real bookings. Anyone using this database will see them and could book them.' : 'API hotels will appear in search.'} />
     </div>
   );
 }

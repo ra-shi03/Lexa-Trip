@@ -1,6 +1,7 @@
 import Property from '../models/Property.js';
 import { getSettings } from './settings.service.js';
 import { searchProperties } from './search.service.js';
+import { shownSources } from './guestStays.service.js';
 import { ApiError } from '../utils/ApiError.js';
 
 export const MAX_FEATURED = 12; // cards shown on home
@@ -31,7 +32,7 @@ export async function saveFeaturedStays(body = {}) {
 
   await Promise.all([
     Property.updateMany({ _id: { $in: ids } }, { isFeatured: true }),
-    Property.updateMany({ _id: { $nin: ids }, isFeatured: true }, { isFeatured: false }),
+    Property.updateMany({ _id: { $nin: ids }, isFeatured: true, ...(await shownSources()) }, { isFeatured: false }), // hidden stays keep their flag
   ]);
   return { enabled: body.enabled !== false, title: text(body.title, 40) || 'Handpicked stays', subtitle: text(body.subtitle, 80), order: ids };
 }

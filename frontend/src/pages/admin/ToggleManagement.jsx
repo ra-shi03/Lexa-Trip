@@ -23,6 +23,7 @@ const GROUPS = [
   ]],
   ['Services', [
     ['hotels', 'Hotels & stays', 'Search and booking of stays'],
+    ['vendorHotels', 'Vendor hotels', 'Show stays listed by vendors. Off hides them from guests; nothing is deleted and existing bookings continue'],
     ['buses', 'Bus booking', 'Needs the bus provider’s API for real tickets'],
     ['flights', 'Flight booking', 'Needs the flight provider’s API for real tickets'],
   ]],

@@ -1,3 +1,4 @@
+import { guestStays } from '../guestStays.service.js';
 import PropertyVisit from '../../models/PropertyVisit.js';
 import Property from '../../models/Property.js';
 import Booking from '../../models/Booking.js';
@@ -22,7 +23,7 @@ const dateOnly = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(v || '') ? v : undefined);
 export async function recordVisit(user, { propertyId, stage, checkIn, checkOut }) {
   const { abandoned } = (await getSettings()).messaging;
   if (!abandoned?.enabled || !wantsReminders(user)) return false;
-  if (!(await Property.exists({ _id: propertyId, status: 'approved', isVisible: true }))) return false;
+  if (!(await Property.exists({ _id: propertyId, ...(await guestStays()) }))) return false;
   const now = new Date();
   const set = { lastSeenAt: now, expireAt: new Date(now.getTime() + KEEP_DAYS * 86400_000) };
   if (dateOnly(checkIn) && dateOnly(checkOut)) Object.assign(set, { checkIn, checkOut });
@@ -36,9 +37,10 @@ export async function recordVisit(user, { propertyId, stage, checkIn, checkOut }
 const finish = (visit, status, note) => PropertyVisit.updateOne({ _id: visit._id, status: 'waiting' }, { status, note });
 
 async function remind(visit, now) {
+  const shown = await guestStays();
   const [user, property] = await Promise.all([
     User.findById(visit.user).select('name email phone status consent').lean(),
-    Property.findOne({ _id: visit.property, status: 'approved', isVisible: true }).select('name slug').lean(),
+    Property.findOne({ _id: visit.property, ...shown }).select('name slug').lean(),
   ]);
   if (!user || user.status !== 'active' || !wantsReminders(user)) return finish(visit, 'skipped', 'No consent');
   if (!property) return finish(visit, 'skipped', 'Property is not listed');

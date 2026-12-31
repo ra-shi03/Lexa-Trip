@@ -1,3 +1,4 @@
+import { shownSources } from '../../services/guestStays.service.js';
 import { z } from 'zod';
 import User from '../../models/User.js';
 import PropertyVisit from '../../models/PropertyVisit.js';
@@ -85,7 +86,7 @@ export async function removeTraveller(req, res) {
 
 // ── Wishlist (saved properties) ──
 export async function wishlist(req, res) {
-  const u = await User.findById(req.user._id).populate({ path: 'wishlist', select: 'name slug images minPrice rating starRating address', populate: { path: 'address.city', select: 'name' } }).lean();
+  const u = await User.findById(req.user._id).populate({ path: 'wishlist', match: await shownSources(), select: 'name slug images minPrice rating starRating address', populate: { path: 'address.city', select: 'name' } }).lean();
   ok(res, u.wishlist);
 }
 export async function toggleWishlist(req, res) {

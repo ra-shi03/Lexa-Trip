@@ -3,6 +3,7 @@ import { defaultPage } from '../../services/sitePages.service.js';
 import { getSettings } from '../../services/settings.service.js';
 import { listCountries, statesIn, DEFAULT_COUNTRY } from '../../services/country.service.js';
 import { featuredStays } from '../../services/featured.service.js';
+import { guestStays } from '../../services/guestStays.service.js';
 import { popularCities } from '../../services/destination.service.js';
 import Property from '../../models/Property.js';
 import RoomType from '../../models/RoomType.js';
@@ -31,7 +32,7 @@ import { activeWindow, openCoupons } from '../../services/offerWindow.js';
 async function withDealCounts(categories) {
   if (!categories.some((c) => c.kind === 'deals')) return categories;
   const ids = await liveDealPropertyIds();
-  const live = ids.length ? await Property.countDocuments({ _id: { $in: ids }, status: 'approved', isVisible: true }) : 0;
+  const live = ids.length ? await Property.countDocuments({ _id: { $in: ids }, ...(await guestStays()) }) : 0;
   return categories.map((c) => (c.kind === 'deals' ? { ...c, dealCount: live } : c));
 }
 
@@ -59,6 +60,7 @@ export async function home(_req, res) {
 }
 
 async function buildHome() {
+  const shown = await guestStays();
   const [categories, cities, featured, heroBanners, offerBanners, offers, counts, deals] = await Promise.all([
     Category.find({ isActive: true, showOnHome: true }).sort({ sortOrder: 1 }).lean(),
     popularCities(),
@@ -67,7 +69,7 @@ async function buildHome() {
     Banner.find({ ...activeWindow(), placement: { $in: ['home_offers', 'app_home'] } }).sort({ sortOrder: 1 }).lean(),
     Coupon.find({ ...openCoupons(), isPublic: true }).select('code title description discountType value maxDiscount minAmount services validTo').limit(8).lean(),
     Property.aggregate([
-      { $match: { status: 'approved', isVisible: true } },
+      { $match: shown },
       { $group: { _id: '$address.city', count: { $sum: 1 }, minPrice: { $min: '$minPrice' } } },
     ]),
     searchProperties({ deals: 'today', limit: 8 }), // stays with a vendor deal live today, priced for tonight
@@ -98,9 +100,10 @@ export async function suggest(req, res) {
   const q = String(req.query.q || '').trim();
   if (q.length < 2) return ok(res, { cities: [], properties: [] });
   const rx = new RegExp(escapeRegex(q), 'i');
+  const shown = await guestStays();
   const [cities, properties] = await Promise.all([
     City.find({ isActive: true, $or: [{ name: rx }, { aliases: rx }] }).limit(6).populate('state', 'name country').lean(),
-    Property.find({ status: 'approved', isVisible: true, name: rx }).limit(5).select('name slug address.area').populate('address.city', 'name').lean(),
+    Property.find({ ...shown, name: rx }).limit(5).select('name slug address.area').populate('address.city', 'name').lean(),
   ]);
   ok(res, {
     cities: cities.map((c) => ({ _id: c._id, name: c.name, slug: c.slug, state: c.state?.country && c.state.country !== DEFAULT_COUNTRY ? `${c.state.name}, ${c.state.country}` : c.state?.name })),
@@ -135,7 +138,8 @@ export async function search(req, res) {
 
 export async function propertyDetail(req, res) {
   const key = req.params.idOrSlug;
-  const property = await Property.findOne({ ...(key.match(/^[a-f0-9]{24}$/) ? { _id: key } : { slug: key }), status: 'approved', isVisible: true })
+  const shown = await guestStays();
+  const property = await Property.findOne({ ...(key.match(/^[a-f0-9]{24}$/) ? { _id: key } : { slug: key }), ...shown })
     .populate('category', 'name slug icon')
     .populate('amenities', 'name slug icon group')
     .populate({ path: 'address.city', select: 'name slug', populate: { path: 'state', select: 'name slug country' } })
@@ -144,7 +148,7 @@ export async function propertyDetail(req, res) {
   const [rooms, reviews, similar] = await Promise.all([
     RoomType.find({ property: property._id, isActive: true }).populate('amenities', 'name icon').lean(),
     Review.find({ property: property._id, status: { $ne: 'rejected' } }).sort({ createdAt: -1 }).limit(10).populate('user', 'name').lean(),
-    Property.find({ _id: { $ne: property._id }, 'address.city': property.address.city?._id, status: 'approved', isVisible: true }).limit(4).select('name slug images minPrice rating starRating').lean(),
+    Property.find({ _id: { $ne: property._id }, 'address.city': property.address.city?._id, ...shown }).limit(4).select('name slug images minPrice rating starRating').lean(),
   ]);
   const deal = publicDeal((await liveDealsByProperty([property._id]))[String(property._id)]);
   ok(res, { property, rooms, reviews, similar, mealPlans: MEAL_PLANS, deal, ratingBreakdown: await ratingBreakdown(property._id) });

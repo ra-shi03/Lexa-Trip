@@ -8,6 +8,7 @@ import { getSettings } from './settings.service.js';
 import { getAvailability } from './inventory.service.js';
 import { dealsFor, applyDealsToNights, publicDeal } from './deal.service.js';
 import { liveRate } from './supplierHotels.service.js';
+import { vendorHotelsOn } from './guestStays.service.js';
 import { ApiError } from '../utils/ApiError.js';
 import { dayRange, nightsBetween, round2, toDay } from '../utils/helpers.js';
 
@@ -121,6 +122,8 @@ export async function quoteHotel({ propertyId, roomTypeId, ratePlanCode, checkIn
 
   const property = await Property.findById(propertyId).populate('address.city', 'name').lean();
   if (!property || property.status !== 'approved' || !property.isVisible) throw ApiError.notFound('Property not available');
+  // switched off for new bookings; a guest who is already paying can finish
+  if (property.source !== 'api' && !heldPlan && !(await vendorHotelsOn())) throw ApiError.notFound('Property not available');
   const roomType = await RoomType.findOne({ _id: roomTypeId, property: propertyId, isActive: true }).lean();
   if (!roomType) throw ApiError.notFound('Room type not found');
   // A stopped plan is never sold or silently swapped for another. `heldPlan` is server-only (second argument): a guest

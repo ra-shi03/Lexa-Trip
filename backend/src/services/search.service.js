@@ -6,6 +6,7 @@ import { PricingRule } from '../models/Inventory.js';
 import { getAvailability } from './inventory.service.js';
 import { nightlyRates } from './pricing.service.js';
 import { liveOffers } from './supplierHotels.service.js';
+import { guestStays } from './guestStays.service.js';
 import { dealsForMany, liveDealPropertyIds, liveDealsByProperty, publicDeal } from './deal.service.js';
 import { escapeRegex, addDays, toDay, round2 } from '../utils/helpers.js';
 import { pageMeta } from '../utils/queryBuilder.js';
@@ -40,7 +41,7 @@ export async function searchProperties(params) {
     page = 1, limit = 12, onlyAvailable = false, featured, deals,
   } = params;
 
-  const filter = { status: 'approved', isVisible: true };
+  const filter = await guestStays();
   let resolvedCity = null;
   if (cityId) filter['address.city'] = cityId;
   else if (city) {

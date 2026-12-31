@@ -6,6 +6,7 @@ import SeoHotel from '../models/seo/SeoHotel.js';
 import Itinerary from '../models/seo/Itinerary.js';
 import SeoArticle from '../models/seo/SeoArticle.js';
 import SeoAttraction from '../models/seo/SeoAttraction.js';
+import { guestStays } from '../services/guestStays.service.js';
 import Property from '../models/Property.js';
 import { Redirect } from '../models/seo/Revision.js';
 import { getSettings } from '../services/settings.service.js';
@@ -203,7 +204,7 @@ export async function categoryOrHotel(req, res, next) {
       r.length ? r : SeoHotel.find({ city: city._id, _id: { $ne: hotel._id }, status: 'published' }).select(HOTEL_CARD).limit(4).lean(),
     ),
     SeoArticle.find({ status: 'published', $or: [{ hotels: hotel._id }, { city: city._id }] }).select('title slug excerpt city').limit(4).lean(),
-    hotel.property ? Property.findOne({ _id: hotel.property, status: 'approved', isVisible: true }).select('slug minPrice').lean() : null,
+    hotel.property ? Property.findOne({ _id: hotel.property, ...(await guestStays()) }).select('slug minPrice').lean() : null,
     SeoAttraction.find({ city: city._id, status: 'published' }).select('name slug').limit(6).lean(),
   ]);
   const path = paths.hotel(state, city, hotel);
@@ -242,7 +243,7 @@ export async function itineraryPage(req, res, next) {
     crumbs: crumbsFor(city, [{ label: it.title, url: path }]),
     schemas: [itinerarySchema(it, absolute(path)), faqSchema(it.faqs), ...videoSchemas(it, env.siteUrl)],
   });
-  const property = hotel?.property ? await Property.findOne({ _id: hotel.property, status: 'approved', isVisible: true }).select('slug').lean() : null;
+  const property = hotel?.property ? await Property.findOne({ _id: hotel.property, ...(await guestStays()) }).select('slug').lean() : null;
   send(res, 'seo/itinerary', { ...data, state, city, hotel, it, others, bookUrl: property ? `/stay/${property.slug}` : `/search?city=${encodeURIComponent(city.name)}` });
 }
 
