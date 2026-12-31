@@ -16,8 +16,10 @@ const retryIn = (left) => Math.round(Math.min(6000, Math.max(1500, left)));
 export async function quickSearch(key, run) {
   const broken = failed.get(key);
   if (broken) {
+    // the search a screen was waiting for failed: tell it, and keep telling it for FAILED_MS. Forgetting after one answer
+    // let the screen's automatic retry of that 502 start a new search, so it showed "Searching…" for ever.
+    if (broken.until > Date.now()) throw broken.error;
     failed.delete(key);
-    if (broken.until > Date.now()) throw broken.error; // the search a screen was waiting for failed: tell it
   }
   let answered = false;
   const search = run().then((value) => {
