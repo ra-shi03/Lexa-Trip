@@ -319,6 +319,18 @@ export function cancellationBands(policy) {
 }
 
 /**
+ * What a booked stay costs to cancel at `now`, from the terms HotelRequery gives (India time):
+ * "Cancel from 30-12-2026 00:00:00 will charge 0.00 | Cancel from 07-02-2027 00:00:00 100% Charge". null = not readable.
+ */
+export function bookedPenalty(policy, paid, now = Date.now()) {
+  const steps = [...String(policy || '').matchAll(/cancel from (\d{2})-(\d{2})-(\d{4}) (\d{2}):(\d{2}):\d{2}\s+(?:will charge\s+([\d.,]+)|([\d.]+)% charge)/gi)]
+    .map(([, d, m, y, h, min, amount, percent]) => ({ from: Date.UTC(+y, m - 1, +d, +h, +min) - 330 * 60000, charge: percent ? round2((paid * Number(percent)) / 100) : num(amount) }))
+    .filter((x) => x.from <= now)
+    .sort((a, b) => b.from - a.from);
+  return steps.length ? steps[0].charge : null;
+}
+
+/**
  * The same terms for a guest. FlyShop writes its own amounts into the text, which would show the platform's cost,
  * so only dates and shares of the price are passed on. `base` is the rate those amounts are measured against.
  */
@@ -560,9 +572,20 @@ export const flyshop = {
     return { confirmed: String(r.TicketStatusDesc).toLowerCase() === 'confirmed', status: r.TicketStatusDesc, voucher: r.VoucherNumber || (r.InvoiceNumber !== '0' ? r.InvoiceNumber : '') };
   },
 
-  /** `penalty` is what FlyShop keeps, in supplier money */
+  /**
+   * `penalty` is what FlyShop keeps, in supplier money. FlyShop can answer a cancellation that went through as an error
+   * (0010 "Cancel Confirmed", seen 2026-12-31), so after any error the booking itself is asked. The penalty in such an
+   * answer is not relied on alone: the booking's own terms count when they are higher.
+   */
   async cancel({ providerRef, requestId }) {
-    const r = await hotelCall('HotelCancellation', { BookingRefNo: providerRef }, { requestId });
-    return { ok: true, penalty: num(r.CancellationPenalty) };
+    try {
+      const r = await hotelCall('HotelCancellation', { BookingRefNo: providerRef }, { requestId });
+      return { ok: true, penalty: num(r.CancellationPenalty) };
+    } catch (e) {
+      const now = await hotelCall('HotelRequery', { BookingRefNo: providerRef, VoucherId: '' }, { requestId }).catch(() => null);
+      if (!/^cancell?ed$/i.test(String(now?.TicketStatusDesc || '').trim())) throw e;
+      const paid = (now.BookingPaymentDetails || []).reduce((sum, p) => sum + num(p.Payment_Amount), 0);
+      return { ok: true, penalty: Math.max(num(e.response?.CancellationPenalty), bookedPenalty(now.CancellationPolicy, paid) ?? 0) };
+    }
   },
 };
