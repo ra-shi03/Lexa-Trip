@@ -15,7 +15,7 @@ import { call, walletAuth, takesRealMoney, ensureFunds, WalletShort, walletRefus
 
 const SEARCH_MS = 4 * 60000;
 const CITIES_MS = 24 * 3600000;
-const WALLET_PRODUCT = '2'; // AddPayment product id for buses, found on FlyShop's test server (hotels use 26)
+const WALLET_PRODUCT = '2'; // AddPayment product id for buses, found on FlyShop's test server (hotels use 3)
 const cache = new Map();
 
 function cached(key, fn, ms) {

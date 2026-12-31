@@ -504,6 +504,7 @@ export const flyshop = {
   async hold({ rateKey, reference, checkIn, checkOut, rooms, guests, guest, otherGuests = [], specialRequests, expectedNet, agency, save }) {
     const wanted = decodeId(rateKey);
     if (!wanted?.hotel) throw ApiError.badRequest('This rate is no longer available');
+    if (!this.sandbox && !takesRealMoney()) throw new SupplierError('live hotel booking is off while payments are in test mode: save the live payment keys first', true);
     if (!agency?.address || !agency?.pincode) throw new SupplierError('add the company address and PIN code in Business setup', true);
     const { searchKey, hotels, requestId, at } = await takeSearch(wanted.city, { checkIn, checkOut, rooms, adults: guests?.adults, childAges: guests?.childAges || [] }, wanted.hotel);
     const found = hotels.get(wanted.hotel);
@@ -542,7 +543,7 @@ export const flyshop = {
       try {
         paid = await call(`${env.flyshop.tradeUrl}/AddPayment`, {
           Auth_Header: walletAuth(env.flyshop, requestId),
-          ClientRefNo: reference, RefNo: refNo, TransactionType: 0, ProductId: '26', // hotel product, as in FlyShop's working request
+          ClientRefNo: reference, RefNo: refNo, TransactionType: 0, ProductId: '3', // hotel product, as FlyShop confirmed (2026-12-31)
         });
       } catch (e) {
         if (e.answered) await save({ stage: 'held' }); // refused: nothing was taken

@@ -20,7 +20,7 @@ import { call, walletAuth, takesRealMoney, ensureFunds, WalletShort, walletRefus
 
 const SEARCH_MS = 4 * 60000;
 const QUOTE_MS = 3 * 60000;
-const WALLET_PRODUCT = '1'; // AddPayment product id for flights, from FlyShop's sample (bus 2, hotel 26)
+const WALLET_PRODUCT = '1'; // AddPayment product id for flights, from FlyShop's sample (bus 2, hotel 3)
 const CABINS = { economy: '0', business: '1', first: '2', premium_economy: '3' };
 const PAX = { adult: 0, child: 1, infant: 2 };
 // Indian airports: a route between two of them is domestic (no passport)
