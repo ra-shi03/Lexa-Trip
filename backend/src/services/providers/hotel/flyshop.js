@@ -452,11 +452,22 @@ export function tempBooking(key, { reference, rooms, adults, guest, otherGuests 
 const STAY = (checkIn, rooms = 1, adults = 2) => ({ checkIn, checkOut: addDays(checkIn, 1), rooms, adults });
 const stars = (h) => Math.min(5, Math.max(0, Math.round(num(h.StarCategoryId)))) || undefined;
 
-async function inBatches(items, size, fn) {
-  const out = [];
-  for (let i = 0; i < items.length; i += size) out.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
-  return out;
-}
+/** A hotel as the platform stores it: from the search list, and more complete with its HotelDetails */
+const profile = (h, d = {}) => ({
+  code: String(h.HotelId),
+  name: d.HotelName || h.HotelName,
+  starRating: stars(h),
+  area: h.Location || '',
+  address: text(h.Address || d.Address),
+  geo: num(h.Latitude) && num(h.Longitude) ? { lat: num(h.Latitude), lng: num(h.Longitude) } : null,
+  description: text(d.AboutHotel),
+  images: [...new Set([d.HotelImage, h.HotelImage, ...(d.HotelGallery || []).map((i) => i.ImageURL)].map((u) => String(u || '').trim()).filter(Boolean))].slice(0, 20),
+  amenities: String(d.Amenities || '').split(',').map((a) => a.trim()).filter(Boolean).concat((h.HotelFacilities || []).map((f) => String(f.FacilityName).trim())),
+  checkInTime: h.CheckInTime || '12:00',
+  checkOutTime: h.CheckOutTime || '11:00',
+  cancellationPolicy: { type: 'supplier', freeCancellationHours: 0, penaltyPercent: 0, text: 'Cancellation charges depend on the room and rate you choose. They are shown before you pay.' },
+  fromNet: num(h.TotalAmount),
+});
 
 export const flyshop = {
   name: 'flyshop',
@@ -472,47 +483,14 @@ export const flyshop = {
     return { ok: Boolean(dest), message: dest ? 'Connected to FlyShop' : 'Connected, but FlyShop returned no destinations' };
   },
 
-  /** Hotels of a city, from a sample one-night search a month ahead */
+  /**
+   * Every hotel FlyShop lists for a city, from a sample one-night search a month ahead. The list has no rooms (a city has
+   * up to 1,600 hotels and rooms take one call each): rooms, description and gallery are read when a guest opens a hotel.
+   */
   async hotels({ city }) {
-    const stay = STAY(daysFromToday(30));
-    const { searchKey, hotels, requestId, finished } = await search(city, stay);
+    const { hotels, finished } = await search(city, STAY(daysFromToday(30)));
     await finished;
-    const list = [...hotels.values()].slice(0, env.flyshop.maxHotels);
-    const out = await inBatches(list, 4, async (h) => {
-      let d;
-      try {
-        d = await details(searchKey, h.HotelKey, requestId);
-      } catch {
-        return null;
-      }
-      const offers = parseOffers(d, 1);
-      if (!offers.length) return null;
-      const images = [...new Set([d.HotelImage, h.HotelImage, ...(d.HotelGallery || []).map((i) => i.ImageURL)].map((u) => String(u || '').trim()).filter(Boolean))].slice(0, 20);
-      const rooms = new Map();
-      for (const o of offers) {
-        const room = rooms.get(o.roomCode) || { code: o.roomCode, name: o.roomName, maxAdults: 4, maxChildren: 0, maxOccupancy: 4, fromNet: o.total, images: o.images, ratePlans: [] };
-        room.fromNet = Math.min(room.fromNet, o.total);
-        room.ratePlans.push({ code: o.planCode, name: o.planName, mealPlan: o.mealPlan, refundable: o.refundable });
-        rooms.set(o.roomCode, room);
-      }
-      return {
-        code: String(h.HotelId),
-        name: d.HotelName || h.HotelName,
-        starRating: stars(h),
-        area: h.Location || '',
-        address: text(h.Address || d.Address),
-        geo: Number(h.Latitude) && Number(h.Longitude) ? { lat: Number(h.Latitude), lng: Number(h.Longitude) } : null,
-        description: text(d.AboutHotel),
-        images,
-        amenities: String(d.Amenities || '').split(',').map((a) => a.trim()).filter(Boolean).concat((h.HotelFacilities || []).map((f) => String(f.FacilityName).trim())),
-        checkInTime: h.CheckInTime || '12:00',
-        checkOutTime: h.CheckOutTime || '11:00',
-        cancellationPolicy: { type: 'supplier', freeCancellationHours: 0, penaltyPercent: 0, text: 'Cancellation charges depend on the room and rate you choose. They are shown before you pay.' },
-        fromNet: Math.min(...offers.map((o) => o.total)),
-        rooms: [...rooms.values()],
-      };
-    });
-    return out.filter(Boolean);
+    return [...hotels.values()].filter((h) => num(h.TotalAmount) > 0 && h.HotelName).map((h) => profile(h));
   },
 
   /** Search page: the cheapest price per hotel from one search per city. [{ hotelCode, total }] for the whole stay; `onFound` gets the ones listed so far */
@@ -536,8 +514,8 @@ export const flyshop = {
     return found.flat();
   },
 
-  /** Every room and plan of the asked hotel(s) for the stay */
-  async rates({ hotels, checkIn, checkOut, rooms, adults, children, childAges }) {
+  /** Every room and plan of the asked hotel(s) for the stay; `onHotel` gets each hotel's full description on the way */
+  async rates({ hotels, onHotel, checkIn, checkOut, rooms, adults, children, childAges }) {
     if (unsupported({ rooms, adults, children, childAges })) return [];
     const nights = dayRange(checkIn, checkOut).length;
     const out = [];
@@ -547,6 +525,7 @@ export const flyshop = {
       const { searchKey, requestId } = s;
       const found = s.hotels.get(hotel.code);
       const d = await details(searchKey, found.HotelKey, requestId);
+      onHotel?.(profile(found, d));
       for (const o of parseOffers(d, rooms)) {
         const perNight = Math.ceil((o.total / (nights * rooms)) * 100) / 100;
         out.push({

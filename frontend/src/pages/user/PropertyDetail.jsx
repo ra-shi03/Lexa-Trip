@@ -8,6 +8,7 @@ import { StaySearchForm, useStayQuery } from '../../components/search/SearchForm
 import { DynIcon, PropertyCard } from '../../components/stay/StayComponents';
 import { Img, RatingPill, Badge, Button, PageLoader, ErrorState, Modal, Skeleton, Avatar } from '../../components/ui';
 import { useApi } from '../../hooks/useApi';
+import { useFreshRooms } from '../../hooks/useFreshRooms';
 import { api } from '../../lib/api';
 import { useAuth } from '../../context/AuthContext';
 import { useVisitReminder } from '../../hooks/useVisitReminder';
@@ -25,11 +26,12 @@ export default function PropertyDetail() {
   const { user, update } = useAuth();
   const { feature } = useSettings();
   const [gallery, setGallery] = useState(false);
-  const { data, loading, error, reload } = useApi(() => api.get(`/public/properties/${slug}`), [slug], { live: ['content', 'inventory'] });
+  const { data, loading, error, reload, setData } = useApi(() => api.get(`/public/properties/${slug}`), [slug], { live: ['content', 'inventory'] });
   const p = data?.property;
   useVisitReminder(p?._id, 'viewed', q);
   const rateKey = `${p?._id}-${sp.toString()}`;
   const { data: rates, loading: ratesLoading } = useApi(() => api.get(`/public/properties/${p._id}/rates`, { checkIn: q.checkIn, checkOut: q.checkOut, rooms: q.rooms, adults: q.adults, children: q.children, childAges: agesParam(q.childAges) || undefined }, { timeout: 60000 }), [rateKey], { enabled: Boolean(p?._id), live: ['content', 'inventory'] });
+  const roomsComing = useFreshRooms(slug, data, rates, setData);
   const { data: summary } = useApi(() => api.get(`/public/ai/review-summary/${p._id}`), [p?._id], { enabled: Boolean(p?._id) && feature('aiReviewSummary') && (p?.rating?.count || 0) >= 3 });
 
   if (loading) return <PageLoader />;
@@ -103,6 +105,9 @@ export default function PropertyDetail() {
                 <p className="text-sm text-muted">{dateLabel(q.checkIn)} – {dateLabel(q.checkOut)} · {plural(q.adults + q.children, 'guest')} · {plural(q.rooms, 'room')}</p>
               </div>
               <div className="space-y-4">
+                {!data.rooms.length && (ratesLoading || !rates || roomsComing
+                  ? <><Skeleton className="h-44" /><Skeleton className="h-44" /></>
+                  : <div className="card card-pad text-sm text-muted">No rooms are open for these dates. Try other dates.</div>)}
                 {data.rooms.map((rt) => {
                   const plans = rates?.filter((r) => String(r.roomTypeId) === String(rt._id)) || [];
                   // charge for these dates across the room's plans; the room default only until rates arrive

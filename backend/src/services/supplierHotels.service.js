@@ -62,6 +62,46 @@ export function syncHotels(options) {
   return run;
 }
 
+/** The supplier's amenity names → our amenity ids */
+function amenityMatcher(amenities) {
+  const plain = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '').replace(/^free/, '');
+  const ids = new Map(amenities.map((a) => [plain(a.name), a._id]));
+  return (names) => [...new Set((names || []).map((n) => ids.get(plain(n))).filter(Boolean))];
+}
+
+/**
+ * What a guest reads about a hotel. A supplier's city list says less than the hotel's own page, so the fuller
+ * text, gallery and amenities we already have are kept.
+ */
+function descriptionOf(h, known, idsOf) {
+  const amenities = idsOf(h.amenities);
+  return {
+    ...(h.description && { description: h.description }),
+    ...((h.images || []).length > 0 && h.images.length >= (known?.images?.length || 0) && { images: h.images.map((url) => ({ url, alt: h.name })) }),
+    ...(amenities.length > 0 && amenities.length >= (known?.amenities?.length || 0) && { amenities }),
+  };
+}
+
+const WRITE_BATCH = 250;
+
+/** For a supplier with a fixed room list. Others (FlyShop) get their rooms in refreshRooms(), when a guest opens the hotel. */
+async function saveRooms(property, h, rule) {
+  const codes = h.rooms.map((room) => room.code);
+  for (const room of h.rooms) {
+    await RoomType.findOneAndUpdate(
+      { property, supplierCode: room.code },
+      {
+        name: room.name, bedType: room.bedType, images: (room.images?.length ? room.images : (h.images || []).slice(0, 4)).map((url) => ({ url, alt: room.name })), // the supplier sends no room photos: show the hotel's
+        baseOccupancy: room.maxAdults, maxAdults: room.maxAdults, maxChildren: room.maxChildren, maxOccupancy: room.maxOccupancy,
+        totalRooms: 0, // stock lives with the supplier
+        basePrice: sell(rule, room.fromNet), supplierNet: room.fromNet, ratePlans: room.ratePlans, isActive: true,
+      },
+      { upsert: true, setDefaultsOnInsert: true },
+    );
+  }
+  await RoomType.updateMany({ property, supplierCode: { $nin: codes } }, { isActive: false });
+}
+
 /** Copies the supplier's hotels for `cityIds`, or every active destination. Safe to run again: it updates in place. */
 async function runSync({ cityIds } = {}) {
   const provider = hotelProvider();
@@ -74,8 +114,7 @@ async function runSync({ cityIds } = {}) {
     apiHotelsOn(),
   ]);
   if (!category) throw ApiError.badRequest('Add a property category (e.g. Hotels) first');
-  const plain = (s) => String(s).toLowerCase().replace(/[^a-z0-9]/g, '').replace(/^free/, '');
-  const amenityId = new Map(amenities.map((a) => [plain(a.name), a._id]));
+  const idsOf = amenityMatcher(amenities);
   const seen = [];
   let failedCities = 0;
 
@@ -88,44 +127,38 @@ async function runSync({ cityIds } = {}) {
       console.error('[hotel-api] sync', city.name, e.message);
       continue;
     }
-    for (const h of hotels) {
-      const existing = await Property.findOne({ source: 'api', 'supplier.name': provider.name, 'supplier.code': h.code }).select('+supplier');
-      const p = existing || new Property({ source: 'api', status: 'approved', slug: slugify(`${h.name}-${h.code}`), supplier: { name: provider.name, code: h.code } });
-      p.set({
-        name: h.name,
-        category: existing?.category || category._id,
-        starRating: h.starRating,
-        description: h.description,
-        address: { line1: h.address, area: h.area, city: city._id, state: city.state?._id },
-        geo: h.geo || undefined,
-        images: (h.images || []).map((url) => ({ url, alt: h.name })),
-        amenities: [...new Set((h.amenities || []).map((n) => amenityId.get(plain(n))).filter(Boolean))],
-        checkInTime: h.checkInTime,
-        checkOutTime: h.checkOutTime,
-        cancellationPolicy: h.cancellationPolicy || { type: 'free', freeCancellationHours: h.freeCancellationHours ?? 24, penaltyPercent: 0 },
-        minPrice: sell(rule, h.fromNet),
-        'supplier.fromNet': h.fromNet,
-        'supplier.removed': false,
-      });
-      p.isVisible = on && !p.supplier.hidden;
-      await p.save();
-      seen.push(p._id);
-
-      const codes = [];
-      for (const room of h.rooms) {
-        codes.push(room.code);
-        await RoomType.findOneAndUpdate(
-          { property: p._id, supplierCode: room.code },
-          {
-            name: room.name, bedType: room.bedType, images: (room.images?.length ? room.images : (h.images || []).slice(0, 4)).map((url) => ({ url, alt: room.name })), // the supplier sends no room photos: show the hotel's
-            baseOccupancy: room.maxAdults, maxAdults: room.maxAdults, maxChildren: room.maxChildren, maxOccupancy: room.maxOccupancy,
-            totalRooms: 0, // stock lives with the supplier
-            basePrice: sell(rule, room.fromNet), supplierNet: room.fromNet, ratePlans: room.ratePlans, isActive: true,
+    // a big city has over a thousand hotels: written in batches, not one by one
+    for (let i = 0; i < hotels.length; i += WRITE_BATCH) {
+      const batch = hotels.slice(i, i + WRITE_BATCH);
+      const mine = { source: 'api', 'supplier.name': provider.name, 'supplier.code': { $in: batch.map((h) => h.code) } };
+      const known = new Map((await Property.find(mine).select('images.url amenities +supplier').lean()).map((p) => [p.supplier.code, p]));
+      await Property.bulkWrite(batch.map((h) => {
+        const existing = known.get(h.code);
+        return { updateOne: {
+          filter: { source: 'api', 'supplier.name': provider.name, 'supplier.code': h.code },
+          update: {
+            $set: {
+              name: h.name,
+              ...(h.starRating && { starRating: h.starRating }),
+              ...descriptionOf(h, existing, idsOf),
+              'address.line1': h.address, 'address.area': h.area, 'address.city': city._id, 'address.state': city.state?._id,
+              ...(h.geo && { geo: h.geo }),
+              checkInTime: h.checkInTime,
+              checkOutTime: h.checkOutTime,
+              cancellationPolicy: h.cancellationPolicy || { type: 'free', freeCancellationHours: h.freeCancellationHours ?? 24, penaltyPercent: 0 },
+              minPrice: sell(rule, h.fromNet),
+              'supplier.fromNet': h.fromNet,
+              'supplier.removed': false,
+              isVisible: on && !existing?.supplier.hidden,
+            },
+            $setOnInsert: { status: 'approved', slug: slugify(`${h.name}-${h.code}`), category: category._id },
           },
-          { upsert: true, setDefaultsOnInsert: true },
-        );
-      }
-      await RoomType.updateMany({ property: p._id, supplierCode: { $nin: codes } }, { isActive: false });
+          upsert: true,
+        } };
+      }), { ordered: false });
+      const saved = await Property.find(mine).select('+supplier').lean();
+      seen.push(...saved.map((p) => p._id));
+      for (const h of batch) if (h.rooms) await saveRooms(saved.find((p) => p.supplier.code === h.code)._id, h, rule);
     }
     await City.updateOne({ _id: city._id }, { apiHotelsKey: fetchKey(provider, city) }, { timestamps: false });
   }
@@ -192,7 +225,7 @@ async function supplierRefs(props) {
 
 /**
  * Rooms can differ from one date to another (the supplier has no fixed room list), so the hotel page adds the ones
- * on sale for the asked dates before pricing them. Returns false when the supplier gave no answer.
+ * on sale for the asked dates before pricing them, and the hotel's full description and gallery the first time. Returns false when the supplier gave no answer.
  */
 export async function refreshRooms(propertyId, stay) {
   const provider = hotelProvider();
@@ -200,7 +233,16 @@ export async function refreshRooms(propertyId, stay) {
   const p = await Property.findOne({ _id: propertyId, source: 'api', 'supplier.name': provider.name }).select('+supplier').lean();
   if (!p) return true;
   try {
-    const rates = await provider.rates({ ...stay, hotels: await supplierRefs([p]), hotelCodes: [p.supplier.code] });
+    let full;
+    const rates = await provider.rates({ ...stay, hotels: await supplierRefs([p]), hotelCodes: [p.supplier.code], onHotel: (h) => { full = h; } });
+    if (full) {
+      const more = descriptionOf(full, p, amenityMatcher(await Amenity.find().select('name').lean()));
+      const news = (more.description && more.description !== p.description) || more.images?.length > (p.images?.length || 0) || more.amenities?.length > (p.amenities?.length || 0);
+      if (news) {
+        await Property.updateOne({ _id: p._id }, more);
+        if (more.images) p.images = more.images;
+      }
+    }
     const rule = await markupRule('hotel');
     const nights = dayRange(stay.checkIn, stay.checkOut).length;
     for (const code of new Set(rates.map((r) => r.roomCode))) {
@@ -236,13 +278,15 @@ const lastPrices = new Map(); // supplier + hotel + stay → { total, until }; t
  */
 async function quickOffers(provider, stay) {
   const day = (d) => new Date(d).toISOString().slice(0, 10);
-  const key = (code) => [provider.name, code, day(stay.checkIn), day(stay.checkOut), stay.rooms, stay.adults, stay.children, (stay.childAges || []).join('-')].join('|');
+  const suffix = [day(stay.checkIn), day(stay.checkOut), stay.rooms, stay.adults, stay.children, (stay.childAges || []).join('-')].join('|');
+  const key = (code) => `${provider.name}|${code}|${suffix}`;
   const remember = (code, total, ms) => lastPrices.set(key(code), { total, until: Date.now() + ms });
   let answered = false;
   const onFound = (offers) => offers.forEach((o) => remember(o.hotelCode, o.total, KEEP_MS)); // shown before the whole answer is in
   const asked = provider.offers({ ...stay, onFound }).then((offers) => {
-    if (lastPrices.size > 5000) lastPrices.clear();
-    for (const code of stay.hotelCodes) remember(code, offers.find((o) => o.hotelCode === code)?.total || 0, KEEP_MS);
+    if (lastPrices.size > 50000) lastPrices.clear(); // a search covers a whole city, up to 1,600 hotels
+    const totals = new Map(offers.map((o) => [o.hotelCode, o.total]));
+    for (const code of stay.hotelCodes) remember(code, totals.get(code) || 0, KEEP_MS);
     answered = true;
   }).catch((e) => {
     console.error('[hotel-api] search rates', e.message);
@@ -258,33 +302,43 @@ async function quickOffers(provider, stay) {
   }));
 }
 
+const MAX_CITIES = 5; // live city searches started by one search page (a search without a destination covers them all)
+const MAX_PER_ROOM = 4; // guests in one room, as in refreshRooms()
+
 /**
- * "From" price for API hotels on a search page: { [propertyId]: { avg, left, roomType, updating, … } }, or
- * { pending: true } while the first answer is still on its way. A supplier outage only makes its own hotels unavailable.
+ * "From" price for API hotels on a search page, `ids` in their order on it: { [propertyId]: { avg, left, updating, … } }.
+ * { pending: true } = the first answer is still on its way; { unasked: true } = its city was not asked (no destination
+ * chosen), so only the saved price is known. A supplier outage only makes its own hotels unavailable.
  */
-export async function liveOffers(ids, roomTypes, { checkIn, checkOut, rooms, adults, children, childAges }) {
+export async function liveOffers(ids, { checkIn, checkOut, rooms, adults, children, childAges }) {
   const provider = hotelProvider();
-  if (!provider || !ids.length) return {};
-  const [props, codes, rule] = await Promise.all([
-    Property.find({ _id: { $in: ids }, source: 'api', 'supplier.name': provider.name }).select('+supplier').lean(),
-    RoomType.find({ _id: { $in: roomTypes.map((r) => r._id) } }).select('+supplierCode').lean(),
+  const perRoom = Math.ceil((adults + children) / rooms);
+  if (!provider || !ids.length || (provider.offers && perRoom > MAX_PER_ROOM)) return {};
+  const [found, rule] = await Promise.all([
+    Property.find({ _id: { $in: ids }, source: 'api', 'supplier.name': provider.name }).select('name address.city +supplier').lean(),
     markupRule('hotel'),
   ]);
-  const stay = { checkIn, checkOut, rooms, adults, children, childAges, hotels: await supplierRefs(props), hotelCodes: props.map((p) => p.supplier.code) };
+  const byId = new Map(found.map((p) => [String(p._id), p]));
+  let props = ids.map((id) => byId.get(String(id))).filter(Boolean);
   const out = {};
+  if (provider.offers) {
+    const cities = new Set([...new Set(props.map((p) => String(p.address?.city)))].slice(0, MAX_CITIES));
+    for (const p of props) if (!cities.has(String(p.address?.city))) out[p._id] = { unasked: true };
+    props = props.filter((p) => !out[p._id]);
+  }
+  const stay = { checkIn, checkOut, rooms, adults, children, childAges, hotels: await supplierRefs(props), hotelCodes: props.map((p) => p.supplier.code) };
   if (provider.offers) {
     // one search gives the cheapest price per hotel; rooms and plans are asked on the hotel page
     const offers = await quickOffers(provider, stay);
     const nights = dayRange(checkIn, checkOut).length;
     for (const p of props) {
       const { total, updating } = offers[p.supplier.code];
-      const room = codes.find((r) => String(r.property) === String(p._id));
-      if (!room) continue;
       if (total === undefined) { if (updating) out[p._id] = { pending: true }; continue; }
-      if (total) out[p._id] = { avg: round2(sell(rule, total / (nights * rooms))), roomType: room.name, left: Math.max(rooms, 9), refundable: false, breakfast: false, updating };
+      if (total) out[p._id] = { avg: round2(sell(rule, total / (nights * rooms))), left: Math.max(rooms, 9), refundable: false, breakfast: false, updating };
     }
     return out;
   }
+  const codes = await RoomType.find({ property: { $in: ids }, isActive: true, maxOccupancy: { $gte: perRoom } }).select('+supplierCode').lean();
   let rates = [];
   try {
     rates = await provider.rates(stay);

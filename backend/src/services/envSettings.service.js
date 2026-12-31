@@ -129,7 +129,6 @@ export const ENV_GROUPS = [
   { title: 'Hotel API', status: () => apiStatus(env.hotelProvider, env.flyshop.hotelUrl, 'hotels'), fields: [
     select('HOTEL_PROVIDER', 'Hotel API', [{ value: 'none', label: 'None (vendor hotels only)' }, { value: 'flyshop', label: 'FlyShop' }, { value: 'mock', label: 'Sandbox (made-up hotels, testing only)' }]),
     text('FLYSHOP_HOTEL_URL', 'FlyShop hotel API address', { hint: 'Empty = test server', check: match(/^https?:\/\/\S+$/, 'Enter a web address') }),
-    number('FLYSHOP_MAX_HOTELS', 'Hotels per destination', 1, 100, { current: () => env.flyshop.maxHotels }),
   ] },
   { title: 'Bus API', status: () => apiStatus(env.busProvider, env.flyshop.busUrl, 'buses'), fields: [
     select('BUS_PROVIDER', 'Bus API', [{ value: 'mock', label: 'Sandbox (made-up buses, testing only)' }, { value: 'flyshop', label: 'FlyShop' }]),
